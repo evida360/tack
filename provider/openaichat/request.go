@@ -26,17 +26,25 @@ func (p *Provider) buildRequest(req llm.Request, caps llm.Capabilities) ([]byte,
 	if p.cfg.Dialect != DialectOpenRouter {
 		w.StreamOptions = &wireStreamOptions{IncludeUsage: true}
 	}
-	if req.System != "" {
-		w.Messages = append(w.Messages, wireMessage{Role: "system", Content: req.System})
+	mp := mapper{cache: p.cacheEnabled(caps)}
+	history := req.Messages
+	if p.cfg.Dialect == DialectOpenRouter {
+		mp.details = true
+		history = llm.ReplayFilter(history, p.cfg.Name, req.Model, llm.BindingHash(req.System, req.Tools))
 	}
-	for _, m := range mergeSameRole(req.Messages) {
-		w.Messages = append(w.Messages, mapMessage(m)...)
+	if req.System != "" {
+		w.Messages = append(w.Messages, mp.system(req))
+	}
+	for _, m := range mergeSameRole(history) {
+		w.Messages = append(w.Messages, mp.message(m)...)
 	}
 	for _, t := range req.Tools {
-		w.Tools = append(w.Tools, wireTool{Type: "function", Function: wireFunction{
+		w.Tools = append(w.Tools, wireTool{Type: "function", Function: &wireFunction{
 			Name: t.Name, Description: t.Description, Strict: t.Strict && caps.StrictTools, Parameters: t.InputSchema,
 		}})
 	}
+	w.Tools = append(w.Tools, p.serverTools(req)...)
+	p.applyDialect(&w, req, caps)
 	body, err := json.Marshal(w)
 	if err != nil {
 		return nil, fmt.Errorf("%s: encode request: %w", kind, err)
@@ -81,26 +89,45 @@ func mergeSameRole(msgs []llm.Message) []llm.Message {
 	return out
 }
 
-func mapMessage(m llm.Message) []wireMessage {
+// mapper carries the dialect switches of message mapping: cache puts cache_control on parts
+// flagged with a breakpoint, details sends reasoning_details on assistant messages.
+type mapper struct{ cache, details bool }
+
+// system maps the system prompt; with a breakpoint on a caching profile it is one marked part.
+func (mp mapper) system(req llm.Request) wireMessage {
+	if mp.cache && req.SystemCacheBreakpoint {
+		return wireMessage{Role: "system", Content: []any{wireTextPart{Type: "text", Text: req.System, CacheControl: ephemeral()}}}
+	}
+	return wireMessage{Role: "system", Content: req.System}
+}
+
+func ephemeral() *wireCacheControl { return &wireCacheControl{Type: "ephemeral"} }
+
+func (mp mapper) message(m llm.Message) []wireMessage {
 	switch m.Role {
 	case llm.RoleAssistant:
-		return mapAssistant(m)
+		return mp.assistant(m)
 	case llm.RoleSystem:
-		if c := content(m.Blocks); c != nil {
+		if c := mp.content(m.Blocks); c != nil {
 			return []wireMessage{{Role: "system", Content: c}}
 		}
 		return nil
 	default:
-		return mapUser(m)
+		return mp.user(m)
 	}
 }
 
 // mapAssistant maps text to content and tool uses to tool_calls. A message with neither is dropped.
-func mapAssistant(m llm.Message) []wireMessage {
+func (mp mapper) assistant(m llm.Message) []wireMessage {
 	var text strings.Builder
 	var calls []wireToolCall
+	var details json.RawMessage
 	for _, b := range m.Blocks {
 		switch {
+		case b.Kind == llm.KindReasoning && b.Reasoning != nil:
+			if mp.details && details == nil && len(b.Reasoning.Opaque) > 0 {
+				details = b.Reasoning.Opaque
+			}
 		case b.Kind == llm.KindText:
 			text.WriteString(b.Text)
 		case b.Kind == llm.KindToolUse && b.ToolUse != nil:
@@ -116,7 +143,7 @@ func mapAssistant(m llm.Message) []wireMessage {
 	if text.Len() == 0 && len(calls) == 0 {
 		return nil
 	}
-	wm := wireMessage{Role: "assistant", ToolCalls: calls}
+	wm := wireMessage{Role: "assistant", ToolCalls: calls, ReasoningDetails: details}
 	if text.Len() > 0 {
 		wm.Content = text.String()
 	}
@@ -125,7 +152,7 @@ func mapAssistant(m llm.Message) []wireMessage {
 
 // mapUser emits one tool message per tool result, then one user message holding the images of
 // those results, then the user's own text and images.
-func mapUser(m llm.Message) []wireMessage {
+func (mp mapper) user(m llm.Message) []wireMessage {
 	var out []wireMessage
 	var resultImages, own []llm.Block
 	for _, b := range m.Blocks {
@@ -148,9 +175,9 @@ func mapUser(m llm.Message) []wireMessage {
 		}
 	}
 	if len(resultImages) > 0 {
-		out = append(out, wireMessage{Role: "user", Content: parts(resultImages)})
+		out = append(out, wireMessage{Role: "user", Content: mp.parts(resultImages)})
 	}
-	if c := content(own); c != nil {
+	if c := mp.content(own); c != nil {
 		out = append(out, wireMessage{Role: "user", Content: c})
 	}
 	return out
@@ -158,7 +185,7 @@ func mapUser(m llm.Message) []wireMessage {
 
 // content is a plain string for exactly one text block without a cache breakpoint, otherwise an
 // array of parts; nil when there is nothing to send.
-func content(blocks []llm.Block) any {
+func (mp mapper) content(blocks []llm.Block) any {
 	var use []llm.Block
 	for _, b := range blocks {
 		if (b.Kind == llm.KindText || b.Kind == llm.KindImage) && (b.Kind != llm.KindImage || b.Image != nil) {
@@ -171,15 +198,19 @@ func content(blocks []llm.Block) any {
 	case len(use) == 1 && use[0].Kind == llm.KindText && !use[0].CacheBreakpoint:
 		return use[0].Text
 	}
-	return parts(use)
+	return mp.parts(use)
 }
 
-func parts(blocks []llm.Block) []any {
+func (mp mapper) parts(blocks []llm.Block) []any {
 	out := make([]any, 0, len(blocks))
 	for _, b := range blocks {
 		switch b.Kind {
 		case llm.KindText:
-			out = append(out, wireTextPart{Type: "text", Text: b.Text})
+			part := wireTextPart{Type: "text", Text: b.Text}
+			if mp.cache && b.CacheBreakpoint {
+				part.CacheControl = ephemeral()
+			}
+			out = append(out, part)
 		case llm.KindImage:
 			if b.Image == nil {
 				continue

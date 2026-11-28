@@ -28,6 +28,9 @@ type chunkDelta struct {
 	Reasoning        string          `json:"reasoning"`
 	ReasoningContent string          `json:"reasoning_content"`
 	ToolCalls        []chunkToolCall `json:"tool_calls"`
+	// OpenRouter fields (E02-S04).
+	ReasoningDetails []json.RawMessage `json:"reasoning_details"`
+	Annotations      []json.RawMessage `json:"annotations"`
 }
 
 type chunkToolCall struct {
@@ -65,6 +68,9 @@ type assembler struct {
 	tools           map[int]*toolAcc
 	finish          string
 	usage           *chunkUsage
+	binding         string // llm.BindingHash of the request; set by Stream, stamped on stored blocks
+	details         detailsMerger
+	citations       []json.RawMessage
 }
 
 func newAssembler(provider, model string) *assembler {
@@ -108,6 +114,17 @@ func (a *assembler) add(raw []byte, onEvent func(llm.StreamEvent)) error {
 	for _, tc := range d.ToolCalls {
 		a.addToolCall(tc, onEvent)
 	}
+	for _, item := range d.ReasoningDetails {
+		if err := a.details.add(item); err != nil {
+			return fmt.Errorf("%s: %w", kind, err)
+		}
+	}
+	for _, ann := range d.Annotations {
+		if url, ok := urlCitation(ann); ok {
+			a.citations = append(a.citations, ann)
+			onEvent(llm.StreamEvent{Kind: llm.StreamServerToolUse, ToolName: "web_search", Text: url})
+		}
+	}
 	return nil
 }
 
@@ -133,9 +150,9 @@ func (a *assembler) addToolCall(tc chunkToolCall, onEvent func(llm.StreamEvent))
 // Tool input is the argument text as streamed ("{}" when empty); the loop validates it (EC-INT-03).
 func (a *assembler) response() (llm.Response, error) {
 	var blocks []llm.Block
-	if a.reasoning.Len() > 0 {
+	if opaque := a.details.opaque(); a.reasoning.Len() > 0 || opaque != nil {
 		blocks = append(blocks, llm.Block{Kind: llm.KindReasoning, Reasoning: &llm.Reasoning{
-			Provider: a.provider, Model: a.model, Text: a.reasoning.String(),
+			Provider: a.provider, Model: a.model, Binding: a.binding, Text: a.reasoning.String(), Opaque: opaque,
 		}})
 	}
 	if a.text.Len() > 0 {
@@ -154,6 +171,11 @@ func (a *assembler) response() (llm.Response, error) {
 		}
 		blocks = append(blocks, llm.Block{Kind: llm.KindToolUse, ToolUse: &llm.ToolUse{
 			ID: acc.id, Name: acc.name, Input: json.RawMessage(input),
+		}})
+	}
+	for _, raw := range a.citations {
+		blocks = append(blocks, llm.Block{Kind: llm.KindProviderData, ProviderData: &llm.ProviderData{
+			Provider: a.provider, Model: a.model, Binding: a.binding, Type: "url_citation", Raw: raw,
 		}})
 	}
 	resp := llm.Response{

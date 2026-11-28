@@ -47,12 +47,12 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onEvent func(llm
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 		return llm.Response{}, p.statusError(resp, raw)
 	}
-	return p.readStream(ctx, resp.Body, req.Model, onEvent)
+	return p.readStream(ctx, resp.Body, req.Model, llm.BindingHash(req.System, req.Tools), onEvent)
 }
 
 // readStream parses a 2xx body. A body that starts with "{" is a plain JSON body, which must be
 // an error object (EC-NET-05).
-func (p *Provider) readStream(ctx context.Context, r io.Reader, model string, onEvent func(llm.StreamEvent)) (llm.Response, error) {
+func (p *Provider) readStream(ctx context.Context, r io.Reader, model, binding string, onEvent func(llm.StreamEvent)) (llm.Response, error) {
 	br := bufio.NewReader(r)
 	for {
 		b, err := br.Peek(1)
@@ -70,6 +70,7 @@ func (p *Provider) readStream(ctx context.Context, r io.Reader, model string, on
 		onEvent(e)
 	}
 	a := newAssembler(p.cfg.Name, model)
+	a.binding = binding
 	err := parseSSE(br, func(data []byte) error {
 		if bytes.Contains(data, []byte(`"error"`)) {
 			var c struct {

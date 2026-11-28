@@ -1,0 +1,8 @@
+data: {"id":"gen-3","model":"m","choices":[{"index":0,"delta":{"content":"see"},"finish_reason":null}]}
+
+data: {"id":"gen-3","model":"m","choices":[{"index":0,"delta":{"annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com/a","title":"A"}},{"type":"other","x":1}]},"finish_reason":null}]}
+
+data: {"id":"gen-3","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
