@@ -8,7 +8,7 @@
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E07-S03 (builder D1, Sonnet, `../tack-E07-S03`, `story/E07-S03-skill-tools`), E02-S02 (builder E1, Sonnet, `../tack-E02-S02`, `story/E02-S02-sse`). Weekly window 94%.
+- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E08-S01 (builder D1, Sonnet, `../tack-E08-S01`, `story/E08-S01-cli-skeleton`), E02-S02 (builder E1, Sonnet, `../tack-E02-S02`, `story/E02-S02-sse`). Weekly window 94%.
 - Last green `make check` on `main`: 2026-11-28 at `feat(prompt): add prompt profiles and strict templates [E07-S04]`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -25,8 +25,8 @@
 | E04 | Agent loop | M1 | IN PROGRESS | — | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E06 | Sessions and context | M1 | IN PROGRESS | — | |
-| E07 | Skills and prompt profiles | M1 | IN PROGRESS | — | |
-| E08 | CLI, doctor, eval and examples | M1 | NOT STARTED | — | |
+| E07 | Skills and prompt profiles | M1 | IN PROGRESS | — | All four stories DONE; the epic-level test `skill/agent_test.go` (owned by E07-S03) waits for E04-S02's real `turn` |
+| E08 | CLI, doctor, eval and examples | M1 | IN PROGRESS | — | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
 | E10 | Subagents | M2 | NOT STARTED | — | |
 | E11 | MCP client | M2 | NOT STARTED | — | |
@@ -86,9 +86,9 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E06-S06 | Fork and list sessions | medium | E06-S02 | DONE | docs/handoffs/E06-S06.md |
 | E07-S01 | Front matter parser | medium | E01 | DONE | docs/handoffs/E07-S01.md |
 | E07-S02 | Skill registry | medium | E07-S01 | DONE | docs/handoffs/E07-S02.md |
-| E07-S03 | Skill tools | medium | E07-S02, E05-S02 | IN PROGRESS | — |
+| E07-S03 | Skill tools | medium | E07-S02, E05-S02 | DONE | docs/handoffs/E07-S03.md |
 | E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | DONE | docs/handoffs/E07-S04.md |
-| E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | NOT STARTED | — |
+| E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | IN PROGRESS | — |
 | E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | NOT STARTED | — |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | NOT STARTED | — |
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | NOT STARTED | — |
@@ -270,6 +270,11 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E07-S02 AC-2 ✔ skill/registry_test.go::TestLoad_Validation
 - E07-S02 AC-3 ✔ skill/registry_test.go::TestListing
 - E07-S02 AC-4 ✔ skill/registry_test.go::TestUnknownFieldsKept
+- E07-S03 AC-1 ✔ skill/tools_test.go::TestLoadSkill
+- E07-S03 AC-2 ✔ skill/tools_test.go::TestLoadSkill_Unknown
+- E07-S03 AC-3 ✔ skill/tools_test.go::TestReadSkillFile_Confined (EC-SEC-04)
+- E07-S03 AC-4 ✔ skill/tools_test.go::TestReadSkillFile_Limits
+- E07-S03 AC-5 ✔ skill/tools_test.go::TestToolNames
 - E07-S04 AC-1 ✔ prompt/prompt_test.go::TestLoadProfile (EC-L10N-01)
 - E07-S04 AC-2 ✔ prompt/prompt_test.go::TestLoadProfile_Validation
 - E07-S04 AC-3 ✔ prompt/prompt_test.go::TestRender_Missing
@@ -333,11 +338,14 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ## Accepted risks (skipped edge cases or tests) — each needs an owner and a revisit trigger
 | # | Story | Edge case or test | Reason | Owner | Revisit when |
 |---|---|---|---|---|---|
+| R-01 | E07-S03 | Symlinks inside a skill folder: `read_skill_file` confines paths lexically (EC-SEC-04), so `os.DirFS` follows a symlink out of the folder | Skill folders are host-supplied; EC-SEC-04 specifies lexical confinement | Coordinator | Before skills from untrusted sources are supported, or a `fs.ReadLinkFS` check is wanted |
 
 ## Demo log (M-6.2)
 | Date | Epic | Command | Matched the expected output? | Notes |
 |---|---|---|---|---|
 | 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
+| 2026-11-28 | E01 | `make demo-e01` | yes — `check: ok`, `demo e01: ok` | Run by the coordinator on `main` |
+| 2026-11-28 | E05 | `make demo-e05` | yes — `check: ok`, `demo e05: ok` | Run by the coordinator on `main` |
 
 ## Parking lot (out of scope — do NOT build without a new story)
 - Protocol server for non-Go hosts and the Agent Client Protocol (BLUEPRINT §2)
@@ -374,6 +382,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E07-S04 notes: `prompt.Profile` fields are `ID, Version, Model, Effort, MaxTurns, Skills, Body` (accepted; the story named none); `version` must be a YAML string; an absent `maxTurns` is 0.
 - E02-S01 notes: `buildRequest` is a method on `*Provider`; a CacheBreakpoint text makes `content` an array but `cache_control` is E02-S04's (A-13); with `Extra[Name]` the body is re-marshalled through a map (sorted keys, Extra wins) and a non-object Extra is an error; images in tool results go in one user message after the tool messages; `BaseURL` is not trimmed; `Provider` gets `Stream` in E02-S03.
 - Handoffs must list owned paths in full (`provider/openaichat/request.go`, not `request.go`): `ownedpaths` matches the listed patterns literally.
+- E07 close: after E04-S02 merges, builder D1 writes `skill/agent_test.go` (E07-S03's owned path; skill tools through `tack.Agent` with the scripted provider), then the coordinator writes `scripts/demo/e07.sh` and closes E07.
+- E07-S03 notes: `Tools` returns no tools when no skill is allowed; a skill outside `allow` is answered as unknown; a missing file or directory has no CP-SCR10-28 reason, so `read_skill_file` returns a Go error (the loop shows CP-SCR10-5). Parked copy request: a `file not found` reason for CP-SCR10-28.
 - E01-S06 note for E04-S01 (done in E04-S01): the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
