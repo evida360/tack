@@ -281,6 +281,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ## Contract Change Requests (BLUEPRINT §18.5)
 | CCR | Date | Requested by | Change | Decision | Applied in |
 |---|---|---|---|---|---|
+| CCR-01 | 2026-11-28 | E04-S01 | C.13 `run.go` `finish`: a panic in `closeSession` or `recordMetrics` is recovered inside `finish`, so the terminal event is still emitted (FailInternal if none) | Accepted (coordinator): §12.5.1 guarantees exactly one terminal event | E04-S01 commit (pending) |
+| CCR-02 | 2026-11-28 | E04-S01 | C.13 request validation: negative `Budget.PerTool` values are rejected like the scalar budget fields (V7) | Accepted (coordinator): V7 already says budget fields are non-negative | E04-S01 commit (pending) |
 
 ## Deviations and amendments (mirrors BLUEPRINT §18.6)
 | A-nn | Date | Story | What changed | Why | Approved by |
@@ -297,6 +299,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-09 | 2026-11-28 | E01 | Contract code copied verbatim from Appendix C does not count toward the 400-line limit (E01-S01: 559 lines) | Splitting a verbatim contract adds risk and no reviewability | Coordinator (technical) |
 | A-10 | 2026-11-28 | E01-S06 | Appendix C.8 `Emit` doc comment gains the EC-CONC-05 sentence (comment only; behaviour lands in E04-S01) | The story requires EC-CONC-05 to be documented on `Emit`; C.8 lacked it | Coordinator (technical) |
 | A-11 | 2026-11-28 | E01-S08 | The C.12 case table transcribed in `llm/providertest/cases.go` (306 lines) does not count toward the 400-line limit; the runner (`providertest.go`, 289 counted lines) does | The table is row-for-row data from Appendix C.12, reviewable against it; splitting would rewrite AC-1/AC-3 | Coordinator (technical) |
+| A-12 | 2026-11-28 | E01-S06, E04-S01 | `tack_test.go::TestRun_StubFails` checks only the facade contract (the Outcome's `*Failure`, last event `failed` with Seq = event count); E04-S01 owns that one change. E01-S06 AC-4's "exactly one event" is superseded by E04-S01 AC-7 | The real engine emits `started` before `failed` | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
