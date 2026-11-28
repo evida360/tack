@@ -1225,6 +1225,10 @@ Weights follow rank: AD-1 = 8 … AD-8 = 1. Scores 0–3.
 | `eval` | Scenario suites and reports | Scenario, Report | E08-S05 | CLI flags | L4 |
 | `internal/cli`, `cmd/tack` | The CLI | commands, copy catalogue | `main` | — | L5 |
 | `examples/*` | Host integration examples | — | runnable mains + tests | — | L5 |
+| `internal/version` (amended A-06) | Build information | Version | `String()` | — | L0 |
+| `session/storetest` (amended A-06) | Store conformance suite | — | E06-S01 | the loop | L2 |
+| `llm/providertest` (amended A-06) | Provider conformance suite | — | Appendix C.12 | the engine | L3 |
+| `internal/tools/...`, `internal/archtest` (amended A-06) | Development tools and fitness functions | — | `main` / tests | — | L5 |
 
 #### 12.2.2 Dependency rules (each enforced by a fitness function in §12.10)
 - **R1 — Layers:** a package imports only packages in a lower layer, plus these same-layer imports:
@@ -1233,6 +1237,7 @@ Weights follow rank: AD-1 = 8 … AD-8 = 1. Scores 0–3.
   - `hook` → `llm`
   - `core` → (`llm`, `tool`, `session`, `hook`, `permission`, `models`, `observe`)
   - `tack` → (`core`, `internal/loop`)
+  - `cmd/tack` → `internal/cli` (amended A-07)
 - **R2 — Leaves:** `llm`, `observe`, `internal/clock` and `internal/ids` import only the standard library.
 - **R3 — SDK confinement:** each third-party module is imported only by its owner.
   - `github.com/anthropics/anthropic-sdk-go/v2` → `provider/anthropicmsg`
@@ -1242,12 +1247,14 @@ Weights follow rank: AD-1 = 8 … AD-8 = 1. Scores 0–3.
   - `github.com/JohannesKaufmann/html-to-markdown/v2` → `tools/web`
   - `github.com/bmatcuk/doublestar/v4` → `tools/coding`
   - `mvdan.cc/sh/v3` → `permission/bashrule`, `tools/coding`
-  - `github.com/google/go-cmp`, `go.uber.org/goleak` → `_test.go` files only
+  - `github.com/google/go-cmp` → `_test.go` files and the test kits `session/storetest`, `llm/providertest`, `tacktest` (amended A-08)
+  - `go.uber.org/goleak` → `_test.go` files only
+  - A module not listed here has no owner and may be imported only from `_test.go` files when R3 names it so; adding a module adds its owner row here and in `internal/archtest` through the amendment that approves the dependency (amended A-08).
 - **R4 — No provider in the core:** `internal/loop`, `tack`, `core`, `compact`, `skill` and `prompt` never import `provider/...`. Providers reach the engine only as `llm.Provider` values.
-- **R5 — Nothing imports the edges:** no package imports `cmd/...`, `internal/cli` or `examples/...`.
+- **R5 — Nothing imports the edges:** no package imports `cmd/...`, `internal/cli` or `examples/...`, except `cmd/tack` → `internal/cli` (amended A-07).
 - **R6 — Processes:** `os/exec` appears only in `tools/coding`, `sandbox`, `hook/command`, `mcpclient` and `internal/cli`, plus the development tools `internal/tools/...` and `internal/archtest` (which runs `go list`).
-- **R7 — Network:** HTTP clients appear only in `provider/...`, `mcpclient`, `tools/web` and `internal/cli`.
-- **R8 — Data ownership:** only `internal/loop` writes session entries, through `session.Store`. Stores persist entries as opaque JSON and never interpret message content.
+- **R7 — Network:** HTTP clients appear only in `provider/...`, `mcpclient`, `tools/web` and `internal/cli`. "HTTP client" means constructing or using a client (`http.Get`/`Post`/`Head`, `http.DefaultClient`, an `http.Client{}` literal without `Transport`); importing `net/http` types is allowed, so `internal/cassette` (a `RoundTripper`) and `llm/providertest` (receives a `*http.Client`) pass (amended A-05).
+- **R8 — Data ownership:** only `internal/loop` writes session entries, through `session.Store`. Exceptions: the store implementations (`session/memstore`, `session/filestore`), the `session` package's `Fork` (E06-S06), `session/storetest`, and `_test.go` files (amended A-05). Stores persist entries as opaque JSON and never interpret message content.
 - **R9 — Frozen contracts:** exported identifiers of `llm`, `tool` (contract file), `session` (contract file), `hook` (contract file), `permission` (contract file), `observe` and `core` change only through a Contract Change Request (§18.5).
 
 #### 12.2.3 Where new code goes
@@ -2318,6 +2325,21 @@ Context pack: §13.7, §18.3, §18.4, Appendix B (handoff template, PR template)
 - E00-S05-T3 Templates and CONTRIBUTING — AC-3
 **Story DoD** — Default DoD.
 
+### E00-S06 — Confinement fitness functions (R5–R8) (added A-05)
+**Story** — As **P0 (Builder)**, I want the remaining confinement rules checked by tests, so that edges, processes, network and session writes stay where the architecture puts them.
+**Context** — Split from E00-S03 (A-05) to keep each diff within 400 lines. Builds on E00-S03's graph and source helpers.
+Depends on: E00-S03. Builder: strong. Does not block E01; must be DONE before wave 2 (E02 and later).
+Owned paths: `internal/archtest/confine.go`, `internal/archtest/confine_test.go`, `internal/archtest/repo_test.go` (only to add the four `TestRepository` subtests).
+Context pack: §12.2.2 (R5–R8 as amended), §12.10 FF-05…FF-08, `internal/archtest/*.go`.
+**Acceptance Criteria**
+- AC-1 (R5) Given `eval` importing `internal/cli`, Then the violation is `R5: eval imports internal/cli`; `cmd/tack` → `internal/cli` passes.
+- AC-2 (R6) Given `internal/loop` importing `os/exec`, Then `R6: internal/loop imports os/exec`; `internal/tools/...` and `internal/archtest` pass.
+- AC-3 (R7) Given `http.DefaultClient`, `http.Get`, or an `http.Client{…}` literal without `Transport` in `internal/loop/fetch.go`, Then `R7: HTTP client at internal/loop/fetch.go:<line>`; an `http.Client{Transport: rt}` in `llm/providertest` and an `http.RoundTripper` in `internal/cassette` pass.
+- AC-4 (R8) Given `st.Append(ctx, id, 7, entries)` in `compact/summary.go`, Then `R8: session entries appended outside internal/loop at compact/summary.go:<line>`; the same call in `internal/loop`, `session/memstore`, `session/filestore`, `session/storetest`, the `session` package or a `_test.go` file passes.
+- AC-5 (happy) `TestRepository` runs R5–R8 on the real tree and passes.
+**Tests** — `internal/archtest/confine_test.go::TestCheckEdges`, `TestCheckProcesses`, `TestCheckNetwork`, `TestCheckSessionWrites` — AC-1…AC-4; `repo_test.go::TestRepository` subtests — AC-5.
+**Story DoD** — Default DoD.
+
 **Epic-level tests** — `make check` green on `main`; CI run green; `scripts/lint-probe.sh` passes.
 **Definition of Done**
 - All E00 stories DONE with evidence in PROGRESS.md
@@ -2332,7 +2354,7 @@ Context pack: §13.7, §18.3, §18.4, Appendix B (handoff template, PR template)
 
 **Goal** — Freeze the contracts and build the shared test kit so parallel lanes can start.
 **Personas served** P0, P2
-**Depends on** E00 (gate and archtest).
+**Depends on** E00 (gate and archtest). E00-S06 is not required (amended A-05).
 **Preconditions for the session** E00 DONE; `make check` green on `main`.
 **Scope** — In: Appendix C packages verbatim, `models` registry and seed profiles, `tacktest`, `internal/cassette`, `llm/providertest`, the contracts golden. Out: any behaviour of the engine (E04) or providers (E02, E03).
 **Flows and screens implemented** SCR-01 types only
@@ -5739,6 +5761,10 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-02 | 2026-11-28 | E00-S01 | AC-3: gitleaks version checked with `go version -m ./bin/gitleaks` | A `go install` build of gitleaks prints `version is set by build process` | Coordinator (technical) |
 | A-03 | 2026-11-28 | E00-S01 | E00-S01 names `go.uber.org/goleak` v1.3.0 and adds `TestMain` with goleak to its two packages | FF-16 (E00-S03) and §13.6 require goleak in every tested package; no earlier story could add it | Coordinator (technical) |
 | A-04 | 2026-11-28 | E00-S04 | `ci.yml` `owned-paths`: the story ID reaches the shell through the `STORY_ID` environment variable instead of `${{ }}` interpolation (Appendix B.7 updated) | A crafted branch name could inject shell code; behaviour is unchanged | Owner (security) |
+| A-05 | 2026-11-28 | E00-S03, E00-S06 | E00-S03 split: FF-05…FF-08 move to new story E00-S06; R7 defined as client use, R8 exceptions listed; E00-S06 does not block E01 | The full FF set needs ~460 non-test lines; R7/R8 as written blocked E01-S07, E01-S08, E06-S01, E06-S06 | Coordinator (technical) |
+| A-06 | 2026-11-28 | E00-S03 | §12.2.1 gains layer rows for `internal/version`, `session/storetest`, `llm/providertest`, `internal/tools/...`, `internal/archtest` | A package missing from the layer table fails FF-01 | Coordinator (technical) |
+| A-07 | 2026-11-28 | E00-S03 | R1 and R5 allow `cmd/tack` → `internal/cli` | E08-S01 has `cmd/tack/main.go` call `cli.Main` | Coordinator (technical) |
+| A-08 | 2026-11-28 | E00-S03 | R3: an unlisted module has no owner; go-cmp is also allowed in the test kits `session/storetest`, `llm/providertest`, `tacktest` | E06-S01's `storetest.go` uses `cmp.Diff` in non-test code; new modules get owners through their approving amendment | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 

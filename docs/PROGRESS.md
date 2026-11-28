@@ -5,17 +5,18 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: **E00-S02**, **E00-S03**, **E00-S05** (parallel, non-overlapping owned paths).
-- Running: E00-S02, E00-S03, E00-S05 (coordinator-managed builder subagents, one worktree each).
-- Last green `make check` on `main`: 2026-11-28 at `feat(tools): add repo skeleton, Makefile and coverfloor [E00-S01]`.
-- Blockers: none. V-01 resolved: system go1.25.4 with `GOTOOLCHAIN=auto` downloads go1.26.11 from the `toolchain` line.
-- Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion (2026-11-28); every push is still approved separately.
+- READY now: **E00-S06** (split from E00-S03, A-05), **E01-S01**, **E01-S07** (E01 needs E00-S01…S05 only).
+- Running: E00-S06, E01-S01, E01-S07 (persistent builder subagents, one worktree each).
+- Last green `make check` on `main`: 2026-11-28 at `feat(archtest): add fitness-function harness [E00-S03]`; `make demo-e00` ends `check: ok` / `demo e00: ok`.
+- Blockers: none. E00 closes when E00-S06 merges; then `main` is pushed and E00-S04 AC-1/AC-2 are checked on GitHub.
+- Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
+- Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
 
 ## Epic status
 | Epic | Title | Milestone | Status | Demo (`make demo-eNN`) | Notes |
 |---|---|---|---|---|---|
 | E00 | Foundation | — | IN PROGRESS | — | |
-| E01 | Contracts and test kit | — | NOT STARTED | — | |
+| E01 | Contracts and test kit | — | IN PROGRESS | — | |
 | E02 | OpenAI-compatible provider | M1 | NOT STARTED | — | |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
 | E04 | Agent loop | M1 | NOT STARTED | — | |
@@ -38,17 +39,18 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | Story | Title | Builder | Depends on | Status | Handoff |
 |---|---|---|---|---|---|
 | E00-S01 | Repository skeleton, Makefile and coverage floor tool | medium | none | DONE | docs/handoffs/E00-S01.md |
-| E00-S02 | Lint configuration and forbidden-call rules | medium | E00-S01 | IN PROGRESS | — |
-| E00-S03 | Fitness-function harness | strong | E00-S01 | IN PROGRESS | — |
+| E00-S02 | Lint configuration and forbidden-call rules | medium | E00-S01 | DONE | docs/handoffs/E00-S02.md |
+| E00-S03 | Fitness-function harness | strong | E00-S01 | DONE | docs/handoffs/E00-S03.md |
 | E00-S04 | CI workflows | medium | E00-S02, E00-S05 | NOT STARTED | — |
-| E00-S05 | Owned-paths checker and handoff template | medium | E00-S01 | IN PROGRESS | — |
-| E01-S01 | Package `llm` | medium | E00 | NOT STARTED | — |
+| E00-S05 | Owned-paths checker and handoff template | medium | E00-S01 | DONE | docs/handoffs/E00-S05.md |
+| E00-S06 | Confinement fitness functions (R5–R8) (A-05) | strong | E00-S03 | IN PROGRESS | — |
+| E01-S01 | Package `llm` | medium | E00 | IN PROGRESS | — |
 | E01-S02 | Package `tool` (contract) | medium | E01-S01 | NOT STARTED | — |
 | E01-S03 | Package `session` (contract) | medium | E01-S01 | NOT STARTED | — |
 | E01-S04 | Packages `hook`, `permission`, `observe` (contracts) | medium | E01-S01, E01-S02 | NOT STARTED | — |
 | E01-S05 | Package `models` and seed profiles | medium | E01-S01 | NOT STARTED | — |
 | E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | NOT STARTED | — |
-| E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | NOT STARTED | — |
+| E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | IN PROGRESS | — |
 | E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | NOT STARTED | — |
 | E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | NOT STARTED | — |
 | E02-S01 | Config and request mapping | medium | E01 | NOT STARTED | — |
@@ -131,14 +133,37 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E00-S01 AC-6 ✔ manual 2026-11-28 — four variables with comments; `git check-ignore .env` exit 0
 - E00-S01 AC-7 ✔ internal/version/version_test.go::TestString_Devel, TestString_Injected (amended A-01)
 - E00-S01 AC-8 ✔ manual 2026-11-28 — `make demo-e00` ends `check: ok` / `demo e00: ok`; `make demo-e99` prints `no demo for e99`, exit 2 (re-run at epic close)
+- E00-S02 AC-1 ✔ manual 2026-11-28 — `./bin/golangci-lint config verify` exit 0
+- E00-S02 AC-2 ✔ manual 2026-11-28 — `make lint` prints `0 issues.`
+- E00-S02 AC-3 ✔ scripts/lint-probe.sh — `lint probe: all rules fire`
+- E00-S02 AC-4 ✔ scripts/lint-probe.sh — no forbidigo finding under `cmd/`
+- E00-S02 AC-5 ✔ scripts/lint-probe.sh — no forbidigo finding in the `_test.go` file
+- E00-S03 AC-1 ✔ internal/archtest/repo_test.go::TestRepository
+- E00-S03 AC-2 ✔ internal/archtest/rules_test.go::TestCheckLeaves_ReportsInternalImport
+- E00-S03 AC-3 ✔ internal/archtest/rules_test.go::TestCheckNoProviderInCore
+- E00-S03 AC-4 ✔ internal/archtest/rules_test.go::TestCheckSDKConfinement
+- E00-S03 AC-5 ✔ internal/archtest/rules_test.go::TestCheckGoDirective, TestCheckDependencyBudget
+- E00-S03 AC-6 ✔ internal/archtest/rules_test.go::TestCheckNoPayloadLogging
+- E00-S03 AC-7 ✔ internal/archtest/rules_test.go::TestCheckNoImpersonation
+- E00-S03 AC-8 ✔ internal/archtest/rules_test.go::TestCheckLeakChecks
+- E00-S03 AC-9 ✔ internal/archtest/rules_test.go::TestCheckNoModelIDs
+- E00-S03 AC-10 ✔ internal/archtest/rules_test.go::TestAbsentPackagesAllowed
+- E00-S04 AC-1 ⧗ pending the first push (structure reviewed: jobs `check`, `test-go127`, `owned-paths`)
+- E00-S04 AC-2 ⧗ pending the first push (structure reviewed: `concurrency` per ref, `cancel-in-progress: true`)
+- E00-S04 AC-3 ✔ review 2026-11-28 — nightly cron, jobs and `HAS_KEY` gating
+- E00-S04 AC-4 ✔ review 2026-11-28 — `owned-paths` runs only for `story/` pull requests
+- E00-S05 AC-1 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_AllOwned
+- E00-S05 AC-2 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_Outside
+- E00-S05 AC-3 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_NoHandoff
+- E00-S05 AC-4 ✔ internal/tools/ownedpaths/main_test.go::TestMatch_DoubleStar
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
 | V-01 | Go ≥ 1.26.11 installed locally (the owner's Mac had go1.25.4 on 2026-11-28, A-10) | E00-S01 | 2026-11-28 | ✔ | System go1.25.4 + `GOTOOLCHAIN=auto` downloads and runs go1.26.11; nothing in the Makefile depends on the system Go |
 | V-02 | golangci-lint v2.15.0, govulncheck v1.10.0, gitleaks v8.30.1 install commands | E00-S01 | 2026-11-28 | ✔ | All three install; the gitleaks `go install` build is unstamped, so its version is read with `go version -m` (A-02) |
-| V-03 | gremlins maintained and installable | E00-S04 (nightly) | | | |
-| V-04 | `actions/setup-go@v7`, `golangci/golangci-lint-action@v9` current; Free-plan minutes for the org (A-8) | E00-S04 | | | |
+| V-03 | gremlins maintained and installable | E00-S04 (nightly) | 2026-11-28 | ✔ | v0.6.0 (2025-12-06); repository active (last push 2026-06-26); not run locally |
+| V-04 | `actions/setup-go@v7`, `golangci/golangci-lint-action@v9` current; Free-plan minutes for the org (A-8) | E00-S04 | 2026-11-28 | ✔ (actions) | setup-go v7.1.0, golangci-lint-action v9.3.0, checkout v5 valid (v7 latest); Free-plan minutes: owner |
 | V-05 | GitHub, proxy.golang.org and OpenRouter reachable from the owner's network; `GOPROXY` fallback works (EC-IR-01) | E00-S01 | 2026-11-28 | ✔ | GitHub, proxy.golang.org, goproxy.io and openrouter.ai reachable without VPN; the VPN case was not tested |
 | V-06 | `go-cmp` latest tag | E01 | | | |
 | V-07 | OpenRouter field names: `reasoning`, `reasoning_details`, `usage.cost`, `cache_control`, error bodies | E02 | | | |
@@ -170,6 +195,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-02 | 2026-11-28 | E00-S01 | AC-3: gitleaks version checked with `go version -m ./bin/gitleaks` | A `go install` build of gitleaks prints `version is set by build process` | Coordinator (technical) |
 | A-03 | 2026-11-28 | E00-S01 | E00-S01 names `go.uber.org/goleak` v1.3.0 and adds `TestMain` with goleak to its two packages | FF-16 (E00-S03) and §13.6 require goleak in every tested package; no earlier story could add it | Coordinator (technical) |
 | A-04 | 2026-11-28 | E00-S04 | `ci.yml` `owned-paths`: the story ID reaches the shell through the `STORY_ID` environment variable instead of `${{ }}` interpolation (Appendix B.7 updated) | A crafted branch name could inject shell code; behaviour is unchanged | Owner (security) |
+| A-05 | 2026-11-28 | E00-S03, E00-S06 | E00-S03 split: FF-05…FF-08 move to new story E00-S06; R7 defined as client use, R8 exceptions listed; E00-S06 does not block E01 | The full FF set needs ~460 non-test lines; R7/R8 as written blocked E01-S07, E01-S08, E06-S01, E06-S06 | Coordinator (technical) |
+| A-06 | 2026-11-28 | E00-S03 | §12.2.1 gains layer rows for `internal/version`, `session/storetest`, `llm/providertest`, `internal/tools/...`, `internal/archtest` | A package missing from the layer table fails FF-01 | Coordinator (technical) |
+| A-07 | 2026-11-28 | E00-S03 | R1 and R5 allow `cmd/tack` → `internal/cli` | E08-S01 has `cmd/tack/main.go` call `cli.Main` | Coordinator (technical) |
+| A-08 | 2026-11-28 | E00-S03 | R3: an unlisted module has no owner; go-cmp is also allowed in the test kits `session/storetest`, `llm/providertest`, `tacktest` | E06-S01's `storetest.go` uses `cmp.Diff` in non-test code; new modules get owners through their approving amendment | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -198,10 +227,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - Tracking Claude Code releases after the 2026-11-28 parity snapshot (BLUEPRINT §3.1)
 - `tack` CLI language switch (`--lang fa|en`); today the CLI prints both lines
 
-## Preconditions for the next stories (E00-S02, E00-S03, E00-S05)
-- E00-S01 is merged: `make check` exists; `make tools` takes about 2 minutes in a fresh worktree.
-- E00-S01 put `//nolint` directives with reasons on `internal/version.Version` (gochecknoglobals) and on `os.ReadFile` in coverfloor (gosec); E00-S02's config must keep them valid or report them.
-- goleak v1.3.0 is already in `go.mod` (A-03); both existing test packages have `TestMain` with `goleak.VerifyTestMain`.
+## Preconditions for the next stories
+- E00-S06: build from the E00-S03 builder's tested draft; apply the R8 exceptions of A-05.
+- E01: `internal/archtest` is live. Every new package needs a layer row (§12.2.1 as amended A-06; packages already listed pass) and `TestMain` with goleak (FF-16). A new third-party module needs an R3 owner row (A-08), added by the coordinator.
+- Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
 
 ## Open questions waiting for the owner (BLUEPRINT §20)
@@ -211,4 +240,4 @@ OQ-01 license and visibility · OQ-02 legal: data to foreign APIs · OQ-03 bench
 | Date | Role | Stories | Outcome | Final commit |
 |---|---|---|---|---|
 | 2026-11-28 | blueprint | — | BLUEPRINT, PROGRESS, DECISIONS, REVIEW-CHECKLIST, AGENTS/CLAUDE, owner guide and research notes written | — |
-| 2026-11-28 | coordinator | E00-S01 | E00-S01 built by a subagent, reviewed, merged; A-01…A-03 recorded; E00-S02, S03, S05 started | bc18b4e |
+| 2026-11-28 | coordinator | E00-S01…S05 | E00-S01…S05 built by subagents, reviewed, merged; A-01…A-08 recorded; E00-S06 split out; E01 started | da74c29 |
