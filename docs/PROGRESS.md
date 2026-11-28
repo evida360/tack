@@ -5,11 +5,11 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- E01 DONE (2026-11-28): E01-S08 and E01-S09 merged; `make demo-e01` ends `demo e01: ok`.
+- E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`, `story/E04-S01-engine`), E05-S04 (builder D1, Sonnet, team D, `../tack-E05-S04`, `story/E05-S04-result-helpers`), E06-S02 (builder E1, Sonnet, team E sessions, `../tack-E06-S02`, `story/E06-S02-filestore`). Other wave-2 lanes wait for the weekly window (93% used).
-- Last green `make check` on `main`: 2026-11-28 at `test(llm): add provider conformance suite [E01-S08]`; `make demo-e01` ends `check: ok` / `demo e01: ok`.
+- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`, `story/E04-S01-engine`), E07-S01 (builder D1, Sonnet, now on lane F skills, `../tack-E07-S01`, `story/E07-S01-frontmatter`), E06-S02 (builder E1, Sonnet, team E sessions, `../tack-E06-S02`, `story/E06-S02-filestore`). Other wave-2 lanes wait for the weekly window (93% used).
+- Last green `make check` on `main`: 2026-11-28 at `feat(tool): add JSONResult, ImageResult and examples [E05-S04]`; `make demo-e05` ends `check: ok` / `demo e05: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): no pull requests; story commits go straight to `main` (local fast-forward), pushed at each epic close. A leftover remote branch `story/E00-S04-ci` (one handoff-only commit, no PR) awaits the owner's deletion.
@@ -23,9 +23,9 @@
 | E02 | OpenAI-compatible provider | M1 | NOT STARTED | — | |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
 | E04 | Agent loop | M1 | IN PROGRESS | — | |
-| E05 | Tools and schema | M1 | IN PROGRESS | — | |
+| E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E06 | Sessions and context | M1 | IN PROGRESS | — | |
-| E07 | Skills and prompt profiles | M1 | NOT STARTED | — | |
+| E07 | Skills and prompt profiles | M1 | IN PROGRESS | — | |
 | E08 | CLI, doctor, eval and examples | M1 | NOT STARTED | — | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
 | E10 | Subagents | M2 | NOT STARTED | — | |
@@ -77,14 +77,14 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
 | E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | DONE | docs/handoffs/E05-S02.md |
 | E05-S03 | Tool sets | medium | E05-S02 | DONE | docs/handoffs/E05-S03.md |
-| E05-S04 | Result helpers and examples | medium | E05-S03 | IN PROGRESS | — |
+| E05-S04 | Result helpers and examples | medium | E05-S03 | DONE | docs/handoffs/E05-S04.md |
 | E06-S01 | Memory store and the store conformance suite | medium | E01 | DONE | docs/handoffs/E06-S01.md |
 | E06-S02 | File store | medium | E06-S01 | IN PROGRESS | — |
 | E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | NOT STARTED | — |
 | E06-S04 | Token estimation | medium | E01 | NOT STARTED | — |
 | E06-S05 | Compaction | strong | E06-S03, E06-S04 | NOT STARTED | — |
 | E06-S06 | Fork and list sessions | medium | E06-S02 | NOT STARTED | — |
-| E07-S01 | Front matter parser | medium | E01 | NOT STARTED | — |
+| E07-S01 | Front matter parser | medium | E01 | IN PROGRESS | — |
 | E07-S02 | Skill registry | medium | E07-S01 | NOT STARTED | — |
 | E07-S03 | Skill tools | medium | E07-S02, E05-S02 | NOT STARTED | — |
 | E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | NOT STARTED | — |
@@ -231,6 +231,9 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E05-S03 AC-3 ✔ tool/set_test.go::TestSet_LLMSpecsRelaxed
 - E05-S03 AC-4 ✔ tool/truncate_test.go::TestTruncate (EC-L10N-01)
 - E05-S03 AC-5 ✔ tool/set_test.go::TestSet_With
+- E05-S04 AC-1 ✔ tool/results_test.go::TestJSONResult
+- E05-S04 AC-2 ✔ tool/results_test.go::TestImageResult
+- E05-S04 AC-3 ✔ tool/example_test.go::ExampleNew, ExampleNewSet, ExampleJSONResult
 
 ### E06
 - E06-S01 AC-1…AC-7 ✔ session/memstore/memstore_test.go::TestConformance → session/storetest/storetest.go::Run subtests CreateLoad (AC-1), Errors (AC-2), Append (AC-3), Conflict (AC-4), Segments (AC-5), Concurrent (AC-6, EC-CONC-03), RoundTrip (AC-7)
