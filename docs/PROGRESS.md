@@ -8,7 +8,7 @@
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`, `story/E04-S01-engine`), E07-S01 (builder D1, Sonnet, now on lane F skills, `../tack-E07-S01`, `story/E07-S01-frontmatter`), E06-S02 (builder E1, Sonnet, team E sessions, `../tack-E06-S02`, `story/E06-S02-filestore`). Other wave-2 lanes wait for the weekly window (93% used).
+- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`, `story/E04-S01-engine`), E07-S01 (builder D1, Sonnet, now on lane F skills, `../tack-E07-S01`, `story/E07-S01-frontmatter`), E06-S06 (builder E1, Sonnet, team E sessions, `../tack-E06-S06`, `story/E06-S06-fork-list`). Other wave-2 lanes wait for the weekly window (93% used).
 - Last green `make check` on `main`: 2026-11-28 at `feat(tool): add JSONResult, ImageResult and examples [E05-S04]`; `make demo-e05` ends `check: ok` / `demo e05: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -79,11 +79,11 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E05-S03 | Tool sets | medium | E05-S02 | DONE | docs/handoffs/E05-S03.md |
 | E05-S04 | Result helpers and examples | medium | E05-S03 | DONE | docs/handoffs/E05-S04.md |
 | E06-S01 | Memory store and the store conformance suite | medium | E01 | DONE | docs/handoffs/E06-S01.md |
-| E06-S02 | File store | medium | E06-S01 | IN PROGRESS | — |
+| E06-S02 | File store | medium | E06-S01 | DONE | docs/handoffs/E06-S02.md |
 | E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | NOT STARTED | — |
 | E06-S04 | Token estimation | medium | E01 | NOT STARTED | — |
 | E06-S05 | Compaction | strong | E06-S03, E06-S04 | NOT STARTED | — |
-| E06-S06 | Fork and list sessions | medium | E06-S02 | NOT STARTED | — |
+| E06-S06 | Fork and list sessions | medium | E06-S02 | IN PROGRESS | — |
 | E07-S01 | Front matter parser | medium | E01 | IN PROGRESS | — |
 | E07-S02 | Skill registry | medium | E07-S01 | NOT STARTED | — |
 | E07-S03 | Skill tools | medium | E07-S02, E05-S02 | NOT STARTED | — |
@@ -237,6 +237,11 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 
 ### E06
 - E06-S01 AC-1…AC-7 ✔ session/memstore/memstore_test.go::TestConformance → session/storetest/storetest.go::Run subtests CreateLoad (AC-1), Errors (AC-2), Append (AC-3), Conflict (AC-4), Segments (AC-5), Concurrent (AC-6, EC-CONC-03), RoundTrip (AC-7)
+- E06-S02 AC-1 ✔ session/filestore/filestore_test.go::TestConformance, TestConformance_Sync
+- E06-S02 AC-2 ✔ session/filestore/filestore_test.go::TestRejectsTraversal
+- E06-S02 AC-3 ✔ session/filestore/filestore_test.go::TestTornLine (EC-DATA-01)
+- E06-S02 AC-4 ✔ session/filestore/filestore_test.go::TestFormatVersion
+- E06-S02 AC-5 ✔ session/filestore/filestore_test.go::TestBackupRestore
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
@@ -323,6 +328,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E05-S02 note for E05-S03: `New` checks a `WithSchema` override only with `ValidateSpec`; compiling it with `schema.Compile` is `NewSet`'s job. `New` also rejects a nil fn with `ErrInvalidSpec` (accepted, like `NewRaw`).
 - E05-S03 note for E04-S02: `tool.Set` is immutable after construction and safe to share across goroutines; `Validate` uses the original (unrelaxed) schema.
 - E06-S01 notes: `memstore` keeps entries as JSON (no shared pointers); `Append` checks Seq (`ErrInvalid`), then existence (`ErrNotFound`), then NextSeq (`ErrConflict`); it does not check that segments only increase, and `Create` does not validate IDs. `storetest.Run` calls the factory once per subtest and expects an empty store.
+- E06-S02 notes: filestore is unix-only (`New` returns an `errors.ErrUnsupported`-wrapped error elsewhere); NextSeq comes from the line count, so `Load`/`Append` read the whole `entries.jsonl` (cost grows with session length); invalid ids give `ErrInvalid` in every method; `meta.json` is written last, so a directory without it is a half-created session that E06-S06 listing should skip. Red-phase gap accepted once: three tests recorded without exact failure lines.
 - E01-S06 note for E04-S01: the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
