@@ -1,0 +1,4 @@
+{"seq":1,"segment":0,"kind":"segment_start","runId":"","time":"2026-11-28T10:00:00Z","system":"You are tack.","toolNames":["Read","Bash"],"reason":"new"}
+{"seq":2,"segment":0,"kind":"run_start","runId":"r1","time":"2026-11-28T10:00:00Z"}
+{"seq":3,"segment":0,"kind":"message","runId":"r1","time":"2026-11-28T10:00:00Z","message":{"role":"assistant","blocks":[{"kind":"text","text":"سلام"}]},"provider":"openrouter","model":"m1","usage":{"inputTokens":10,"cacheReadTokens":0,"cacheWriteTokens":0,"outputTokens":5,"reasoningTokens":0,"costUsd":0.5,"costKnown":true,"calls":1}}
+{"seq":4,"segment":0,"kind":"run_end","runId":"r1","time":"2026-11-28T10:00:00Z","outcome":{"stopReason":"end_turn","turns":1,"usage":{"inputTokens":10,"cacheReadTokens":0,"cacheWriteTokens":0,"outputTokens":5,"reasoningTokens":0,"costUsd":0.5,"costKnown":true,"calls":1}}}
