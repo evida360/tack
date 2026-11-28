@@ -8828,7 +8828,7 @@ Notation: `text_delta+` means one or more events of that kind, and `*` means zer
 | 27 | `reset_before_bytes` | — | the connection is reset before the first byte | — | ErrNetwork; Partial false; Retryable | EC-NET-06 | synthetic |
 
 
-### C.13 Engine skeleton `internal/loop` (E04-S01)
+### C.13 Engine skeleton `internal/loop` (E04-S01) (amended CCR-01, CCR-02)
 
 E04-S01 copies these files and makes its acceptance tests pass. Each stub names the story that replaces it. The skeleton exists so that E04-S03…S07, E06-S03 and E06-S05 can work in parallel without touching the same files: every story owns the files its stub comment names. `seams.go` keeps unfinished seams referenced, so the `unused` linter stays green; builders never edit it (§18.8). When E04-S02 records usage after each model call, it sets `r.lastInputTokens` from `resp.Usage.TotalInputTokens()`.
 
@@ -9090,8 +9090,20 @@ func (r *run) finish(f *core.Failure) (core.Outcome, error) {
 	out.Failure = f
 	if !r.terminated {
 		r.terminated = true
-		r.closeSession(&out)
-		r.recordMetrics(out)
+		func() {
+			// A panic in the session or metrics must not cost the run its terminal event.
+			defer func() {
+				if p := recover(); p != nil {
+					r.cfg.Logger.Error("tack.run.panic", "run_id", r.id)
+					if f == nil {
+						f = &core.Failure{Code: core.FailInternal, Message: MsgInternal}
+						out.Failure = f
+					}
+				}
+			}()
+			r.closeSession(&out)
+			r.recordMetrics(out)
+		}()
 		if f != nil {
 			r.em.send(coreEvent(core.EventFailed, r.turns, func(ev *core.Event) { ev.Failure = f; ev.Usage = r.usage }))
 		} else {
@@ -9199,8 +9211,16 @@ func validateRequest(cfg core.Config, req core.RunRequest) *core.Failure {
 			return bad(`OutputSchema must be a JSON Schema object with "type":"object"`)
 		}
 	}
-	if b := req.Budget; b != nil && (b.MaxTurns < 0 || b.MaxToolCalls < 0 || b.MaxTokens < 0 || b.MaxCostUSD < 0 || b.MaxDuration < 0) {
-		return bad("budget limits must not be negative")
+	if b := req.Budget; b != nil {
+		negative := b.MaxTurns < 0 || b.MaxToolCalls < 0 || b.MaxTokens < 0 || b.MaxCostUSD < 0 || b.MaxDuration < 0
+		for _, n := range b.PerTool {
+			if n < 0 {
+				negative = true
+			}
+		}
+		if negative {
+			return bad("budget limits must not be negative")
+		}
 	}
 	return nil
 }

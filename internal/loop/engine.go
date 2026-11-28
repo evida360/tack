@@ -1,23 +1,62 @@
-// Package loop is the agent engine behind tack.Agent. E01 ships this stub; E04 replaces it.
+// Package loop is the agent engine behind tack.Agent. Its behaviour is specified in BLUEPRINT §12.5.
+// File ownership: engine.go, run.go, validate.go, emit.go, hooks.go, history.go, copy.go — E04-S01
+// (run.go also E04-S02; history.go also E04-S08); turn.go — E04-S02; tools.go — E04-S02, then E04-S03;
+// submit.go — E04-S04; cancel.go — E04-S05; budget.go — E04-S06; call.go — E04-S07;
+// session.go — E06-S03; compact.go — E06-S05; seams.go — coordinator only.
 package loop
 
 import (
 	"context"
+	"log/slog"
+	"math/rand/v2"
+	"time"
 
 	"github.com/evida360/tack/core"
+	"github.com/evida360/tack/internal/clock"
+	"github.com/evida360/tack/internal/ids"
+	"github.com/evida360/tack/models"
 )
 
-// Engine runs agent turns for one configuration.
-type Engine struct{ cfg core.Config }
+// Engine runs agent turns for one configuration. It is safe for concurrent use.
+type Engine struct {
+	cfg      core.Config
+	profiles *models.Registry
+	locks    sessionLocks
+	// sleep waits for d or until ctx ends; tests replace it through export_test.go.
+	sleep func(ctx context.Context, d time.Duration) error
+	// jitter returns a number in [0,1); tests replace it through export_test.go.
+	jitter func() float64
+}
 
 // New returns an engine for cfg, which must already be validated and defaulted.
-func New(cfg core.Config) (*Engine, error) { return &Engine{cfg: cfg}, nil }
-
-// Run is a stub: it always fails with agent_failed "not implemented".
-func (e *Engine) Run(_ context.Context, req core.RunRequest, emit core.Emit) (core.Outcome, error) {
-	f := &core.Failure{Code: core.FailInternal, Message: "engine not implemented"}
-	if emit != nil {
-		emit(core.Event{Type: core.EventFailed, Seq: 1, RunID: req.RunID, Failure: f})
+func New(cfg core.Config) (*Engine, error) {
+	reg := cfg.Profiles
+	if reg == nil {
+		def, err := models.Default()
+		if err != nil {
+			return nil, &core.Failure{Code: core.FailInvalidRequest, Message: "config: invalid model profiles", Err: err}
+		}
+		reg = def
 	}
-	return core.Outcome{RunID: req.RunID, Failure: f}, f
+	if cfg.Now == nil {
+		cfg.Now = clock.Real
+	}
+	if cfg.NewID == nil {
+		cfg.NewID = ids.Random
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Engine{cfg: cfg, profiles: reg, sleep: sleepContext, jitter: rand.Float64}, nil
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
