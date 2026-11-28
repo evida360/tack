@@ -5,15 +5,16 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: **E00-S01** (nothing depends on anything else yet).
-- Running: none.
-- Last green `make check` on `main`: none yet (no code).
-- Blockers: V-01 — the owner's Mac had go1.25.4 on 2026-11-28; Go ≥ 1.26.11 is required before E00-S01 (A-10).
+- READY now: **E00-S02**, **E00-S03**, **E00-S05** (parallel, non-overlapping owned paths).
+- Running: E00-S02, E00-S03, E00-S05 (coordinator-managed builder subagents, one worktree each).
+- Last green `make check` on `main`: 2026-11-28 at `feat(tools): add repo skeleton, Makefile and coverfloor [E00-S01]`.
+- Blockers: none. V-01 resolved: system go1.25.4 with `GOTOOLCHAIN=auto` downloads go1.26.11 from the `toolchain` line.
+- Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion (2026-11-28); every push is still approved separately.
 
 ## Epic status
 | Epic | Title | Milestone | Status | Demo (`make demo-eNN`) | Notes |
 |---|---|---|---|---|---|
-| E00 | Foundation | — | NOT STARTED | — | |
+| E00 | Foundation | — | IN PROGRESS | — | |
 | E01 | Contracts and test kit | — | NOT STARTED | — | |
 | E02 | OpenAI-compatible provider | M1 | NOT STARTED | — | |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
@@ -36,11 +37,11 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 
 | Story | Title | Builder | Depends on | Status | Handoff |
 |---|---|---|---|---|---|
-| E00-S01 | Repository skeleton, Makefile and coverage floor tool | medium | none | READY | — |
-| E00-S02 | Lint configuration and forbidden-call rules | medium | E00-S01 | NOT STARTED | — |
-| E00-S03 | Fitness-function harness | strong | E00-S01 | NOT STARTED | — |
+| E00-S01 | Repository skeleton, Makefile and coverage floor tool | medium | none | DONE | docs/handoffs/E00-S01.md |
+| E00-S02 | Lint configuration and forbidden-call rules | medium | E00-S01 | IN PROGRESS | — |
+| E00-S03 | Fitness-function harness | strong | E00-S01 | IN PROGRESS | — |
 | E00-S04 | CI workflows | medium | E00-S02, E00-S05 | NOT STARTED | — |
-| E00-S05 | Owned-paths checker and handoff template | medium | E00-S01 | NOT STARTED | — |
+| E00-S05 | Owned-paths checker and handoff template | medium | E00-S01 | IN PROGRESS | — |
 | E01-S01 | Package `llm` | medium | E00 | NOT STARTED | — |
 | E01-S02 | Package `tool` (contract) | medium | E01-S01 | NOT STARTED | — |
 | E01-S03 | Package `session` (contract) | medium | E01-S01 | NOT STARTED | — |
@@ -121,16 +122,24 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.
 
-_No story is DONE yet._
+### E00
+- E00-S01 AC-1 ✔ manual 2026-11-28 — `go.mod` has the module, `go 1.26.0`, `toolchain go1.26.11`; `go build ./...` exit 0
+- E00-S01 AC-2 ✔ manual 2026-11-28 — `make help` lists the 13 targets in order
+- E00-S01 AC-3 ✔ manual 2026-11-28 — golangci-lint 2.15.0, govulncheck v1.10.0, `go version -m ./bin/gitleaks` v8.30.1 (amended A-02)
+- E00-S01 AC-4 ✔ internal/tools/coverfloor/main_test.go::TestFloor_BelowFails, TestFloor_AtFloorPasses, TestFloor_MissingModeLine
+- E00-S01 AC-5 ✔ internal/tools/coverfloor/main_test.go::TestFloor_ExcludesCmdAndExamples, TestFloor_DuplicateBlocksCountOnce, TestFloor_NoStatements
+- E00-S01 AC-6 ✔ manual 2026-11-28 — four variables with comments; `git check-ignore .env` exit 0
+- E00-S01 AC-7 ✔ internal/version/version_test.go::TestString_Devel, TestString_Injected (amended A-01)
+- E00-S01 AC-8 ✔ manual 2026-11-28 — `make demo-e00` ends `check: ok` / `demo e00: ok`; `make demo-e99` prints `no demo for e99`, exit 2 (re-run at epic close)
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
-| V-01 | Go ≥ 1.26.11 installed locally (the owner's Mac had go1.25.4 on 2026-11-28, A-10) | E00-S01 | | | |
-| V-02 | golangci-lint v2.15.0, govulncheck v1.10.0, gitleaks v8.30.1 install commands | E00-S01 | | | |
+| V-01 | Go ≥ 1.26.11 installed locally (the owner's Mac had go1.25.4 on 2026-11-28, A-10) | E00-S01 | 2026-11-28 | ✔ | System go1.25.4 + `GOTOOLCHAIN=auto` downloads and runs go1.26.11; nothing in the Makefile depends on the system Go |
+| V-02 | golangci-lint v2.15.0, govulncheck v1.10.0, gitleaks v8.30.1 install commands | E00-S01 | 2026-11-28 | ✔ | All three install; the gitleaks `go install` build is unstamped, so its version is read with `go version -m` (A-02) |
 | V-03 | gremlins maintained and installable | E00-S04 (nightly) | | | |
 | V-04 | `actions/setup-go@v7`, `golangci/golangci-lint-action@v9` current; Free-plan minutes for the org (A-8) | E00-S04 | | | |
-| V-05 | GitHub, proxy.golang.org and OpenRouter reachable from the owner's network; `GOPROXY` fallback works (EC-IR-01) | E00-S01 | | | |
+| V-05 | GitHub, proxy.golang.org and OpenRouter reachable from the owner's network; `GOPROXY` fallback works (EC-IR-01) | E00-S01 | 2026-11-28 | ✔ | GitHub, proxy.golang.org, goproxy.io and openrouter.ai reachable without VPN; the VPN case was not tested |
 | V-06 | `go-cmp` latest tag | E01 | | | |
 | V-07 | OpenRouter field names: `reasoning`, `reasoning_details`, `usage.cost`, `cache_control`, error bodies | E02 | | | |
 | V-08 | Synthetic cassettes replaced by recorded ones (each listed in PROGRESS) | E02-S05, E03-S05 | | | |
@@ -157,6 +166,9 @@ _No story is DONE yet._
 | A-nn | Date | Story | What changed | Why | Approved by |
 |---|---|---|---|---|---|
 | A-00 | 2026-11-28 | — | Blueprint approved as written | Baseline | Owner |
+| A-01 | 2026-11-28 | E00-S01 | AC-7: `internal/version` is a library; the AC checks `version.String()` instead of `go run ./internal/version` | `-X <importpath>.Version` cannot target a `main` package, so the original AC was self-contradictory | Coordinator (technical) |
+| A-02 | 2026-11-28 | E00-S01 | AC-3: gitleaks version checked with `go version -m ./bin/gitleaks` | A `go install` build of gitleaks prints `version is set by build process` | Coordinator (technical) |
+| A-03 | 2026-11-28 | E00-S01 | E00-S01 names `go.uber.org/goleak` v1.3.0 and adds `TestMain` with goleak to its two packages | FF-16 (E00-S03) and §13.6 require goleak in every tested package; no earlier story could add it | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -185,10 +197,10 @@ _No story is DONE yet._
 - Tracking Claude Code releases after the 2026-11-28 parity snapshot (BLUEPRINT §3.1)
 - `tack` CLI language switch (`--lang fa|en`); today the CLI prints both lines
 
-## Preconditions for the next story (E00-S01)
-- Install Go 1.26.11 or later and check `go version` (V-01).
-- Check that `go mod download` works on the owner's network; set the `GOPROXY` fallback if needed (V-05, EC-IR-01).
-- Open a coordinator session with BLUEPRINT Appendix A.2; it creates the worktree and prints the E00-S01 prompt (Appendix A.1, E00 variant).
+## Preconditions for the next stories (E00-S02, E00-S03, E00-S05)
+- E00-S01 is merged: `make check` exists; `make tools` takes about 2 minutes in a fresh worktree.
+- E00-S01 put `//nolint` directives with reasons on `internal/version.Version` (gochecknoglobals) and on `os.ReadFile` in coverfloor (gosec); E00-S02's config must keep them valid or report them.
+- goleak v1.3.0 is already in `go.mod` (A-03); both existing test packages have `TestMain` with `goleak.VerifyTestMain`.
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
 
 ## Open questions waiting for the owner (BLUEPRINT §20)
@@ -198,3 +210,4 @@ OQ-01 license and visibility · OQ-02 legal: data to foreign APIs · OQ-03 bench
 | Date | Role | Stories | Outcome | Final commit |
 |---|---|---|---|---|
 | 2026-11-28 | blueprint | — | BLUEPRINT, PROGRESS, DECISIONS, REVIEW-CHECKLIST, AGENTS/CLAUDE, owner guide and research notes written | — |
+| 2026-11-28 | coordinator | E00-S01 | E00-S01 built by a subagent, reviewed, merged; A-01…A-03 recorded; E00-S02, S03, S05 started | bc18b4e |

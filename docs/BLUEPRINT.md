@@ -2200,17 +2200,17 @@ Write the question in the handoff file, mark the story BLOCKED there, and tell t
 **Story** — As **P0 (Builder)**, I want a compiling module with the agreed layout and a single `make check`, so that every later story has one definition of green.
 **Context** — §13.3 layout, §13.4 gate, Appendix B files. The coverage floor tool lives in Go so it is testable.
 Depends on: none. Builder: medium.
-Owned paths: `go.mod`, `go.sum`, `Makefile`, `.gitignore`, `.editorconfig`, `.env.example`, `README.md`, `CHANGELOG.md`, `internal/version/**`, `internal/tools/coverfloor/**`, `scripts/demo/e00.sh`.
+Owned paths: `go.mod`, `go.sum`, `Makefile`, `.gitignore`, `.editorconfig`, `.env.example`, `README.md`, `CHANGELOG.md`, `internal/version/**`, `internal/tools/coverfloor/**`, `scripts/demo/e00.sh`. Named dependency (amended A-03): `go.uber.org/goleak` v1.3.0, test-only, for `TestMain` in both packages (DR-12, FF-16).
 Context pack: §12.8 (.env.example), §13.3, §13.4, §13.7, Appendix B (Makefile, .gitignore, .editorconfig, .env.example, README).
 **Scope** — In: `go mod init github.com/evida360/tack`; `go 1.26.0` + `toolchain go1.26.11`; the Makefile from Appendix B verbatim; ignore files; `.env.example`; a 20-line English README pointing to `docs/`; `CHANGELOG.md` with `## Unreleased`; `internal/version` (build info); `internal/tools/coverfloor`. Out: lint config (E00-S02), archtest (E00-S03), CI (E00-S04), process tools (E00-S05).
 **Acceptance Criteria**
 - AC-1 (happy) Given a clean checkout and Go 1.26.x, When `go build ./...` runs, Then it exits 0, and `go.mod` contains exactly the lines `module github.com/evida360/tack`, `go 1.26.0` and `toolchain go1.26.11` (plus requires added by later stories).
 - AC-2 (happy) Given the Makefile, When `make help` runs, Then it prints one line per target: `check`, `tools`, `fmt`, `lint`, `test`, `cover`, `tidy`, `vuln`, `secrets`, `fuzz-smoke`, `fuzz-long`, `mutation`, `demo-%`, in that order.
-- AC-3 (happy) Given `make tools` ran, When `./bin/golangci-lint version`, `./bin/govulncheck -version` and `./bin/gitleaks version` run, Then they report 2.15.0, v1.10.0 and 8.30.1 respectively.
+- AC-3 (happy, amended A-02) Given `make tools` ran, When `./bin/golangci-lint version` and `./bin/govulncheck -version` run, Then they report 2.15.0 and v1.10.0; `go version -m ./bin/gitleaks` reports module version v8.30.1 (a `go install` build of gitleaks prints no version from `gitleaks version`).
 - AC-4 (validation) Given a raw coverage profile (`mode: set` first line, then blocks) in which 599 of 1,000 statements are covered, When `go run ./internal/tools/coverfloor -min 60 cover.out` runs, Then it exits 1 and prints `coverage 59.9% is below the floor 60.0%`. Given 600 of 1,000, it exits 0 and prints `coverage 60.0% ok (floor 60.0%)`. The comparison uses the exact ratio; the printed value is truncated (not rounded) to one decimal, so 5,999 of 10,000 prints `59.9%` and fails.
 - AC-5 (validation) Given a profile with blocks in `github.com/evida360/tack/cmd/tack/main.go` (100 statements, 0 covered), `github.com/evida360/tack/examples/runner-seam/main.go` (50 statements, 0 covered) and `github.com/evida360/tack/llm/message.go` (100 statements, 100 covered), When coverfloor runs, Then it reports `coverage 100.0%`: files whose import path contains `/cmd/` or `/examples/` are excluded, and the total is covered statements ÷ total statements, never an average of per-package percentages. A block listed twice (same file and range) counts once, covered if any occurrence has count > 0.
 - AC-6 (state) Given `.env.example`, Then it lists exactly `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `EXA_API_KEY` and `TACK_LIVE`, each with a one-line `#` comment. `git check-ignore .env` exits 0.
-- AC-7 (observability) Given `go run ./internal/version`, Then it prints `tack devel (unknown, go1.26.x)`; with `-ldflags "-X github.com/evida360/tack/internal/version.Version=v0.1.0"` it prints `tack v0.1.0 (…)`.
+- AC-7 (observability, amended A-01) Given `version.String()` in a build without ldflags, Then it returns `tack devel (unknown, go1.26.x)`; built with `-ldflags "-X github.com/evida360/tack/internal/version.Version=v0.1.0"`, it returns `tack v0.1.0 (…)`. `internal/version` is a library package, not a `main` package (`-X` cannot target a `main` package by import path).
 - AC-8 (owner demo) Given all E00 stories are merged, When the owner runs `make demo-e00`, Then it runs `scripts/demo/e00.sh`, which runs `make check`; the last two lines are `check: ok` and `demo e00: ok`. `make demo-e99` (no script) prints `no demo for e99` and exits 2.
 **Edge cases** — EC-IR-01: the README section "Network" documents `GOPROXY=https://proxy.golang.org,https://goproxy.io,direct` and `GOTOOLCHAIN=auto` [VERIFY-AT-BUILD]. Story-specific: a profile whose first line is not `mode: <set|count|atomic>` makes coverfloor exit 2 with `invalid coverage profile: missing mode line`; a profile with zero statements after exclusions exits 2 with `no statements to measure`.
 **Tests**
@@ -5735,6 +5735,9 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-nn | Date | Story | What changed | Why | Approved by |
 |---|---|---|---|---|---|
 | A-00 | 2026-11-28 | — | Blueprint approved as written | Baseline | Owner |
+| A-01 | 2026-11-28 | E00-S01 | AC-7: `internal/version` is a library; the AC checks `version.String()` instead of `go run ./internal/version` | `-X <importpath>.Version` cannot target a `main` package, so the original AC was self-contradictory | Coordinator (technical) |
+| A-02 | 2026-11-28 | E00-S01 | AC-3: gitleaks version checked with `go version -m ./bin/gitleaks` | A `go install` build of gitleaks prints `version is set by build process` | Coordinator (technical) |
+| A-03 | 2026-11-28 | E00-S01 | E00-S01 names `go.uber.org/goleak` v1.3.0 and adds `TestMain` with goleak to its two packages | FF-16 (E00-S03) and §13.6 require goleak in every tested package; no earlier story could add it | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
