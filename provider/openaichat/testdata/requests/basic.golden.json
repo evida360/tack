@@ -1,0 +1,1 @@
+{"model":"qwen3","messages":[{"role":"system","content":"You are tack."},{"role":"user","content":"سلام"}],"tools":[{"type":"function","function":{"name":"get_time","description":"Get the time","parameters":{"type":"object","properties":{},"additionalProperties":false}}}],"max_tokens":4096,"stream":true,"stream_options":{"include_usage":true}}
