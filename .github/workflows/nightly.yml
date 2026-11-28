@@ -1,0 +1,45 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make fuzz-long
+
+  mutation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make mutation
+
+  live-conformance:
+    runs-on: ubuntu-24.04
+    env:
+      HAS_KEY: ${{ secrets.OPENROUTER_API_KEY != '' }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      TACK_LIVE: "1"
+      TACK_LIVE_BUDGET_USD: ${{ vars.TACK_LIVE_BUDGET_USD || '2' }}
+    steps:
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v5
+      - if: env.HAS_KEY == 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - if: env.HAS_KEY == 'true'
+        run: go test -tags live -count=1 -run 'TestLive' ./provider/...

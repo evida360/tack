@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # gitleaks scans the history
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make tools
+      - run: make check
+
+  test-go127:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+      - run: go test -race -count=1 ./...
+
+  owned-paths:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'story/')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Story ID from the branch name
+        id: story
+        run: echo "id=$(echo "$GITHUB_HEAD_REF" | sed -E 's#^story/(E[0-9]{2}-S[0-9]{2}).*#\1#')" >> "$GITHUB_OUTPUT"
+      - run: go run ./internal/tools/ownedpaths -base "origin/$GITHUB_BASE_REF" "${{ steps.story.outputs.id }}"
