@@ -5,9 +5,9 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: **E00-S06** (split from E00-S03, A-05), **E01-S01**, **E01-S07** (E01 needs E00-S01…S05 only).
-- Running: E00-S06, E01-S01, E01-S07 (persistent builder subagents, one worktree each).
-- Last green `make check` on `main`: 2026-11-28 at `feat(archtest): add fitness-function harness [E00-S03]`; `make demo-e00` ends `check: ok` / `demo e00: ok`.
+- READY now: **E01-S02**, **E01-S03**, **E01-S05** (after E01-S01); E00-S06 still running.
+- Running: E00-S06 (builder E), E01-S02 (builder B), E01-S03 (builder C), E01-S05 (builder A).
+- Last green `make check` on `main`: 2026-11-28 at `feat(llm): add the provider-neutral vocabulary package [E01-S01]` (E00 demo last run at E00-S03: `make demo-e00` ends `check: ok` / `demo e00: ok`).
 - Blockers: none. E00 closes when E00-S06 merges; then `main` is pushed and E00-S04 AC-1/AC-2 are checked on GitHub.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
@@ -41,16 +41,16 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E00-S01 | Repository skeleton, Makefile and coverage floor tool | medium | none | DONE | docs/handoffs/E00-S01.md |
 | E00-S02 | Lint configuration and forbidden-call rules | medium | E00-S01 | DONE | docs/handoffs/E00-S02.md |
 | E00-S03 | Fitness-function harness | strong | E00-S01 | DONE | docs/handoffs/E00-S03.md |
-| E00-S04 | CI workflows | medium | E00-S02, E00-S05 | NOT STARTED | — |
+| E00-S04 | CI workflows | medium | E00-S02, E00-S05 | DONE | docs/handoffs/E00-S04.md |
 | E00-S05 | Owned-paths checker and handoff template | medium | E00-S01 | DONE | docs/handoffs/E00-S05.md |
 | E00-S06 | Confinement fitness functions (R5–R8) (A-05) | strong | E00-S03 | IN PROGRESS | — |
-| E01-S01 | Package `llm` | medium | E00 | IN PROGRESS | — |
-| E01-S02 | Package `tool` (contract) | medium | E01-S01 | NOT STARTED | — |
-| E01-S03 | Package `session` (contract) | medium | E01-S01 | NOT STARTED | — |
+| E01-S01 | Package `llm` | medium | E00 | DONE | docs/handoffs/E01-S01.md |
+| E01-S02 | Package `tool` (contract) | medium | E01-S01 | IN PROGRESS | — |
+| E01-S03 | Package `session` (contract) | medium | E01-S01 | IN PROGRESS | — |
 | E01-S04 | Packages `hook`, `permission`, `observe` (contracts) | medium | E01-S01, E01-S02 | NOT STARTED | — |
-| E01-S05 | Package `models` and seed profiles | medium | E01-S01 | NOT STARTED | — |
+| E01-S05 | Package `models` and seed profiles | medium | E01-S01 | IN PROGRESS | — |
 | E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | NOT STARTED | — |
-| E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | IN PROGRESS | — |
+| E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | DONE | docs/handoffs/E01-S07.md |
 | E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | NOT STARTED | — |
 | E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | NOT STARTED | — |
 | E02-S01 | Config and request mapping | medium | E01 | NOT STARTED | — |
@@ -157,6 +157,21 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E00-S05 AC-3 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_NoHandoff
 - E00-S05 AC-4 ✔ internal/tools/ownedpaths/main_test.go::TestMatch_DoubleStar
 
+### E01
+- E01-S01 AC-1 ✔ llm/message_test.go::TestMessage_JSONRoundTrip (golden llm/testdata/message.golden.json)
+- E01-S01 AC-2 ✔ TestBlock_Validate
+- E01-S01 AC-3 ✔ TestMessage_ValidateRole
+- E01-S01 AC-4 ✔ llm/usage_test.go::TestUsage_Add
+- E01-S01 AC-5 ✔ llm/errors_test.go::TestError_Retryable
+- E01-S01 AC-6 ✔ llm/errors_test.go::TestCodeOf
+- E01-S01 AC-7 ✔ TestBindingHash, TestReplayFilter, TestStripReasoning
+- E01-S01 AC-8 ✔ llm/request_test.go::TestEffort_Valid, TestKindOf
+- E01-S07 AC-1 ✔ internal/cassette/cassette_test.go::TestReplay_ExactBytes
+- E01-S07 AC-2 ✔ internal/cassette/cassette_test.go::TestReplay_NoMatch
+- E01-S07 AC-3 ✔ internal/cassette/cassette_test.go::TestRecord_Redacts
+- E01-S07 AC-4 ✔ internal/cassette/cassette_test.go::TestCanonicalHash
+- E01-S07 AC-5 ✔ internal/cassette/cassette_test.go::TestReplay_OrderedDuplicates
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -165,7 +180,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | V-03 | gremlins maintained and installable | E00-S04 (nightly) | 2026-11-28 | ✔ | v0.6.0 (2025-12-06); repository active (last push 2026-06-26); not run locally |
 | V-04 | `actions/setup-go@v7`, `golangci/golangci-lint-action@v9` current; Free-plan minutes for the org (A-8) | E00-S04 | 2026-11-28 | ✔ (actions) | setup-go v7.1.0, golangci-lint-action v9.3.0, checkout v5 valid (v7 latest); Free-plan minutes: owner |
 | V-05 | GitHub, proxy.golang.org and OpenRouter reachable from the owner's network; `GOPROXY` fallback works (EC-IR-01) | E00-S01 | 2026-11-28 | ✔ | GitHub, proxy.golang.org, goproxy.io and openrouter.ai reachable without VPN; the VPN case was not tested |
-| V-06 | `go-cmp` latest tag | E01 | | | |
+| V-06 | `go-cmp` latest tag | E01 | 2026-11-28 | ✔ | v0.7.0 (added test-only by E01-S01) |
 | V-07 | OpenRouter field names: `reasoning`, `reasoning_details`, `usage.cost`, `cache_control`, error bodies | E02 | | | |
 | V-08 | Synthetic cassettes replaced by recorded ones (each listed in PROGRESS) | E02-S05, E03-S05 | | | |
 | V-09 | anthropic-sdk-go v2 version and the Appendix D.2 symbols | E03 | | | |
@@ -199,6 +214,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-06 | 2026-11-28 | E00-S03 | §12.2.1 gains layer rows for `internal/version`, `session/storetest`, `llm/providertest`, `internal/tools/...`, `internal/archtest` | A package missing from the layer table fails FF-01 | Coordinator (technical) |
 | A-07 | 2026-11-28 | E00-S03 | R1 and R5 allow `cmd/tack` → `internal/cli` | E08-S01 has `cmd/tack/main.go` call `cli.Main` | Coordinator (technical) |
 | A-08 | 2026-11-28 | E00-S03 | R3: an unlisted module has no owner; go-cmp is also allowed in the test kits `session/storetest`, `llm/providertest`, `tacktest` | E06-S01's `storetest.go` uses `cmp.Diff` in non-test code; new modules get owners through their approving amendment | Coordinator (technical) |
+| A-09 | 2026-11-28 | E01 | Contract code copied verbatim from Appendix C does not count toward the 400-line limit (E01-S01: 559 lines) | Splitting a verbatim contract adds risk and no reviewability | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -230,6 +246,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ## Preconditions for the next stories
 - E00-S06: build from the E00-S03 builder's tested draft; apply the R8 exceptions of A-05.
 - E01: `internal/archtest` is live. Every new package needs a layer row (§12.2.1 as amended A-06; packages already listed pass) and `TestMain` with goleak (FF-16). A new third-party module needs an R3 owner row (A-08), added by the coordinator.
+- E01-S07 notes for E02-S05/E03-S05: `cassette.Mode` is `ModeReplay` (zero value) or `ModeRecord`; the package does not read `TACK_RECORD`, so the factories choose the mode. Unknown JSON fields (e.g. `"synthetic": true`) are ignored on load.
+- E01-S01 note for E01-S09: `json.RawMessage` keeps whitespace through a round trip; compare compact output, not indented goldens, structurally.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
 

@@ -5765,6 +5765,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-06 | 2026-11-28 | E00-S03 | §12.2.1 gains layer rows for `internal/version`, `session/storetest`, `llm/providertest`, `internal/tools/...`, `internal/archtest` | A package missing from the layer table fails FF-01 | Coordinator (technical) |
 | A-07 | 2026-11-28 | E00-S03 | R1 and R5 allow `cmd/tack` → `internal/cli` | E08-S01 has `cmd/tack/main.go` call `cli.Main` | Coordinator (technical) |
 | A-08 | 2026-11-28 | E00-S03 | R3: an unlisted module has no owner; go-cmp is also allowed in the test kits `session/storetest`, `llm/providertest`, `tacktest` | E06-S01's `storetest.go` uses `cmp.Diff` in non-test code; new modules get owners through their approving amendment | Coordinator (technical) |
+| A-09 | 2026-11-28 | E01 | Contract code copied verbatim from Appendix C does not count toward the 400-line limit (E01-S01: 559 lines) | Splitting a verbatim contract adds risk and no reviewability | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
