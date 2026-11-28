@@ -8,7 +8,7 @@
 - E01 DONE (2026-11-28): E01-S08 and E01-S09 merged; `make demo-e01` ends `demo e01: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running: none.
+- Running (2026-11-28): E04-S01 (builder E, Opus max, worktree `../tack-E04-S01`, branch `story/E04-S01-engine`) and E05-S01 (builder D1, Sonnet, team D tools lane, worktree `../tack-E05-S01`, branch `story/E05-S01-schema`). Other wave-2 lanes wait for the weekly window (92% used at start). E00-S04 AC-1/AC-2: branch `story/E00-S04-ci` pushed; the PR needs the owner's GitHub sign-in (no `gh`, connector down).
 - Last green `make check` on `main`: 2026-11-28 at `test(llm): add provider conformance suite [E01-S08]`; `make demo-e01` ends `check: ok` / `demo e01: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -21,8 +21,8 @@
 | E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E02 | OpenAI-compatible provider | M1 | NOT STARTED | — | |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
-| E04 | Agent loop | M1 | NOT STARTED | — | |
-| E05 | Tools and schema | M1 | NOT STARTED | — | |
+| E04 | Agent loop | M1 | IN PROGRESS | — | |
+| E05 | Tools and schema | M1 | IN PROGRESS | — | |
 | E06 | Sessions and context | M1 | NOT STARTED | — | |
 | E07 | Skills and prompt profiles | M1 | NOT STARTED | — | |
 | E08 | CLI, doctor, eval and examples | M1 | NOT STARTED | — | |
@@ -65,7 +65,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | NOT STARTED | — |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
 | E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | NOT STARTED | — |
-| E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | NOT STARTED | — |
+| E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | IN PROGRESS | — |
 | E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | NOT STARTED | — |
 | E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | NOT STARTED | — |
 | E04-S04 | Structured output via the submit tool | medium | E04-S02, E05-S01 | NOT STARTED | — |
@@ -73,7 +73,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S06 | Budgets and model-call hooks | medium | E04-S02 | NOT STARTED | — |
 | E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | NOT STARTED | — |
 | E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
-| E05-S01 | Package `schema` | medium | E01 | NOT STARTED | — |
+| E05-S01 | Package `schema` | medium | E01 | IN PROGRESS | — |
 | E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | NOT STARTED | — |
 | E05-S03 | Tool sets | medium | E05-S02 | NOT STARTED | — |
 | E05-S04 | Result helpers and examples | medium | E05-S03 | NOT STARTED | — |
