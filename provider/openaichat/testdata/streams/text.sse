@@ -1,0 +1,12 @@
+data: {"id":"gen-1","model":"qwen3","choices":[{"index":0,"delta":{"role":"assistant","content":"سل"},"finish_reason":null}]}
+
+data: {"id":"gen-1","model":"qwen3","choices":[{"index":0,"delta":{"content":"ام"},"finish_reason":null}]}
+
+data: {"id":"gen-1","model":"qwen3","choices":[{"index":0,"delta":{"content":"!"},"finish_reason":null}]}
+
+data: {"id":"gen-1","model":"qwen3","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"gen-1","model":"qwen3","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":3,"cost":0.0001}}
+
+data: [DONE]
+
