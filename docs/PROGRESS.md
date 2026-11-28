@@ -7,8 +7,9 @@
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
+- E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E02-S04 (builder E1, Sonnet, `../tack-E02-S04`, `story/E02-S04-dialects`). Weekly window 95% (2026-11-28 ~15:10 UTC): no new lanes; park everything at 98%. Builder D1 waits for E04-S02 to write `skill/agent_test.go` (E07 close).
+- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`). Weekly window 95% (2026-11-28 ~15:10 UTC): no new lanes; park everything at 98%. Builder D1 waits for E04-S02 to write `skill/agent_test.go` (E07 close).
 - Last green `make check` on `main`: 2026-11-28 at `feat(prompt): add prompt profiles and strict templates [E07-S04]`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -20,7 +21,7 @@
 |---|---|---|---|---|---|
 | E00 | Foundation | — | DONE | `make demo-e00` ✔ 2026-11-28 (coordinator) | Pushed at epic close; E00-S04 AC-1/AC-2 checked on GitHub |
 | E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
-| E02 | OpenAI-compatible provider | M1 | IN PROGRESS | — | |
+| E02 | OpenAI-compatible provider | M1 | IN PROGRESS | — | S01–S04 DONE; S05 waits (see Current position) |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
 | E04 | Agent loop | M1 | IN PROGRESS | — | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
@@ -59,7 +60,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S01 | Config and request mapping | medium | E01 | DONE | docs/handoffs/E02-S01.md |
 | E02-S02 | SSE parser and stream assembly | medium | E01 | DONE | docs/handoffs/E02-S02.md |
 | E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | DONE | docs/handoffs/E02-S03.md |
-| E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | IN PROGRESS | — |
+| E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | DONE | docs/handoffs/E02-S04.md |
 | E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
 | E03-S01 | Client construction and request mapping | strong | E01 | NOT STARTED | — |
 | E03-S02 | Streaming and response assembly | strong | E03-S01 | NOT STARTED | — |
@@ -230,6 +231,13 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E02-S03 AC-5 ✔ provider/openaichat/provider_test.go::TestStream_ConnectionCut, TestStream_Canceled (EC-NET-03)
 - E02-S03 AC-6 ✔ provider/openaichat/errors_test.go::TestRedaction
 - E02-S03 AC-7 ✔ provider/openaichat/errors_test.go::TestRetryAfter, FuzzRetryAfter (EC-TIME-01)
+- E02-S04 AC-1 ✔ provider/openaichat/dialects_test.go::TestOpenRouter_EffortAndRouting
+- E02-S04 AC-2 ✔ provider/openaichat/dialects_test.go::TestOpenRouter_ReasoningDetailsMerge, TestOpenRouter_ReasoningDetailsStream
+- E02-S04 AC-3 ✔ provider/openaichat/dialects_test.go::TestOpenRouter_ReasoningReplay
+- E02-S04 AC-4 ✔ provider/openaichat/dialects_test.go::TestOpenRouter_CacheControl
+- E02-S04 AC-5 ✔ provider/openaichat/dialects_test.go::TestVLLM_TemplateThinking
+- E02-S04 AC-6 ✔ provider/openaichat/dialects_test.go::TestOpenRouter_WebSearch, TestOpenRouter_WebSearchStream
+- E02-S04 AC-7 ✔ provider/openaichat/dialects_test.go::TestGeneric_IgnoresServerTools
 
 ### E04
 - E04-S01 AC-1…AC-11 ✔ internal/loop: 11 named tests listed in docs/handoffs/E04-S01.md (validation, emitter, EC-CONC-05 emit panic, started-then-failed AC-7); CCR-01 ✔ internal/loop/run_test.go::TestRun_TerminalEventSurvivesMetricsPanic; CCR-02 ✔ internal/loop/validate_test.go::TestValidate_ToolsSchemaBudget (negative PerTool); A-12 ✔ tack_test.go::TestRun_StubFails
@@ -404,6 +412,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E02-S02 notes: assembled tool input is the raw streamed argument text (`{}` when empty), possibly invalid JSON (C.12 `tool_args_invalid_json`; EC-INT-03 is the loop's). An invalid `json.RawMessage` makes `json.Marshal` fail, so E04-S02/E06-S03 must handle it before a session entry is stored. No `finish_reason` gives `StopOther` (truncation is E02-S03's); `Reasoning.Binding` is empty; only `choices[0]` is read; text and reasoning deltas have Index 0, tool call n has Index n+1.
 - E08-S01 notes: `internal/cli/copy.go` holds all 81 CP-SCR02…09 rows verbatim (ZWNJ written as `\u200c`); `TestCopyCatalogue` parses `docs/BLUEPRINT.md` §11 and fails on any drift in either direction, so a §11 amendment must update `copy.go` in the same commit. `doctor`, `chat`, `run`, `eval`, `models`, `code` answer CP-SCR09-2 until their stories register them in `commands()`. No command prints the usage and exits 0.
 - E02-S03 notes: a stream that ends cleanly without `finish_reason` is a `network` error (Partial when events were delivered); a 2xx body starting with `{` is read as a plain JSON error body; a numeric body `error.code` is treated as an HTTP status; chunk decode errors are `server`, unmapped statuses `unknown`; `cfg.Headers` are applied last and may override standard headers; error bodies are read up to 64 KiB.
+- E02-S04 notes for E02-S05: effort is sent only when the profile's `Efforts` lists the level, in the form its `EffortStyle` names (EffortMap read from the profile); each `url_citation` becomes a `StreamServerToolUse` (Index 0) and a ProviderData block; reasoning replay compares `Reasoning.Model` with the request model, and the assembler stores the stream's echoed model, so a server that echoes a different id never gets its details replayed (check on recordings); V-07 field names come from Appendix D.1 and are unchecked until recordings. The request-side red phase used neutralised hooks (accepted once).
 - E01-S06 note for E04-S01 (done in E04-S01): the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
