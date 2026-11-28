@@ -5,10 +5,11 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: none new. E01-S09 DONE (2026-11-28). E01-S08 IN PROGRESS (builder E, Opus max, persistent subagent): worktree `../tack-E01-S08`, branch `story/E01-S08-providertest`, resumed from its handoff.
+- E01 DONE (2026-11-28): E01-S08 and E01-S09 merged; `make demo-e01` ends `demo e01: ok`.
+- READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running: E01-S08.
-- Last green `make check`: 2026-11-28 on `story/E01-S09-golden` (fast-forwarded to `main` as 6d5894b); `make demo-e00` ends `check: ok` / `demo e00: ok`.
+- Running: none.
+- Last green `make check` on `main`: 2026-11-28 at `test(llm): add provider conformance suite [E01-S08]`; `make demo-e01` ends `check: ok` / `demo e01: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
@@ -17,7 +18,7 @@
 | Epic | Title | Milestone | Status | Demo (`make demo-eNN`) | Notes |
 |---|---|---|---|---|---|
 | E00 | Foundation | — | DONE | `make demo-e00` ✔ 2026-11-28 (coordinator) | Pushed at epic close; E00-S04 AC-1/AC-2 checked on GitHub |
-| E01 | Contracts and test kit | — | IN PROGRESS | — | |
+| E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E02 | OpenAI-compatible provider | M1 | NOT STARTED | — | |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
 | E04 | Agent loop | M1 | NOT STARTED | — | |
@@ -52,7 +53,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E01-S05 | Package `models` and seed profiles | medium | E01-S01 | DONE | docs/handoffs/E01-S05.md |
 | E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | DONE | docs/handoffs/E01-S06.md |
 | E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | DONE | docs/handoffs/E01-S07.md |
-| E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | IN PROGRESS | docs/handoffs/E01-S08.md |
+| E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | DONE | docs/handoffs/E01-S08.md |
 | E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | DONE | docs/handoffs/E01-S09.md |
 | E02-S01 | Config and request mapping | medium | E01 | NOT STARTED | — |
 | E02-S02 | SSE parser and stream assembly | medium | E01 | NOT STARTED | — |
@@ -207,6 +208,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S09 AC-2 ✔ internal/archtest/contracts_test.go::TestExtract_DetectsSignatureChange
 - E01-S09 AC-3 ✔ internal/archtest/contracts_test.go::TestExtract_IgnoresBodiesAndComments
 - E01-S09 AC-4 ✔ internal/archtest/contracts_test.go::TestContractsUnchanged (`-update`, coordinator only)
+- E01-S08 AC-1 ✔ llm/providertest/suite_test.go::TestSuite_FakeProviderPasses
+- E01-S08 AC-2 ✔ llm/providertest/suite_test.go::TestSuite_DetectsMismatch
+- E01-S08 AC-3 ✔ llm/providertest/suite_test.go::TestSuite_SkipsByOptions
+- E01-S08 AC-4 ✔ llm/providertest/suite_test.go::TestSuite_ErrorFields
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
@@ -252,6 +257,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-08 | 2026-11-28 | E00-S03 | R3: an unlisted module has no owner; go-cmp is also allowed in the test kits `session/storetest`, `llm/providertest`, `tacktest` | E06-S01's `storetest.go` uses `cmp.Diff` in non-test code; new modules get owners through their approving amendment | Coordinator (technical) |
 | A-09 | 2026-11-28 | E01 | Contract code copied verbatim from Appendix C does not count toward the 400-line limit (E01-S01: 559 lines) | Splitting a verbatim contract adds risk and no reviewability | Coordinator (technical) |
 | A-10 | 2026-11-28 | E01-S06 | Appendix C.8 `Emit` doc comment gains the EC-CONC-05 sentence (comment only; behaviour lands in E04-S01) | The story requires EC-CONC-05 to be documented on `Emit`; C.8 lacked it | Coordinator (technical) |
+| A-11 | 2026-11-28 | E01-S08 | The C.12 case table transcribed in `llm/providertest/cases.go` (306 lines) does not count toward the 400-line limit; the runner (`providertest.go`, 289 counted lines) does | The table is row-for-row data from Appendix C.12, reviewable against it; splitting would rewrite AC-1/AC-3 | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -287,6 +293,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S07 notes for E02-S05/E03-S05: `cassette.Mode` is `ModeReplay` (zero value) or `ModeRecord`; the package does not read `TACK_RECORD`, so the factories choose the mode. Unknown JSON fields (e.g. `"synthetic": true`) are ignored on load.
 - E01-S01 note for E01-S09: `json.RawMessage` keeps whitespace through a round trip; compare compact output, not indented goldens, structurally.
 - E00-S06 accepted limits: R7 counts HTTP clients only (not `http.Transport` values); type-free checks miss `new(http.Client)` / zero-value clients; R8 detects `Append` by its four-argument call shape. Revisit if a real violation slips through.
+- E01-S08 notes for E02-S05/E03-S05: factories must use a distinctive fake API key (error_auth checks the error text for it); case 20's second variant needs a provider clock where the `Retry-After` date is exactly 7 s ahead; a cassette cannot express a transport error, so `reset_before_bytes` is approximated by a 200 with an empty body. Parked amendment request: C.12 row 17 (`server_web_search`) may need `text_delta*` before `server_tool_use` once real recordings exist (Claude preambles; OpenRouter citations after text).
+- E01-S09: an approved CCR must also regenerate `internal/archtest/testdata/contracts.golden` with `go test ./internal/archtest -run TestContractsUnchanged -update` (coordinator only).
 - E01-S06 note for E04-S01: the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
@@ -299,3 +307,4 @@ OQ-01 license and visibility · OQ-02 legal: data to foreign APIs · OQ-03 bench
 |---|---|---|---|---|
 | 2026-11-28 | blueprint | — | BLUEPRINT, PROGRESS, DECISIONS, REVIEW-CHECKLIST, AGENTS/CLAUDE, owner guide and research notes written | — |
 | 2026-11-28 | coordinator | E00-S01…S06, E01-S01…S07 | E00-S01…S05 built by subagents, reviewed, merged; A-01…A-08 recorded; E00-S06 split out; E01 started | da74c29 |
+| 2026-11-28 | coordinator | E01-S08, E01-S09 | Resumed after the usage limit; E01-S09 lint fix and merge; E01-S08 built by a persistent Opus builder, A-11; E01 closed with `make demo-e01` | (this commit) |
