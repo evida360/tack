@@ -10,7 +10,7 @@
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running: none. Builders D1 and E1 (Sonnet) and E (Opus) are idle, parked for the weekly window (95%).
+- Running (2026-11-28): E04-S05 (builder E1, Sonnet, `../tack-E04-S05`, `story/E04-S05-cancel`), E04-S06 (builder D1, Sonnet, `../tack-E04-S06`, `story/E04-S06-budgets`). Builder E (Opus) idle. Weekly window 95%: park everything at 98%.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -72,8 +72,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | DONE | docs/handoffs/E04-S02.md |
 | E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | DONE | docs/handoffs/E04-S03.md |
 | E04-S04 | Structured output via the submit tool | medium | E04-S02, E05-S01 | DONE | docs/handoffs/E04-S04.md |
-| E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | NOT STARTED | — |
-| E04-S06 | Budgets and model-call hooks | medium | E04-S02 | NOT STARTED | — |
+| E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | IN PROGRESS | — |
+| E04-S06 | Budgets and model-call hooks | medium | E04-S02 | IN PROGRESS | — |
 | E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | NOT STARTED | — |
 | E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
