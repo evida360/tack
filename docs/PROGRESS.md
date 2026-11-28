@@ -5,17 +5,17 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: **E01-S02**, **E01-S03**, **E01-S05** (after E01-S01); E00-S06 still running.
-- Running: E00-S06 (builder E), E01-S02 (builder B), E01-S03 (builder C), E01-S05 (builder A).
-- Last green `make check` on `main`: 2026-11-28 at `feat(llm): add the provider-neutral vocabulary package [E01-S01]` (E00 demo last run at E00-S03: `make demo-e00` ends `check: ok` / `demo e00: ok`).
-- Blockers: none. E00 closes when E00-S06 merges; then `main` is pushed and E00-S04 AC-1/AC-2 are checked on GitHub.
+- READY now: **E01-S04** (after E01-S01, E01-S02). Then E01-S06 → (E01-S08 ∥ E01-S09).
+- Running: E01-S04 (builder D).
+- Last green `make check` on `main`: 2026-11-28 at `feat(tool): add the tool contract package [E01-S02]`; `make demo-e00` ends `check: ok` / `demo e00: ok`.
+- Blockers: none. E00 DONE and pushed (2026-11-28).
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
 
 ## Epic status
 | Epic | Title | Milestone | Status | Demo (`make demo-eNN`) | Notes |
 |---|---|---|---|---|---|
-| E00 | Foundation | — | IN PROGRESS | — | |
+| E00 | Foundation | — | DONE | `make demo-e00` ✔ 2026-11-28 (coordinator) | Pushed at epic close; E00-S04 AC-1/AC-2 checked on GitHub |
 | E01 | Contracts and test kit | — | IN PROGRESS | — | |
 | E02 | OpenAI-compatible provider | M1 | NOT STARTED | — | |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
@@ -43,12 +43,12 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E00-S03 | Fitness-function harness | strong | E00-S01 | DONE | docs/handoffs/E00-S03.md |
 | E00-S04 | CI workflows | medium | E00-S02, E00-S05 | DONE | docs/handoffs/E00-S04.md |
 | E00-S05 | Owned-paths checker and handoff template | medium | E00-S01 | DONE | docs/handoffs/E00-S05.md |
-| E00-S06 | Confinement fitness functions (R5–R8) (A-05) | strong | E00-S03 | IN PROGRESS | — |
+| E00-S06 | Confinement fitness functions (R5–R8) (A-05) | strong | E00-S03 | DONE | docs/handoffs/E00-S06.md |
 | E01-S01 | Package `llm` | medium | E00 | DONE | docs/handoffs/E01-S01.md |
-| E01-S02 | Package `tool` (contract) | medium | E01-S01 | IN PROGRESS | — |
-| E01-S03 | Package `session` (contract) | medium | E01-S01 | IN PROGRESS | — |
-| E01-S04 | Packages `hook`, `permission`, `observe` (contracts) | medium | E01-S01, E01-S02 | NOT STARTED | — |
-| E01-S05 | Package `models` and seed profiles | medium | E01-S01 | IN PROGRESS | — |
+| E01-S02 | Package `tool` (contract) | medium | E01-S01 | DONE | docs/handoffs/E01-S02.md |
+| E01-S03 | Package `session` (contract) | medium | E01-S01 | DONE | docs/handoffs/E01-S03.md |
+| E01-S04 | Packages `hook`, `permission`, `observe` (contracts) | medium | E01-S01, E01-S02 | IN PROGRESS | — |
+| E01-S05 | Package `models` and seed profiles | medium | E01-S01 | DONE | docs/handoffs/E01-S05.md |
 | E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | NOT STARTED | — |
 | E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | DONE | docs/handoffs/E01-S07.md |
 | E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | NOT STARTED | — |
@@ -156,6 +156,11 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E00-S05 AC-2 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_Outside
 - E00-S05 AC-3 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_NoHandoff
 - E00-S05 AC-4 ✔ internal/tools/ownedpaths/main_test.go::TestMatch_DoubleStar
+- E00-S06 AC-1 ✔ internal/archtest/confine_test.go::TestCheckEdges
+- E00-S06 AC-2 ✔ internal/archtest/confine_test.go::TestCheckProcesses
+- E00-S06 AC-3 ✔ internal/archtest/confine_test.go::TestCheckNetwork
+- E00-S06 AC-4 ✔ internal/archtest/confine_test.go::TestCheckSessionWrites
+- E00-S06 AC-5 ✔ internal/archtest/repo_test.go::TestRepository (FF-05…FF-08 subtests)
 
 ### E01
 - E01-S01 AC-1 ✔ llm/message_test.go::TestMessage_JSONRoundTrip (golden llm/testdata/message.golden.json)
@@ -171,6 +176,20 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S07 AC-3 ✔ internal/cassette/cassette_test.go::TestRecord_Redacts
 - E01-S07 AC-4 ✔ internal/cassette/cassette_test.go::TestCanonicalHash
 - E01-S07 AC-5 ✔ internal/cassette/cassette_test.go::TestReplay_OrderedDuplicates
+- E01-S02 AC-1 ✔ tool/tool_test.go::TestValidateName
+- E01-S02 AC-2 ✔ tool/tool_test.go::TestValidateSpec
+- E01-S02 AC-3 ✔ tool/tool_test.go::TestNewRaw
+- E01-S02 AC-4 ✔ tool/tool_test.go::TestSpecLLM, TestResultHelpers
+- E01-S03 AC-1 ✔ session/session_test.go::TestSnapshot_Messages
+- E01-S03 AC-2 ✔ session/session_test.go::TestSnapshot_SegmentStart
+- E01-S03 AC-3 ✔ session/session_test.go::TestEntry_JSONGolden
+- E01-S03 AC-4 ✔ session/session_test.go::TestErrorsDistinct
+- E01-S05 AC-1 ✔ models/models_test.go::TestEmbeddedProfilesValid, TestLookup_SeedResults
+- E01-S05 AC-2 ✔ models/models_test.go::TestLookup_Ranking
+- E01-S05 AC-3 ✔ models/models_test.go::TestNewRegistry_Rejects
+- E01-S05 AC-4 ✔ models/models_test.go::TestPricing_Cost
+- E01-S05 AC-5 ✔ models/models_test.go::TestWith_ReplacesAndAppends
+- E01-S05 AC-6 ✔ models/models_test.go::TestSeed_ClaudeOpus55
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
@@ -227,6 +246,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ## Demo log (M-6.2)
 | Date | Epic | Command | Matched the expected output? | Notes |
 |---|---|---|---|---|
+| 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
 
 ## Parking lot (out of scope — do NOT build without a new story)
 - Protocol server for non-Go hosts and the Agent Client Protocol (BLUEPRINT §2)
@@ -248,6 +268,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01: `internal/archtest` is live. Every new package needs a layer row (§12.2.1 as amended A-06; packages already listed pass) and `TestMain` with goleak (FF-16). A new third-party module needs an R3 owner row (A-08), added by the coordinator.
 - E01-S07 notes for E02-S05/E03-S05: `cassette.Mode` is `ModeReplay` (zero value) or `ModeRecord`; the package does not read `TACK_RECORD`, so the factories choose the mode. Unknown JSON fields (e.g. `"synthetic": true`) are ignored on load.
 - E01-S01 note for E01-S09: `json.RawMessage` keeps whitespace through a round trip; compare compact output, not indented goldens, structurally.
+- E00-S06 accepted limits: R7 counts HTTP clients only (not `http.Transport` values); type-free checks miss `new(http.Client)` / zero-value clients; R8 detects `Append` by its four-argument call shape. Revisit if a real violation slips through.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
 
@@ -258,4 +279,4 @@ OQ-01 license and visibility · OQ-02 legal: data to foreign APIs · OQ-03 bench
 | Date | Role | Stories | Outcome | Final commit |
 |---|---|---|---|---|
 | 2026-11-28 | blueprint | — | BLUEPRINT, PROGRESS, DECISIONS, REVIEW-CHECKLIST, AGENTS/CLAUDE, owner guide and research notes written | — |
-| 2026-11-28 | coordinator | E00-S01…S05 | E00-S01…S05 built by subagents, reviewed, merged; A-01…A-08 recorded; E00-S06 split out; E01 started | da74c29 |
+| 2026-11-28 | coordinator | E00-S01…S06, E01-S01…S03, S05, S07 | E00-S01…S05 built by subagents, reviewed, merged; A-01…A-08 recorded; E00-S06 split out; E01 started | da74c29 |
