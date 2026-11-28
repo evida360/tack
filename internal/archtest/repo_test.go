@@ -56,6 +56,10 @@ func TestRepository(t *testing.T) {
 		{"FF-02 TestLeavesImportStdlibOnly", archtest.CheckLeaves(g)},
 		{"FF-03 TestSDKImportsConfined", archtest.CheckSDKConfinement(g)},
 		{"FF-04 TestCoreDoesNotImportProviders", archtest.CheckNoProviderInCore(g)},
+		{"FF-05 TestNothingImportsEdges", archtest.CheckEdges(g)},                // E00-S06 AC-5
+		{"FF-06 TestExecConfined", archtest.CheckProcesses(g)},                   // E00-S06 AC-5
+		{"FF-07 TestNetHTTPConfined", archtest.CheckNetwork(files)},              // E00-S06 AC-5
+		{"FF-08 TestOnlyLoopAppendsEntries", archtest.CheckSessionWrites(files)}, // E00-S06 AC-5
 		{"FF-10 TestGoDirective", archtest.CheckGoDirective(string(gomod))},
 		{"FF-11 TestDirectDependencyBudget", archtest.CheckDependencyBudget(string(gomod))},
 		{"FF-14 TestNoPayloadLogging", archtest.CheckNoPayloadLogging(files)},
