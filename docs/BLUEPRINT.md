@@ -5768,6 +5768,9 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-09 | 2026-11-28 | E01 | Contract code copied verbatim from Appendix C does not count toward the 400-line limit (E01-S01: 559 lines) | Splitting a verbatim contract adds risk and no reviewability | Coordinator (technical) |
 | A-10 | 2026-11-28 | E01-S06 | Appendix C.8 `Emit` doc comment gains the EC-CONC-05 sentence (comment only; behaviour lands in E04-S01) | The story requires EC-CONC-05 to be documented on `Emit`; C.8 lacked it | Coordinator (technical) |
 | A-11 | 2026-11-28 | E01-S08 | The C.12 case table transcribed in `llm/providertest/cases.go` (306 lines) does not count toward the 400-line limit; the runner (`providertest.go`, 289 counted lines) does | The table is row-for-row data from Appendix C.12, reviewable against it; splitting would rewrite AC-1/AC-3 | Coordinator (technical) |
+| A-12 | 2026-11-28 | E01-S06, E04-S01 | `tack_test.go::TestRun_StubFails` checks only the facade contract (the Outcome's `*Failure`, last event `failed` with Seq = event count); E04-S01 owns that one change. E01-S06 AC-4's "exactly one event" is superseded by E04-S01 AC-7 | The real engine emits `started` before `failed` | Coordinator (technical) |
+| A-13 | 2026-11-28 | E02-S04 | E02-S04's owned paths gain `provider/openaichat/request.go` and `wire.go` (owned by E02-S01) for the dialect hook calls and wire fields only (reasoning, routing, `cache_control`, web search) | The hooks are "called from `buildRequest`", which lives in E02-S01's files | Coordinator (technical) |
+| A-14 | 2026-11-28 | E07-S02, E07-S03 | E07-S03's owned paths gain `skill/registry.go` for one change: an unexported `fsys fs.FS` field on `Registry`, set in `Load`, so `read_skill_file` can read inside a skill's folder | `Registry` kept only `Dir`, a path inside an `fs.FS` it did not keep; no exported identifier is added | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
