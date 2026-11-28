@@ -17,6 +17,7 @@ const pluginManifest = ".claude-plugin/plugin.json"
 
 // Registry holds loaded skills by full name.
 type Registry struct {
+	fsys   fs.FS
 	skills map[string]Skill
 	names  []string // sorted full names
 }
@@ -25,7 +26,7 @@ type Registry struct {
 // .claude-plugin/plugin.json is a plugin whose skills are <root>/skills/*/SKILL.md,
 // namespaced by the plugin name; any other root holds <root>/*/SKILL.md.
 func Load(fsys fs.FS, roots ...string) (*Registry, error) {
-	r := &Registry{skills: map[string]Skill{}}
+	r := &Registry{fsys: fsys, skills: map[string]Skill{}}
 	for _, root := range roots {
 		if err := r.loadRoot(fsys, root); err != nil {
 			return nil, err
