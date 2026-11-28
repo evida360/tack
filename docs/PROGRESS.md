@@ -8,10 +8,11 @@
 - E01 DONE (2026-11-28): E01-S08 and E01-S09 merged; `make demo-e01` ends `demo e01: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S01 (builder E, Opus max, worktree `../tack-E04-S01`, branch `story/E04-S01-engine`) and E05-S01 (builder D1, Sonnet, team D tools lane, worktree `../tack-E05-S01`, branch `story/E05-S01-schema`). Other wave-2 lanes wait for the weekly window (92% used at start). E00-S04 AC-1/AC-2: branch `story/E00-S04-ci` pushed; the PR needs the owner's GitHub sign-in (no `gh`, connector down).
+- Running (2026-11-28): E04-S01 (builder E, Opus max, worktree `../tack-E04-S01`, branch `story/E04-S01-engine`) and E05-S02 (builder D1, Sonnet, team D tools lane, worktree `../tack-E05-S02`, branch `story/E05-S02-typed-tools`). Other wave-2 lanes wait for the weekly window (92% used at start).
 - Last green `make check` on `main`: 2026-11-28 at `test(llm): add provider conformance suite [E01-S08]`; `make demo-e01` ends `check: ok` / `demo e01: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
+- Process note (owner, 2026-11-28): no pull requests; story commits go straight to `main` (local fast-forward), pushed at each epic close. A leftover remote branch `story/E00-S04-ci` (one handoff-only commit, no PR) awaits the owner's deletion.
 - Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
 
 ## Epic status
@@ -73,8 +74,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S06 | Budgets and model-call hooks | medium | E04-S02 | NOT STARTED | — |
 | E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | NOT STARTED | — |
 | E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
-| E05-S01 | Package `schema` | medium | E01 | IN PROGRESS | — |
-| E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | NOT STARTED | — |
+| E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
+| E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | IN PROGRESS | — |
 | E05-S03 | Tool sets | medium | E05-S02 | NOT STARTED | — |
 | E05-S04 | Result helpers and examples | medium | E05-S03 | NOT STARTED | — |
 | E06-S01 | Memory store and the store conformance suite | medium | E01 | NOT STARTED | — |
@@ -150,8 +151,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E00-S03 AC-8 ✔ internal/archtest/rules_test.go::TestCheckLeakChecks
 - E00-S03 AC-9 ✔ internal/archtest/rules_test.go::TestCheckNoModelIDs
 - E00-S03 AC-10 ✔ internal/archtest/rules_test.go::TestAbsentPackagesAllowed
-- E00-S04 AC-1 ⧗ pending a story-branch PR (the `main` push run is green: `check` ✔, `test-go127` ✔) (structure reviewed: jobs `check`, `test-go127`, `owned-paths`)
-- E00-S04 AC-2 ⧗ pending two quick pushes to a story-branch PR (structure reviewed: `concurrency` per ref, `cancel-in-progress: true`)
+- E00-S04 AC-1 ⧗ owner decided no PRs (2026-11-28): `check` and `test-go127` are proven on `main` push runs; the `owned-paths` job (PR-only) is not exercised in CI, and the coordinator runs `ownedpaths` locally before every merge instead (structure reviewed: jobs `check`, `test-go127`, `owned-paths`)
+- E00-S04 AC-2 ⧗ to be checked at the next epic close with two pushes to `main` within a minute (the `ci-${{ github.ref }}` group applies to push runs too) (structure reviewed: `concurrency` per ref, `cancel-in-progress: true`)
 - E00-S04 AC-3 ✔ review 2026-11-28 — nightly cron, jobs and `HAS_KEY` gating
 - E00-S04 AC-4 ✔ review 2026-11-28 — `owned-paths` runs only for `story/` pull requests · ✔ CI 2026-11-28 — push run on `main` https://github.com/evida360/tack/actions/runs/46143910768: `check` ✔, `test-go127` ✔, `owned-paths` skipped
 - E00-S05 AC-1 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_AllOwned
@@ -213,6 +214,14 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S08 AC-3 ✔ llm/providertest/suite_test.go::TestSuite_SkipsByOptions
 - E01-S08 AC-4 ✔ llm/providertest/suite_test.go::TestSuite_ErrorFields
 
+### E05
+- E05-S01 AC-1 ✔ schema/schema_test.go::TestValidate_OKAndMissing (also EC-INPUT-04)
+- E05-S01 AC-2 ✔ schema/schema_test.go::TestCompile_Invalid
+- E05-S01 AC-3 ✔ schema/schema_test.go::TestValidate_BadJSON
+- E05-S01 AC-4 ✔ schema/schema_test.go::TestInfer_Golden
+- E05-S01 AC-5 ✔ schema/schema_test.go::TestRelaxRefCycles_Golden
+- E05-S01 AC-6 ✔ schema/schema_test.go::TestRelaxKeepsValidation
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -227,7 +236,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | V-09 | anthropic-sdk-go v2 version and the Appendix D.2 symbols | E03 | | | |
 | V-10 | Whether OpenRouter's Anthropic-compatible endpoint reports cost in usage | E03-S04 | | | |
 | V-11 | Anthropic direct API availability for the owner's accounts; gateway endpoints (INT-anthropic, INT-gateway) | E03-S05 | | | |
-| V-12 | jsonschema-go `For`, `Resolve`, `Validate` signatures (Appendix D.3) | E05-S01 | | | |
+| V-12 | jsonschema-go `For`, `Resolve`, `Validate` signatures (Appendix D.3) | E05-S01 | 2026-11-28 | ✔ | v0.4.3 pinned; signatures as in D.3; options types `*jsonschema.ForOptions`, `*jsonschema.ResolveOptions` |
 | V-13 | yaml v4 `Unmarshal` (Appendix D.4) | E07-S01 | | | |
 | V-14 | OpenRouter `GET /models` shape | E08-S05 | | | |
 | V-15 | Claude Code hook stdin/stdout field names | E09-S03 | | | |
