@@ -1,32 +1,54 @@
 package loop
 
 import (
+	"strings"
+
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/llm"
 )
 
-// request builds the next model request from the current segment (§12.5.1 step 11e).
-// E04-S08 adds ReplayFilter, cache breakpoints and RoleSystem reminders.
+// request builds the next model request from the current segment (§12.5.1 step 11e). The history
+// is replayed through llm.ReplayFilter, which copies every message and drops the reasoning and
+// provider blocks the current provider and model cannot read (DR-05). With an explicit-cache
+// profile, the copy's last block and the system prompt carry cache breakpoints; r.history is
+// never modified.
 func (r *run) request() llm.Request {
-	return llm.Request{
+	req := llm.Request{
 		Model:       r.model,
 		System:      r.cfg.System,
-		Messages:    r.history,
+		Messages:    llm.ReplayFilter(r.history, r.provider.Name(), r.model, r.binding),
 		Tools:       r.specs,
 		ServerTools: r.cfg.ServerTools,
 		MaxTokens:   r.profile.Caps.DefaultMaxTokens,
 		Effort:      r.effort,
 		Metadata:    r.req.Metadata,
 	}
+	if r.profile.Caps.Cache == llm.CacheExplicit {
+		req.SystemCacheBreakpoint = true
+		if n := len(req.Messages); n > 0 {
+			if blocks := req.Messages[n-1].Blocks; len(blocks) > 0 {
+				blocks[len(blocks)-1].CacheBreakpoint = true
+			}
+		}
+	}
+	return req
 }
 
-// appendUser appends a user message, attaching pending reminders as wrapped text blocks.
-// E04-S08 sends them as RoleSystem messages when the profile has MidSystemMessages.
+// appendUser appends a user message with the pending reminders (DR-20). With MidSystemMessages
+// they follow it as one RoleSystem message, joined by a blank line; otherwise each becomes a
+// CP-SCR10-16-wrapped text block at the end of the user message.
 func (r *run) appendUser(m llm.Message) *core.Failure {
-	for _, text := range r.reminders {
+	pending := r.reminders
+	r.reminders = nil
+	if r.profile.Caps.MidSystemMessages {
+		if f := r.appendMessage(m, "", "", nil); f != nil || len(pending) == 0 {
+			return f
+		}
+		return r.appendMessage(llm.SystemMessage(strings.Join(pending, "\n\n")), "", "", nil)
+	}
+	for _, text := range pending {
 		m.Blocks = append(m.Blocks, llm.TextBlock(ReminderOpen+text+ReminderClose))
 	}
-	r.reminders = nil
 	return r.appendMessage(m, "", "", nil)
 }
 

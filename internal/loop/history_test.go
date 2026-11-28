@@ -66,3 +66,118 @@ func TestDanglingToolResults(t *testing.T) {
 		}
 	})
 }
+
+// historyRun returns a prepared run on a scripted provider of the given wire kind and model, with
+// an empty history. Kind "anthropicmsg" with model "claude-opus-5-5" selects the seed profile with
+// explicit caching and mid-conversation system messages; kind "" selects the generic profile.
+func historyRun(t *testing.T, kind, model string) *run {
+	t.Helper()
+	cfg := config(tacktest.NewScriptedProvider().WithKind(kind))
+	cfg.Model = model
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := e.newRun(t.Context(), userText("go"), nil)
+	if f := r.prepare(); f != nil {
+		t.Fatalf("prepare() = %v", f)
+	}
+	return r
+}
+
+// thinking returns a reasoning block from the scripted provider's model.
+func thinking(model, binding string) llm.Block {
+	return llm.Block{Kind: llm.KindReasoning, Reasoning: &llm.Reasoning{Provider: "scripted", Model: model, Binding: binding, Text: "plan"}}
+}
+
+func TestRequest_ReplayFilter(t *testing.T) {
+	// E04-S08 AC-1
+	r := historyRun(t, "", "m2")
+	r.history = []llm.Message{
+		llm.UserMessage(llm.TextBlock("q")),
+		llm.AssistantMessage(thinking("m1", r.binding), llm.TextBlock("a1")),
+		llm.UserMessage(llm.TextBlock("more")),
+		llm.AssistantMessage(thinking("m2", r.binding), llm.TextBlock("a2")),
+		llm.UserMessage(llm.TextBlock("go")),
+	}
+	req := r.request()
+	want := []llm.Message{
+		llm.UserMessage(llm.TextBlock("q")),
+		llm.AssistantMessage(llm.TextBlock("a1")),
+		llm.UserMessage(llm.TextBlock("more")),
+		llm.AssistantMessage(thinking("m2", r.binding), llm.TextBlock("a2")),
+		llm.UserMessage(llm.TextBlock("go")),
+	}
+	if diff := cmp.Diff(want, req.Messages); diff != "" {
+		t.Errorf("request messages (-want +got):\n%s", diff)
+	}
+	if r.history[1].Blocks[0].Reasoning == nil || len(r.history[1].Blocks) != 2 {
+		t.Errorf("the stored history lost the m1 reasoning block: %+v", r.history[1])
+	}
+}
+
+func TestRequest_CacheMarks(t *testing.T) {
+	// E04-S08 AC-2
+	history := func() []llm.Message {
+		return []llm.Message{llm.UserMessage(llm.TextBlock("q")), llm.AssistantMessage(llm.TextBlock("a")), llm.UserMessage(llm.TextBlock("go"), llm.TextBlock("now"))}
+	}
+	marks := func(msgs []llm.Message) (n int) {
+		for _, m := range msgs {
+			for _, b := range m.Blocks {
+				if b.CacheBreakpoint {
+					n++
+				}
+			}
+		}
+		return n
+	}
+
+	r := historyRun(t, "anthropicmsg", "claude-opus-5-5")
+	r.history = history()
+	req := r.request()
+	last := req.Messages[len(req.Messages)-1]
+	if !req.SystemCacheBreakpoint || !last.Blocks[len(last.Blocks)-1].CacheBreakpoint || marks(req.Messages) != 1 {
+		t.Errorf("explicit cache: SystemCacheBreakpoint %v, marks %d, last block %+v; want true, 1 and the last block marked",
+			req.SystemCacheBreakpoint, marks(req.Messages), last.Blocks[len(last.Blocks)-1])
+	}
+	if n := marks(r.history); n != 0 {
+		t.Errorf("r.history carries %d CacheBreakpoint flags, want 0", n)
+	}
+
+	r = historyRun(t, "", "m")
+	r.history = history()
+	if req := r.request(); req.SystemCacheBreakpoint || marks(req.Messages) != 0 {
+		t.Errorf("generic profile: SystemCacheBreakpoint %v, marks %d; want neither", req.SystemCacheBreakpoint, marks(req.Messages))
+	}
+}
+
+func TestAppendUser_Reminders(t *testing.T) {
+	// E04-S08 AC-3
+	user := llm.UserMessage(llm.TextBlock("go"))
+
+	r := historyRun(t, "anthropicmsg", "claude-opus-5-5")
+	r.addReminder("A")
+	r.addReminder("B")
+	if f := r.appendUser(user); f != nil {
+		t.Fatal(f)
+	}
+	want := []llm.Message{user, {Role: llm.RoleSystem, Blocks: []llm.Block{llm.TextBlock("A\n\nB")}}}
+	if diff := cmp.Diff(want, r.history); diff != "" || len(r.reminders) != 0 {
+		t.Errorf("MidSystemMessages: pending %v; history (-want +got):\n%s", r.reminders, diff)
+	}
+	if f := r.appendUser(user); f != nil || len(r.history) != 3 {
+		t.Errorf("with no reminder pending, history = %+v, want only the user message added", r.history)
+	}
+
+	r = historyRun(t, "", "m")
+	r.addReminder("A")
+	r.addReminder("B")
+	if f := r.appendUser(user); f != nil {
+		t.Fatal(f)
+	}
+	wrapped := llm.UserMessage(llm.TextBlock("go"),
+		llm.TextBlock("<system-reminder>\nA\n</system-reminder>"), llm.TextBlock("<system-reminder>\nB\n</system-reminder>"))
+	if diff := cmp.Diff([]llm.Message{wrapped}, r.history); diff != "" {
+		t.Errorf("without MidSystemMessages, history (-want +got):\n%s", diff)
+	}
+}
