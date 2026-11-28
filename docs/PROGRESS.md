@@ -8,7 +8,7 @@
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E08-S01 (builder D1, Sonnet, `../tack-E08-S01`, `story/E08-S01-cli-skeleton`), E02-S02 (builder E1, Sonnet, `../tack-E02-S02`, `story/E02-S02-sse`). Weekly window 94%.
+- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E08-S01 (builder D1, Sonnet, `../tack-E08-S01`, `story/E08-S01-cli-skeleton`), E02-S03 (builder E1, Sonnet, `../tack-E02-S03`, `story/E02-S03-transport`). Weekly window 94%.
 - Last green `make check` on `main`: 2026-11-28 at `feat(prompt): add prompt profiles and strict templates [E07-S04]`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -57,8 +57,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | DONE | docs/handoffs/E01-S08.md |
 | E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | DONE | docs/handoffs/E01-S09.md |
 | E02-S01 | Config and request mapping | medium | E01 | DONE | docs/handoffs/E02-S01.md |
-| E02-S02 | SSE parser and stream assembly | medium | E01 | IN PROGRESS | — |
-| E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | NOT STARTED | — |
+| E02-S02 | SSE parser and stream assembly | medium | E01 | DONE | docs/handoffs/E02-S02.md |
+| E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | IN PROGRESS | — |
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | NOT STARTED | — |
 | E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
 | E03-S01 | Client construction and request mapping | strong | E01 | NOT STARTED | — |
@@ -222,6 +222,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E02-S01 AC-5 ✔ provider/openaichat/request_test.go::TestBuildRequest_Extra
 - E02-S01 AC-6 ✔ provider/openaichat/request_test.go::TestNew_Validation
 - E02-S01 AC-7 ✔ provider/openaichat/request_test.go::TestBuildRequest_MidSystem
+- E02-S02 AC-1…AC-7 ✔ provider/openaichat/sse_test.go::TestParseSSE_Comments, TestParseSSE_LineTooLong, TestParseSSE_CRLFAndNoSpace, FuzzSSEParser; provider/openaichat/stream_test.go::TestAssemble_Text, TestAssemble_ParallelTools, TestAssemble_Usage, TestAssemble_MissingToolID, TestAssemble_ReasoningContent (AC mapping in docs/handoffs/E02-S02.md)
 
 ### E04
 - E04-S01 AC-1…AC-11 ✔ internal/loop: 11 named tests listed in docs/handoffs/E04-S01.md (validation, emitter, EC-CONC-05 emit panic, started-then-failed AC-7); CCR-01 ✔ internal/loop/run_test.go::TestRun_TerminalEventSurvivesMetricsPanic; CCR-02 ✔ internal/loop/validate_test.go::TestValidate_ToolsSchemaBudget (negative PerTool); A-12 ✔ tack_test.go::TestRun_StubFails
@@ -384,6 +385,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - Handoffs must list owned paths in full (`provider/openaichat/request.go`, not `request.go`): `ownedpaths` matches the listed patterns literally.
 - E07 close: after E04-S02 merges, builder D1 writes `skill/agent_test.go` (E07-S03's owned path; skill tools through `tack.Agent` with the scripted provider), then the coordinator writes `scripts/demo/e07.sh` and closes E07.
 - E07-S03 notes: `Tools` returns no tools when no skill is allowed; a skill outside `allow` is answered as unknown; a missing file or directory has no CP-SCR10-28 reason, so `read_skill_file` returns a Go error (the loop shows CP-SCR10-5). Parked copy request: a `file not found` reason for CP-SCR10-28.
+- E02-S02 notes: assembled tool input is the raw streamed argument text (`{}` when empty), possibly invalid JSON (C.12 `tool_args_invalid_json`; EC-INT-03 is the loop's). An invalid `json.RawMessage` makes `json.Marshal` fail, so E04-S02/E06-S03 must handle it before a session entry is stored. No `finish_reason` gives `StopOther` (truncation is E02-S03's); `Reasoning.Binding` is empty; only `choices[0]` is read; text and reasoning deltas have Index 0, tool call n has Index n+1.
 - E01-S06 note for E04-S01 (done in E04-S01): the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
