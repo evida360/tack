@@ -11,7 +11,7 @@
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
 - E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
-- Running: E03-S01 (builder G, Opus max) from its parked handoff. Next candidates: E06-S05 (strong; see the E06-S03 notes), E03-S02 after E03-S01, E08-S02 (needs E03-S01). At most two Opus builders at once (≈80% of the 5-hour window in 25 minutes with three).
+- Running: E03-S01 (builder G, Opus max) from its parked handoff; E06-S05 (builder F, Opus max). Next candidates: E06-S05 (strong; see the E06-S03 notes), E03-S02 after E03-S01, E08-S02 (needs E03-S01). At most two Opus builders at once (≈80% of the 5-hour window in 25 minutes with three).
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
 - Resume order after the reset: E04-S07 (strong; must call `r.idleExpired`, see E04-S05 note) → E04-S08 (strong) → E04 close (demo + push); in parallel E06-S03 (strong, needs the E02-S02 invalid-JSON note) and E03-S01 (strong, lane B). E02-S05 waits for the owner's cassette decision. Builders were persistent subagents of this session; a new session starts fresh builders (D-team Sonnet for medium, Opus for strong) per this file and the handoffs.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
@@ -93,7 +93,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E06-S02 | File store | medium | E06-S01 | DONE | docs/handoffs/E06-S02.md |
 | E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | DONE | docs/handoffs/E06-S03.md |
 | E06-S04 | Token estimation | medium | E01 | DONE | docs/handoffs/E06-S04.md |
-| E06-S05 | Compaction | strong | E06-S03, E06-S04 | NOT STARTED | — |
+| E06-S05 | Compaction | strong | E06-S03, E06-S04 | IN PROGRESS | — |
 | E06-S06 | Fork and list sessions | medium | E06-S02 | DONE | docs/handoffs/E06-S06.md |
 | E07-S01 | Front matter parser | medium | E01 | DONE | docs/handoffs/E07-S01.md |
 | E07-S02 | Skill registry | medium | E07-S01 | DONE | docs/handoffs/E07-S02.md |
