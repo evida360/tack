@@ -152,7 +152,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E00-S03 AC-9 ✔ internal/archtest/rules_test.go::TestCheckNoModelIDs
 - E00-S03 AC-10 ✔ internal/archtest/rules_test.go::TestAbsentPackagesAllowed
 - E00-S04 AC-1 ⧗ owner decided no PRs (2026-11-28): `check` and `test-go127` are proven on `main` push runs; the `owned-paths` job (PR-only) is not exercised in CI, and the coordinator runs `ownedpaths` locally before every merge instead (structure reviewed: jobs `check`, `test-go127`, `owned-paths`)
-- E00-S04 AC-2 ⧗ to be checked at the next epic close with two pushes to `main` within a minute (the `ci-${{ github.ref }}` group applies to push runs too) (structure reviewed: `concurrency` per ref, `cancel-in-progress: true`)
+- E00-S04 AC-2 ✔ CI 2026-11-28 — two pushes to `main` seconds apart at E05 close: run https://github.com/evida360/tack/actions/runs/46156789312 (abfc2be) cancelled after 6 s by run https://github.com/evida360/tack/actions/runs/46156793379 (7172059)
 - E00-S04 AC-3 ✔ review 2026-11-28 — nightly cron, jobs and `HAS_KEY` gating
 - E00-S04 AC-4 ✔ review 2026-11-28 — `owned-paths` runs only for `story/` pull requests · ✔ CI 2026-11-28 — push run on `main` https://github.com/evida360/tack/actions/runs/46143910768: `check` ✔, `test-go127` ✔, `owned-paths` skipped
 - E00-S05 AC-1 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_AllOwned
