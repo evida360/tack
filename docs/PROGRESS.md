@@ -11,6 +11,7 @@
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
 - RESUMED (2026-11-28 ~18:45 UTC, owner's other account; 5-hour window 5%, weekly 17%): E04-S07 (builder E, Opus max), E06-S03 (builder F, Opus max), E03-S01 (builder G, Opus max) running in parallel with non-overlapping owned paths. Tool binaries are copied into each worktree's `bin/` instead of `make tools`.
+- E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
 - Resume order after the reset: E04-S07 (strong; must call `r.idleExpired`, see E04-S05 note) → E04-S08 (strong) → E04 close (demo + push); in parallel E06-S03 (strong, needs the E02-S02 invalid-JSON note) and E03-S01 (strong, lane B). E02-S05 waits for the owner's cassette decision. Builders were persistent subagents of this session; a new session starts fresh builders (D-team Sonnet for medium, Opus for strong) per this file and the handoffs.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
@@ -81,7 +82,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S04 | Structured output via the submit tool | medium | E04-S02, E05-S01 | DONE | docs/handoffs/E04-S04.md |
 | E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | DONE | docs/handoffs/E04-S05.md |
 | E04-S06 | Budgets and model-call hooks | medium | E04-S02 | DONE | docs/handoffs/E04-S06.md |
-| E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | IN PROGRESS | — |
+| E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | DONE | docs/handoffs/E04-S07.md |
 | E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
 | E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | DONE | docs/handoffs/E05-S02.md |
@@ -316,6 +317,17 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E08-S01 AC-3 ✔ internal/cli/cli_test.go::TestVersion
 - E08-S01 AC-4 ✔ internal/cli/fa_test.go::TestNumber, TestDigitsSkipsBackticks (EC-L10N-02, EC-L10N-03)
 - E08-S01 AC-5 ✔ internal/cli/copy_test.go::TestCopyCatalogue (FF-18, A-15), TestCopyCatalogue_DetectsLatinDigit
+
+### E04-S07 (2026-11-28)
+- E04-S07 AC-1 ✔ internal/loop/call_test.go::TestRetry_BackoffAndJitter
+- E04-S07 AC-2 ✔ internal/loop/call_test.go::TestRetry_RetryAfterWins
+- E04-S07 AC-3 ✔ internal/loop/call_test.go::TestRetry_DeadlineTooClose
+- E04-S07 AC-4 ✔ internal/loop/call_test.go::TestFallback_OnUnavailable
+- E04-S07 AC-5 ✔ internal/loop/call_test.go::TestNoRetryAfterPartial
+- E04-S07 AC-6 ✔ internal/loop/call_test.go::TestErrorMapping
+- E04-S07 AC-7 ✔ internal/loop/call_test.go::TestRefusal_FallbackOrFail
+- E04-S07 AC-8 ✔ internal/loop/call_test.go::TestContextTooLong_CompactsOnce
+- E04-S07 AC-9 ✔ internal/loop/call_test.go::TestIdleTimeout_Retryable
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
