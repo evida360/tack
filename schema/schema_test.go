@@ -1,0 +1,202 @@
+package schema_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"go.uber.org/goleak"
+
+	"github.com/evida360/tack/schema"
+)
+
+func TestMain(m *testing.M) {
+	goleak.VerifyTestMain(m)
+}
+
+const citySchema = `{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`
+
+func mustCompile(t *testing.T, raw string) *schema.Schema {
+	t.Helper()
+	s, err := schema.Compile(json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("Compile(%s): %v", raw, err)
+	}
+	return s
+}
+
+func readFile(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// sameJSON reports whether a and b hold the same JSON value, ignoring layout.
+func sameJSON(t *testing.T, got, want []byte) {
+	t.Helper()
+	var g, w any
+	if err := json.Unmarshal(got, &g); err != nil {
+		t.Fatalf("got is not JSON: %v\n%s", err, got)
+	}
+	if err := json.Unmarshal(want, &w); err != nil {
+		t.Fatalf("want is not JSON: %v", err)
+	}
+	if !reflect.DeepEqual(g, w) {
+		t.Fatalf("JSON differs\n got: %s\nwant: %s", got, want)
+	}
+}
+
+func TestValidate_OKAndMissing(t *testing.T) {
+	// E05-S01 AC-1
+	s := mustCompile(t, citySchema)
+	if err := s.Validate(json.RawMessage(`{"city":"تهران"}`)); err != nil {
+		t.Fatalf("Validate(valid) = %v, want nil", err)
+	}
+	// EC-INPUT-04: escaped JSON validates the same.
+	if err := s.Validate(json.RawMessage(`{"city":"تهران"}`)); err != nil {
+		t.Fatalf("Validate(escaped) = %v, want nil", err)
+	}
+	err := s.Validate(json.RawMessage(`{}`))
+	var ve *schema.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("Validate({}) = %v, want *ValidationError", err)
+	}
+	if !strings.Contains(ve.Problems, "city") {
+		t.Fatalf("Problems = %q, want it to contain city", ve.Problems)
+	}
+	if ve.Error() != ve.Problems {
+		t.Fatalf("Error() = %q, want %q", ve.Error(), ve.Problems)
+	}
+	if strings.Contains(ve.Problems, "\n") {
+		t.Fatalf("Problems contains a newline: %q", ve.Problems)
+	}
+	if got := string(s.Raw()); got != citySchema {
+		t.Fatalf("Raw() = %s, want the compiled bytes", got)
+	}
+}
+
+func TestCompile_Invalid(t *testing.T) {
+	// E05-S01 AC-2
+	for _, raw := range []string{"{", `{"type":12}`} {
+		s, err := schema.Compile(json.RawMessage(raw))
+		if !errors.Is(err, schema.ErrInvalidSchema) {
+			t.Fatalf("Compile(%s) = %v, want ErrInvalidSchema", raw, err)
+		}
+		if s != nil {
+			t.Fatalf("Compile(%s) returned a non-nil schema with an error", raw)
+		}
+	}
+}
+
+func TestValidate_BadJSON(t *testing.T) {
+	// E05-S01 AC-3
+	s := mustCompile(t, citySchema)
+	err := s.Validate(json.RawMessage("{"))
+	var ve *schema.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("Validate(\"{\") = %v, want *ValidationError", err)
+	}
+	if !strings.HasPrefix(ve.Problems, "input is not valid JSON:") {
+		t.Fatalf("Problems = %q, want prefix %q", ve.Problems, "input is not valid JSON:")
+	}
+}
+
+type inferIn struct {
+	City string `json:"city" jsonschema:"the city name"`
+	Days int    `json:"days,omitempty"`
+}
+
+func TestInfer_Golden(t *testing.T) {
+	// E05-S01 AC-4
+	got, err := schema.Infer[inferIn]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, got, readFile(t, "testdata/in.golden.json"))
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, readFile(t, "testdata/in.golden.json")); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, compact.Bytes()) {
+		t.Fatalf("Infer output is not the compact golden\n got: %s\nwant: %s", got, compact.Bytes())
+	}
+}
+
+func TestInfer_Uninferable(t *testing.T) {
+	// E05-S01 AC-4 (support for E05-S02 AC-4: the error names the type)
+	type bad struct{ C chan int }
+	_, err := schema.Infer[bad]()
+	if err == nil || !strings.Contains(err.Error(), "bad") {
+		t.Fatalf("Infer[bad]() error = %v, want one naming the type", err)
+	}
+}
+
+func TestRelaxRefCycles_Golden(t *testing.T) {
+	// E05-S01 AC-5
+	got, err := schema.RelaxRefCycles(readFile(t, "testdata/tree.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, got, readFile(t, "testdata/tree.relaxed.golden.json"))
+}
+
+func TestRelaxRefCycles_Invalid(t *testing.T) {
+	// E05-S01 AC-5 (malformed input is reported, not panicked on)
+	if _, err := schema.RelaxRefCycles(json.RawMessage("{")); err == nil {
+		t.Fatal("RelaxRefCycles({) = nil error, want an error")
+	}
+}
+
+func TestRelaxRefCycles_NoDefsUnchanged(t *testing.T) {
+	// E05-S01 AC-5
+	got, err := schema.RelaxRefCycles(json.RawMessage(citySchema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, got, []byte(citySchema))
+}
+
+func TestRelaxRefCycles_NestedRequiredKept(t *testing.T) {
+	// E05-S01 AC-5: only the property that carries the cyclic reference is relaxed.
+	const in = `{"$ref":"#/$defs/A","$defs":{"A":{"type":"object","properties":{"wrap":{"type":"object","properties":{"back":{"$ref":"#/$defs/A"}},"required":["back"]}},"required":["wrap"]}}}`
+	const want = `{"$ref":"#/$defs/A","$defs":{"A":{"type":"object","properties":{"wrap":{"type":"object","properties":{"back":{"$ref":"#/$defs/A"}}}},"required":["wrap"]}}}`
+	got, err := schema.RelaxRefCycles(json.RawMessage(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, got, []byte(want))
+}
+
+func TestRelaxKeepsValidation(t *testing.T) {
+	// E05-S01 AC-6
+	s := mustCompile(t, string(readFile(t, "testdata/tree.json")))
+	err := s.Validate(json.RawMessage(`{"root":{"name":"a","leaf":{"value":1}}}`))
+	var ve *schema.ValidationError
+	if !errors.As(err, &ve) || !strings.Contains(ve.Problems, "children") {
+		t.Fatalf("Validate(missing children) = %v, want a *ValidationError naming children", err)
+	}
+	ok := `{"root":{"name":"a","children":[],"leaf":{"value":1}}}`
+	if err := s.Validate(json.RawMessage(ok)); err != nil {
+		t.Fatalf("Validate(valid tree) = %v, want nil", err)
+	}
+}
+
+func FuzzToolInputJSON(f *testing.F) {
+	s, err := schema.Compile(json.RawMessage(citySchema))
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, seed := range []string{``, `{`, `{}`, `{"city":"x"}`, `{"city":1}`, `[]`, `null`, `"\ud800"`, `1e999`} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(_ *testing.T, in []byte) {
+		_ = s.Validate(json.RawMessage(in))
+	})
+}
