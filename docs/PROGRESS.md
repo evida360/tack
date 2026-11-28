@@ -12,7 +12,7 @@
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
 - PARKED (2026-11-28 ~18:05 local / 5-hour window 86%, resets 22:40 UTC; weekly 31%): three strong stories stopped mid-work, each resumable from its worktree and handoff (§18.10). Nothing in them is committed.
   - E04-S08 (builder E): `../tack-E04-S08`, branch `story/E04-S08-replay`; history.go/history_test.go changed, property/stress/e2e_cancel tests written (E2E-3 passes); next: `bench_test.go`, then Verify.
-  - E06-S03 (builder F): `../tack-E06-S03`, branch `story/E06-S03-sessions`; implementation and tests written; was finishing the store-error sub-tests; next: Verify (`make check`, ownedpaths, checklist, DoD).
+  - E06-S03 DONE and merged during the park (coordinator decisions: invalid-JSON tool inputs are stored as `{}` while the in-memory message and the error result keep the raw input — accepted as A-19; a failed `run_end` write logs `tack.run.end` with `error` at Info — accepted, no new event name). Notes for E06-S05: `compactNow(system_changed)` runs inside `openSession`, before `started`, so a `compacted` event there would precede `started` (§12.5.1); `r.binding` is computed after `openSession`; `persistSegment` is ready. Note for E04-S08 (FF-17): append-only holds within a run, not across a resume where an invalid tool input was stored as `{}`.
   - E03-S01 (builder G): `../tack-E03-S01`, branch `story/E03-S01-anthropic`; anthropic-sdk-go added to go.mod/go.sum, client written; next: `request.go` (request mapping) and its tests.
   - Lesson: three Opus max builders in parallel used ~80% of the 5-hour window in ~25 minutes. Run at most two strong builders at once, or one strong plus Sonnet work.
 - Resume order: finish E06-S03 and E04-S08 first (closest to done; E04 close = demo + push), then E03-S01.
@@ -95,7 +95,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E05-S04 | Result helpers and examples | medium | E05-S03 | DONE | docs/handoffs/E05-S04.md |
 | E06-S01 | Memory store and the store conformance suite | medium | E01 | DONE | docs/handoffs/E06-S01.md |
 | E06-S02 | File store | medium | E06-S01 | DONE | docs/handoffs/E06-S02.md |
-| E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | IN PROGRESS | — |
+| E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | DONE | docs/handoffs/E06-S03.md |
 | E06-S04 | Token estimation | medium | E01 | DONE | docs/handoffs/E06-S04.md |
 | E06-S05 | Compaction | strong | E06-S03, E06-S04 | NOT STARTED | — |
 | E06-S06 | Fork and list sessions | medium | E06-S02 | DONE | docs/handoffs/E06-S06.md |
@@ -334,6 +334,15 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E04-S07 AC-8 ✔ internal/loop/call_test.go::TestContextTooLong_CompactsOnce
 - E04-S07 AC-9 ✔ internal/loop/call_test.go::TestIdleTimeout_Retryable
 
+### E06-S03 (2026-11-28)
+- E06-S03 AC-1 ✔ internal/loop/session_test.go::TestSession_PersistOrder
+- E06-S03 AC-2 ✔ internal/loop/session_test.go::TestSession_Busy
+- E06-S03 AC-3 ✔ internal/loop/session_test.go::TestSession_ConflictMapsBusy
+- E06-S03 AC-4 ✔ internal/loop/session_test.go::TestSession_RepairDangling
+- E06-S03 AC-5 ✔ internal/loop/session_test.go::TestSession_RunEndAfterCancel
+- E06-S03 AC-6 ✔ e2e_session_test.go::TestE2E1_ScriptedFilestore
+- E06-S03 AC-7 ✔ internal/loop/session_systemchange_test.go::TestSession_SystemChangeCompacts
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -388,6 +397,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-16 | 2026-11-28 | E02-S03, E02-S04 | E02-S04's owned paths gain `provider/openaichat/stream.go` (reasoning_details merge into Opaque, url_citation annotations as `StreamServerToolUse` + ProviderData, Binding stamping) and the `newAssembler` call site in `provider.go`; the provider stamps `Binding = llm.BindingHash(req.System, req.Tools)` on Reasoning and ProviderData blocks | The stream half of AC-2/AC-6 lives in E02-S02's assembler; C.12 `reasoning_stream` requires Binding set | Coordinator (technical) |
 | A-17 | 2026-11-28 | E04-S01, E04-S02 | E04-S02 owns three E04-S01 tests in `internal/loop/run_test.go` (`TestRun_StartedThenFailed`, `TestRun_HostEmitPanics`, `TestRun_TerminalEventSurvivesMetricsPanic`), rewritten with scripted steps; EC-INT-03's quoted input is appended to CP-SCR10-2's `{problems}` as `; input: <first 500 characters>` | The tests asserted the stub `turn` error text; §15 asks for the quote but §11 gives no separator | Coordinator (technical) |
 | A-18 | 2026-11-28 | E04-S06 | E04-S06 adds one field `costUnknownLogged bool` to `run` in `internal/loop/run.go` for the once-per-run `tack.budget.cost_unknown` log | The builder had stored the flag in the `perTool` count map to avoid an unowned file; a field is the honest home | Coordinator (technical, applied by the coordinator) |
+| A-19 | 2026-11-28 | E06-S03 | A tool use whose input is not valid JSON is stored with input `{}`; the run's in-memory message and the stored error result keep the raw input | An entry must encode as JSON and `{}` replays on every wire (E02-S02 invalid-JSON note) | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
