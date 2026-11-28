@@ -148,10 +148,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E00-S03 AC-8 ✔ internal/archtest/rules_test.go::TestCheckLeakChecks
 - E00-S03 AC-9 ✔ internal/archtest/rules_test.go::TestCheckNoModelIDs
 - E00-S03 AC-10 ✔ internal/archtest/rules_test.go::TestAbsentPackagesAllowed
-- E00-S04 AC-1 ⧗ pending the first push (structure reviewed: jobs `check`, `test-go127`, `owned-paths`)
-- E00-S04 AC-2 ⧗ pending the first push (structure reviewed: `concurrency` per ref, `cancel-in-progress: true`)
+- E00-S04 AC-1 ⧗ pending a story-branch PR (the `main` push run is green: `check` ✔, `test-go127` ✔) (structure reviewed: jobs `check`, `test-go127`, `owned-paths`)
+- E00-S04 AC-2 ⧗ pending two quick pushes to a story-branch PR (structure reviewed: `concurrency` per ref, `cancel-in-progress: true`)
 - E00-S04 AC-3 ✔ review 2026-11-28 — nightly cron, jobs and `HAS_KEY` gating
-- E00-S04 AC-4 ✔ review 2026-11-28 — `owned-paths` runs only for `story/` pull requests
+- E00-S04 AC-4 ✔ review 2026-11-28 — `owned-paths` runs only for `story/` pull requests · ✔ CI 2026-11-28 — push run on `main` https://github.com/evida360/tack/actions/runs/46143910768: `check` ✔, `test-go127` ✔, `owned-paths` skipped
 - E00-S05 AC-1 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_AllOwned
 - E00-S05 AC-2 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_Outside
 - E00-S05 AC-3 ✔ internal/tools/ownedpaths/main_test.go::TestCheck_NoHandoff
