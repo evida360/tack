@@ -83,7 +83,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | DONE | docs/handoffs/E04-S05.md |
 | E04-S06 | Budgets and model-call hooks | medium | E04-S02 | DONE | docs/handoffs/E04-S06.md |
 | E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | DONE | docs/handoffs/E04-S07.md |
-| E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
+| E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | IN PROGRESS | — |
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
 | E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | DONE | docs/handoffs/E05-S02.md |
 | E05-S03 | Tool sets | medium | E05-S02 | DONE | docs/handoffs/E05-S03.md |
