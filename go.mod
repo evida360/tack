@@ -5,3 +5,5 @@ go 1.26.0
 toolchain go1.26.11
 
 require go.uber.org/goleak v1.3.0
+
+require github.com/google/go-cmp v0.7.0
