@@ -5738,6 +5738,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-01 | 2026-11-28 | E00-S01 | AC-7: `internal/version` is a library; the AC checks `version.String()` instead of `go run ./internal/version` | `-X <importpath>.Version` cannot target a `main` package, so the original AC was self-contradictory | Coordinator (technical) |
 | A-02 | 2026-11-28 | E00-S01 | AC-3: gitleaks version checked with `go version -m ./bin/gitleaks` | A `go install` build of gitleaks prints `version is set by build process` | Coordinator (technical) |
 | A-03 | 2026-11-28 | E00-S01 | E00-S01 names `go.uber.org/goleak` v1.3.0 and adds `TestMain` with goleak to its two packages | FF-16 (E00-S03) and §13.6 require goleak in every tested package; no earlier story could add it | Coordinator (technical) |
+| A-04 | 2026-11-28 | E00-S04 | `ci.yml` `owned-paths`: the story ID reaches the shell through the `STORY_ID` environment variable instead of `${{ }}` interpolation (Appendix B.7 updated) | A crafted branch name could inject shell code; behaviour is unchanged | Owner (security) |
 
 ### 18.7 Anti-drift rules
 
@@ -6429,7 +6430,9 @@ jobs:
       - name: Story ID from the branch name
         id: story
         run: echo "id=$(echo "$GITHUB_HEAD_REF" | sed -E 's#^story/(E[0-9]{2}-S[0-9]{2}).*#\1#')" >> "$GITHUB_OUTPUT"
-      - run: go run ./internal/tools/ownedpaths -base "origin/$GITHUB_BASE_REF" "${{ steps.story.outputs.id }}"
+      - env:
+          STORY_ID: ${{ steps.story.outputs.id }}
+        run: go run ./internal/tools/ownedpaths -base "origin/$GITHUB_BASE_REF" "$STORY_ID"
 ```
 
 ### B.8 `.github/workflows/nightly.yml` (E00-S04)
