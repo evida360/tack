@@ -1,0 +1,836 @@
+// ==== core/core.go ====
+
+type FailureCode string
+
+const (
+	FailAuth            FailureCode = "agent_auth"
+	FailRateLimited     FailureCode = "agent_rate_limited"
+	FailUnavailable     FailureCode = "agent_unavailable"
+	FailOutputInvalid   FailureCode = "agent_output_invalid"
+	FailMaxTurns        FailureCode = "agent_max_turns"
+	FailAborted         FailureCode = "agent_aborted"
+	FailTimeout         FailureCode = "agent_timeout"
+	FailBudgetExhausted FailureCode = "agent_budget_exhausted"
+	FailRefused         FailureCode = "agent_refused"
+	FailContextOverflow FailureCode = "agent_context_overflow"
+	FailSessionBusy     FailureCode = "agent_session_busy"
+	FailBlocked         FailureCode = "agent_blocked"
+	FailInvalidRequest  FailureCode = "agent_invalid_request"
+	FailInternal        FailureCode = "agent_failed"
+)
+
+type Failure struct {
+	Code FailureCode `json:"code"`
+
+	Message string `json:"message"`
+	Err     error  `json:"-"`
+}
+
+func (f *Failure) Error() string
+
+func (f *Failure) Unwrap() error
+
+func FailureOf(err error) *Failure
+
+type Budget struct {
+	MaxTurns     int            `json:"maxTurns,omitempty"`
+	MaxToolCalls int            `json:"maxToolCalls,omitempty"`
+	MaxTokens    int            `json:"maxTokens,omitempty"`
+	MaxCostUSD   float64        `json:"maxCostUsd,omitempty"`
+	MaxDuration  time.Duration  `json:"maxDuration,omitempty"`
+	PerTool      map[string]int `json:"perTool,omitempty"`
+}
+
+func (b Budget) Merge(o *Budget) Budget
+
+type RetryPolicy struct {
+	MaxAttempts int           `json:"maxAttempts"`
+	BaseDelay   time.Duration `json:"baseDelay"`
+	MaxDelay    time.Duration `json:"maxDelay"`
+}
+
+type Fallback struct {
+	Provider      llm.Provider
+	Model         string
+	OnRefusal     bool
+	OnUnavailable bool
+}
+
+type CompactionConfig struct {
+	Disabled         bool    `json:"disabled,omitempty"`
+	Threshold        float64 `json:"threshold,omitempty"`
+	Model            string  `json:"model,omitempty"`
+	MaxSummaryTokens int     `json:"maxSummaryTokens,omitempty"`
+}
+
+const (
+	DefaultMaxTurns            = 24
+	DefaultToolTimeout         = 120 * time.Second
+	DefaultModelIdleTimeout    = 90 * time.Second
+	DefaultModelCallTimeout    = 10 * time.Minute
+	DefaultMaxParallelTools    = 8
+	DefaultMaxToolResultChars  = 50_000
+	DefaultSubmitToolName      = "submit_result"
+	DefaultOutputRetries       = 2
+	DefaultRetryAttempts       = 3
+	DefaultRetryBaseDelay      = time.Second
+	DefaultRetryMaxDelay       = 30 * time.Second
+	DefaultCompactionThreshold = 0.8
+	DefaultMaxSummaryTokens    = 4000
+)
+
+type Config struct {
+	Provider llm.Provider
+	Model    string
+	Effort   llm.Effort
+
+	System   string
+	Tools    []tool.Tool
+	Profiles *models.Registry
+
+	MaxTurns           int
+	Budget             Budget
+	Retry              RetryPolicy
+	Fallbacks          []Fallback
+	ToolTimeout        time.Duration
+	ModelIdleTimeout   time.Duration
+	ModelCallTimeout   time.Duration
+	MaxParallelTools   int
+	MaxToolResultChars int
+	SubmitToolName     string
+	OutputRetries      int
+	Compaction         CompactionConfig
+	ServerTools        []llm.ServerTool
+
+	Store          session.Store
+	Hooks          hook.Runner
+	Permissions    permission.Checker
+	PermissionMode permission.Mode
+	Ask            permission.Asker
+
+	Logger  *slog.Logger
+	Metrics observe.Metrics
+	Now     func() time.Time
+	NewID   func() string
+}
+
+func (c Config) WithDefaults() Config
+
+func (c Config) Validate() error
+
+type RunRequest struct {
+	RunID     string
+	SessionID string
+	History   []llm.Message
+	Input     []llm.Block
+	Model     string
+	Effort    llm.Effort
+	Tools     []tool.Tool
+
+	OutputSchema json.RawMessage
+	Reminder     string
+	Metadata     map[string]string
+	Budget       *Budget
+}
+
+type EventType string
+
+const (
+	EventStarted        EventType = "started"
+	EventTextDelta      EventType = "text_delta"
+	EventReasoningDelta EventType = "reasoning_delta"
+	EventToolCallStart  EventType = "tool_call_start"
+	EventToolInputDelta EventType = "tool_input_delta"
+	EventToolCall       EventType = "tool_call"
+	EventToolResult     EventType = "tool_result"
+	EventServerTool     EventType = "server_tool"
+	EventModelCall      EventType = "model_call"
+	EventRetry          EventType = "retry"
+	EventCompacted      EventType = "compacted"
+	EventCompleted      EventType = "completed"
+	EventFailed         EventType = "failed"
+)
+
+type Event struct {
+	Type       EventType       `json:"type"`
+	Seq        int             `json:"seq"`
+	RunID      string          `json:"runId"`
+	SessionID  string          `json:"sessionId,omitempty"`
+	Time       time.Time       `json:"time"`
+	Turn       int             `json:"turn,omitempty"`
+	Model      string          `json:"model,omitempty"`
+	Text       string          `json:"text,omitempty"`
+	CallID     string          `json:"callId,omitempty"`
+	Name       string          `json:"name,omitempty"`
+	Input      json.RawMessage `json:"input,omitempty"`
+	IsError    bool            `json:"isError,omitempty"`
+	Data       any             `json:"-"`
+	Output     json.RawMessage `json:"output,omitempty"`
+	Usage      llm.Usage       `json:"usage"`
+	StopReason string          `json:"stopReason,omitempty"`
+	Attempt    int             `json:"attempt,omitempty"`
+	Delay      time.Duration   `json:"delay,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	Failure    *Failure        `json:"failure,omitempty"`
+}
+
+type Emit func(Event)
+
+const (
+	StopEndTurn   = "end_turn"
+	StopSubmitted = "submitted"
+	StopToolStop  = "tool_stop"
+	StopMaxTokens = "max_tokens"
+)
+
+type Outcome struct {
+	RunID      string          `json:"runId"`
+	SessionID  string          `json:"sessionId,omitempty"`
+	Text       string          `json:"text"`
+	Output     json.RawMessage `json:"output,omitempty"`
+	StopReason string          `json:"stopReason,omitempty"`
+	Turns      int             `json:"turns"`
+	ToolCalls  int             `json:"toolCalls"`
+	Usage      llm.Usage       `json:"usage"`
+	Model      string          `json:"model,omitempty"`
+
+	Messages  []llm.Message `json:"messages"`
+	Compacted bool          `json:"compacted,omitempty"`
+	Duration  time.Duration `json:"duration"`
+	Failure   *Failure      `json:"failure,omitempty"`
+}
+
+type Runner interface {
+	Run(ctx context.Context, req RunRequest, emit Emit) (Outcome, error)
+}
+
+// ==== hook/hook.go ====
+
+type Event string
+
+const (
+	SessionStart       Event = "session_start"
+	UserPromptSubmit   Event = "user_prompt_submit"
+	PreModelCall       Event = "pre_model_call"
+	PostModelCall      Event = "post_model_call"
+	PreToolUse         Event = "pre_tool_use"
+	PostToolUse        Event = "post_tool_use"
+	PostToolUseFailure Event = "post_tool_use_failure"
+	PreCompact         Event = "pre_compact"
+	PostCompact        Event = "post_compact"
+	SubagentStart      Event = "subagent_start"
+	SubagentStop       Event = "subagent_stop"
+	Stop               Event = "stop"
+	SessionEnd         Event = "session_end"
+)
+
+type Input struct {
+	Event     Event
+	RunID     string
+	SessionID string
+	Metadata  map[string]string
+	Turn      int
+
+	Prompt string
+
+	ToolName    string
+	ToolCallID  string
+	ToolInput   json.RawMessage
+	ResultText  string
+	ResultError bool
+
+	Model string
+	Usage llm.Usage
+
+	FinalText string
+	Agent     string
+}
+
+type Decision string
+
+const (
+	Continue Decision = ""
+	Block    Decision = "block"
+)
+
+type Output struct {
+	Decision Decision
+	Reason   string
+	Code     string
+
+	UpdatedInput json.RawMessage
+
+	AdditionalContext string
+}
+
+type Runner interface {
+	Run(ctx context.Context, in Input) (Output, error)
+}
+
+type RunnerFunc func(ctx context.Context, in Input) (Output, error)
+
+func (f RunnerFunc) Run(ctx context.Context, in Input) (Output, error)
+
+// ==== llm/capabilities.go ====
+
+type ReasoningReplay string
+
+const (
+	ReplayNone             ReasoningReplay = "none"
+	ReplayAnthropicBlocks  ReasoningReplay = "anthropic_blocks"
+	ReplayReasoningDetails ReasoningReplay = "reasoning_details"
+	ReplayReasoningContent ReasoningReplay = "reasoning_content"
+)
+
+type CacheMode string
+
+const (
+	CacheNone      CacheMode = "none"
+	CacheExplicit  CacheMode = "explicit"
+	CacheAutomatic CacheMode = "automatic"
+)
+
+type EffortStyle string
+
+const (
+	EffortNone             EffortStyle = "none"
+	EffortAnthropic        EffortStyle = "anthropic"
+	EffortReasoningObject  EffortStyle = "reasoning_object"
+	EffortReasoningField   EffortStyle = "reasoning_effort"
+	EffortTemplateThinking EffortStyle = "template_thinking"
+)
+
+type Capabilities struct {
+	ContextWindow     int              `json:"contextWindow"`
+	MaxOutputTokens   int              `json:"maxOutputTokens"`
+	DefaultMaxTokens  int              `json:"defaultMaxTokens"`
+	Tools             bool             `json:"tools"`
+	ParallelTools     bool             `json:"parallelTools"`
+	StrictTools       bool             `json:"strictTools"`
+	Vision            bool             `json:"vision"`
+	Reasoning         ReasoningReplay  `json:"reasoning"`
+	Cache             CacheMode        `json:"cache"`
+	MinCacheTokens    int              `json:"minCacheTokens"`
+	MidSystemMessages bool             `json:"midSystemMessages"`
+	EffortStyle       EffortStyle      `json:"effortStyle"`
+	Efforts           []Effort         `json:"efforts"`
+	ServerTools       []ServerToolKind `json:"serverTools"`
+
+	NoSchemaRefCycles bool `json:"noSchemaRefCycles"`
+
+	SamplingParams bool `json:"samplingParams"`
+}
+
+// ==== llm/errors.go ====
+
+type ErrorCode string
+
+const (
+	ErrAuth            ErrorCode = "auth"
+	ErrRateLimited     ErrorCode = "rate_limited"
+	ErrOverloaded      ErrorCode = "overloaded"
+	ErrServer          ErrorCode = "server"
+	ErrTimeout         ErrorCode = "timeout"
+	ErrNetwork         ErrorCode = "network"
+	ErrInvalidRequest  ErrorCode = "invalid_request"
+	ErrContextTooLong  ErrorCode = "context_too_long"
+	ErrNotFound        ErrorCode = "not_found"
+	ErrContentFiltered ErrorCode = "content_filtered"
+	ErrCanceled        ErrorCode = "canceled"
+	ErrUnknown         ErrorCode = "unknown"
+)
+
+type Error struct {
+	Code     ErrorCode
+	Provider string
+	Status   int
+
+	RetryAfter time.Duration
+
+	Message string
+
+	Partial bool
+	Err     error
+}
+
+func (e *Error) Error() string
+
+func (e *Error) Unwrap() error
+
+func (e *Error) Retryable() bool
+
+func CodeOf(err error) ErrorCode
+
+// ==== llm/message.go ====
+
+type Role string
+
+const (
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+
+	RoleSystem Role = "system"
+)
+
+type BlockKind string
+
+const (
+	KindText         BlockKind = "text"
+	KindImage        BlockKind = "image"
+	KindToolUse      BlockKind = "tool_use"
+	KindToolResult   BlockKind = "tool_result"
+	KindReasoning    BlockKind = "reasoning"
+	KindProviderData BlockKind = "provider_data"
+)
+
+type Block struct {
+	Kind         BlockKind     `json:"kind"`
+	Text         string        `json:"text,omitempty"`
+	Image        *Image        `json:"image,omitempty"`
+	ToolUse      *ToolUse      `json:"toolUse,omitempty"`
+	ToolResult   *ToolResult   `json:"toolResult,omitempty"`
+	Reasoning    *Reasoning    `json:"reasoning,omitempty"`
+	ProviderData *ProviderData `json:"providerData,omitempty"`
+
+	CacheBreakpoint bool `json:"cacheBreakpoint,omitempty"`
+}
+
+type Image struct {
+	MediaType string `json:"mediaType"`
+	Data      []byte `json:"data,omitempty"`
+	URL       string `json:"url,omitempty"`
+}
+
+type ToolUse struct {
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
+}
+
+type ToolResult struct {
+	ToolUseID string  `json:"toolUseId"`
+	Content   []Block `json:"content"`
+	IsError   bool    `json:"isError,omitempty"`
+}
+
+type Reasoning struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+
+	Binding string          `json:"binding"`
+	Text    string          `json:"text,omitempty"`
+	Opaque  json.RawMessage `json:"opaque,omitempty"`
+}
+
+type ProviderData struct {
+	Provider string          `json:"provider"`
+	Model    string          `json:"model"`
+	Binding  string          `json:"binding"`
+	Type     string          `json:"type"`
+	Raw      json.RawMessage `json:"raw"`
+}
+
+type Message struct {
+	Role   Role    `json:"role"`
+	Blocks []Block `json:"blocks"`
+}
+
+var ErrInvalidBlock
+
+func TextBlock(text string) Block
+
+func UserMessage(blocks ...Block) Message
+
+func AssistantMessage(blocks ...Block) Message
+
+func SystemMessage(text string) Message
+
+func (m Message) Text() string
+
+func (m Message) ToolUses() []ToolUse
+
+func (b Block) Validate() error
+
+func (m Message) Validate() error
+
+func BindingHash(system string, tools []ToolSpec) string
+
+func ReplayFilter(msgs []Message, provider, model, binding string) []Message
+
+func StripReasoning(msgs []Message) []Message
+
+// ==== llm/request.go ====
+
+type ToolSpec struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+
+	Strict bool `json:"strict,omitempty"`
+}
+
+type ServerToolKind string
+
+const (
+	ServerWebSearch ServerToolKind = "web_search"
+	ServerWebFetch  ServerToolKind = "web_fetch"
+)
+
+type ServerTool struct {
+	Kind    ServerToolKind  `json:"kind"`
+	MaxUses int             `json:"maxUses,omitempty"`
+	Options json.RawMessage `json:"options,omitempty"`
+}
+
+type Effort string
+
+const (
+	EffortUnset   Effort = ""
+	EffortMinimal Effort = "minimal"
+	EffortLow     Effort = "low"
+	EffortMedium  Effort = "medium"
+	EffortHigh    Effort = "high"
+	EffortXHigh   Effort = "xhigh"
+	EffortMax     Effort = "max"
+)
+
+func (e Effort) Valid() bool
+
+type Request struct {
+	Model  string `json:"model"`
+	System string `json:"system,omitempty"`
+
+	SystemCacheBreakpoint bool         `json:"systemCacheBreakpoint,omitempty"`
+	Messages              []Message    `json:"messages"`
+	Tools                 []ToolSpec   `json:"tools,omitempty"`
+	ServerTools           []ServerTool `json:"serverTools,omitempty"`
+
+	MaxTokens int    `json:"maxTokens,omitempty"`
+	Effort    Effort `json:"effort,omitempty"`
+
+	ParallelToolCalls *bool `json:"parallelToolCalls,omitempty"`
+
+	Metadata map[string]string `json:"metadata,omitempty"`
+
+	Extra map[string]json.RawMessage `json:"extra,omitempty"`
+}
+
+type StreamEventKind string
+
+const (
+	StreamTextDelta      StreamEventKind = "text_delta"
+	StreamReasoningDelta StreamEventKind = "reasoning_delta"
+	StreamToolUseStart   StreamEventKind = "tool_use_start"
+	StreamToolInputDelta StreamEventKind = "tool_input_delta"
+	StreamServerToolUse  StreamEventKind = "server_tool_use"
+)
+
+type StreamEvent struct {
+	Kind StreamEventKind `json:"kind"`
+
+	Index     int    `json:"index"`
+	Text      string `json:"text,omitempty"`
+	ToolUseID string `json:"toolUseId,omitempty"`
+	ToolName  string `json:"toolName,omitempty"`
+}
+
+type StopReason string
+
+const (
+	StopEndTurn   StopReason = "end_turn"
+	StopToolUse   StopReason = "tool_use"
+	StopMaxTokens StopReason = "max_tokens"
+	StopRefusal   StopReason = "refusal"
+
+	StopPauseTurn StopReason = "pause_turn"
+	StopOther     StopReason = "other"
+)
+
+type Response struct {
+	Message         Message    `json:"message"`
+	StopReason      StopReason `json:"stopReason"`
+	RefusalCategory string     `json:"refusalCategory,omitempty"`
+	Usage           Usage      `json:"usage"`
+	Model           string     `json:"model"`
+	Provider        string     `json:"provider"`
+	RequestID       string     `json:"requestId,omitempty"`
+}
+
+type Kinded interface {
+	Kind() string
+}
+
+func KindOf(p Provider) string
+
+type Provider interface {
+	Name() string
+
+	Stream(ctx context.Context, req Request, onEvent func(StreamEvent)) (Response, error)
+}
+
+// ==== llm/usage.go ====
+
+type Usage struct {
+	InputTokens      int     `json:"inputTokens"`
+	CacheReadTokens  int     `json:"cacheReadTokens"`
+	CacheWriteTokens int     `json:"cacheWriteTokens"`
+	OutputTokens     int     `json:"outputTokens"`
+	ReasoningTokens  int     `json:"reasoningTokens"`
+	CostUSD          float64 `json:"costUsd"`
+
+	CostKnown bool `json:"costKnown"`
+
+	Calls int `json:"calls"`
+}
+
+func (u Usage) Add(v Usage) Usage
+
+func (u Usage) TotalInputTokens() int
+
+// ==== observe/observe.go ====
+
+type Label struct{ Key, Value string }
+
+type Metrics interface {
+	Add(name string, delta float64, labels ...Label)
+	Observe(name string, value float64, labels ...Label)
+}
+
+type Nop struct{}
+
+func (Nop) Add(string, float64, ...Label)
+
+func (Nop) Observe(string, float64, ...Label)
+
+const (
+	MetricRuns         = "tack_runs_total"
+	MetricModelCalls   = "tack_model_calls_total"
+	MetricTokens       = "tack_tokens_total"
+	MetricCostUSD      = "tack_cost_usd_total"
+	MetricToolCalls    = "tack_tool_calls_total"
+	MetricRetries      = "tack_retries_total"
+	MetricCompactions  = "tack_compactions_total"
+	MetricModelSeconds = "tack_model_call_seconds"
+	MetricToolSeconds  = "tack_tool_call_seconds"
+	MetricRunSeconds   = "tack_run_seconds"
+)
+
+// ==== permission/permission.go ====
+
+type Behavior string
+
+const (
+	Allow Behavior = "allow"
+	Deny  Behavior = "deny"
+	Ask   Behavior = "ask"
+)
+
+type Mode string
+
+const (
+	ModeDefault     Mode = "default"
+	ModeAcceptEdits Mode = "accept_edits"
+	ModePlan        Mode = "plan"
+	ModeDontAsk     Mode = "dont_ask"
+	ModeBypass      Mode = "bypass"
+)
+
+type Request struct {
+	Tool tool.Spec
+	Call tool.Call
+	Mode Mode
+}
+
+type Decision struct {
+	Behavior Behavior
+	Reason   string
+	Updated  json.RawMessage
+}
+
+type Checker interface {
+	Check(ctx context.Context, req Request) (Decision, error)
+}
+
+type CheckerFunc func(ctx context.Context, req Request) (Decision, error)
+
+func (f CheckerFunc) Check(ctx context.Context, req Request) (Decision, error)
+
+type Asker func(ctx context.Context, req Request) (Decision, error)
+
+// ==== session/session.go ====
+
+type Kind string
+
+const (
+	KindSegmentStart Kind = "segment_start"
+	KindMessage      Kind = "message"
+	KindRunStart     Kind = "run_start"
+	KindRunEnd       Kind = "run_end"
+)
+
+const (
+	ReasonNew           = "new"
+	ReasonCompaction    = "compaction"
+	ReasonSystemChanged = "system_changed"
+)
+
+type Entry struct {
+	Seq     int64     `json:"seq"`
+	Segment int       `json:"segment"`
+	Kind    Kind      `json:"kind"`
+	RunID   string    `json:"runId"`
+	Time    time.Time `json:"time"`
+
+	Message  *llm.Message `json:"message,omitempty"`
+	Provider string       `json:"provider,omitempty"`
+	Model    string       `json:"model,omitempty"`
+	Usage    *llm.Usage   `json:"usage,omitempty"`
+
+	System    string   `json:"system,omitempty"`
+	ToolNames []string `json:"toolNames,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
+	Summary   string   `json:"summary,omitempty"`
+
+	Outcome *RunSummary `json:"outcome,omitempty"`
+}
+
+type RunSummary struct {
+	StopReason  string    `json:"stopReason,omitempty"`
+	FailureCode string    `json:"failureCode,omitempty"`
+	Turns       int       `json:"turns"`
+	Usage       llm.Usage `json:"usage"`
+}
+
+type Meta struct {
+	ID        string            `json:"id"`
+	CreatedAt time.Time         `json:"createdAt"`
+	Labels    map[string]string `json:"labels,omitempty"`
+}
+
+type Snapshot struct {
+	Meta    Meta
+	Segment int
+	Entries []Entry
+	NextSeq int64
+}
+
+var (
+	ErrNotFound
+	ErrExists
+	ErrConflict
+	ErrInvalid
+)
+
+type Store interface {
+	Create(ctx context.Context, meta Meta) error
+
+	Load(ctx context.Context, id string) (Snapshot, error)
+
+	Append(ctx context.Context, id string, expectedNextSeq int64, entries []Entry) error
+
+	Delete(ctx context.Context, id string) error
+}
+
+func (s Snapshot) Messages() []llm.Message
+
+func (s Snapshot) SegmentStart() (Entry, bool)
+
+// ==== tack.go ====
+
+type (
+	Config = core.Config
+
+	RunRequest = core.RunRequest
+
+	Event = core.Event
+
+	EventType = core.EventType
+
+	Emit = core.Emit
+
+	Outcome = core.Outcome
+
+	Failure = core.Failure
+
+	FailureCode = core.FailureCode
+
+	Budget = core.Budget
+
+	RetryPolicy = core.RetryPolicy
+
+	Fallback = core.Fallback
+
+	CompactionConfig = core.CompactionConfig
+
+	Runner = core.Runner
+)
+
+type Agent struct {
+}
+
+func New(cfg Config) (*Agent, error)
+
+func (a *Agent) Run(ctx context.Context, req RunRequest, emit Emit) (Outcome, error)
+
+// ==== tool/tool.go ====
+
+const MaxDescriptionLen = 4096
+
+var ErrInvalidSpec
+
+type Annotations struct {
+	ReadOnly        bool `json:"readOnly,omitempty"`
+	ConcurrencySafe bool `json:"concurrencySafe,omitempty"`
+	Destructive     bool `json:"destructive,omitempty"`
+	OpenWorld       bool `json:"openWorld,omitempty"`
+}
+
+type Spec struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	Strict      bool            `json:"strict,omitempty"`
+	Annotations Annotations     `json:"annotations"`
+}
+
+func (s Spec) LLM() llm.ToolSpec
+
+type Call struct {
+	ID        string
+	Name      string
+	Input     json.RawMessage
+	RunID     string
+	SessionID string
+
+	Metadata map[string]string
+}
+
+type Result struct {
+	Text    string
+	Images  []llm.Image
+	IsError bool
+	Data    any
+
+	Stop bool
+
+	Usage llm.Usage
+}
+
+type Tool interface {
+	Spec() Spec
+
+	Call(ctx context.Context, call Call) (Result, error)
+}
+
+type Func func(ctx context.Context, call Call) (Result, error)
+
+func ValidateName(name string) error
+
+func ValidateSpec(s Spec) error
+
+func NewRaw(spec Spec, fn Func) (Tool, error)
+
+func TextResult(text string) Result
+
+func ErrorResult(text string) Result
+
