@@ -1,0 +1,7 @@
+module github.com/evida360/tack
+
+go 1.26.0
+
+toolchain go1.26.11
+
+require go.uber.org/goleak v1.3.0
