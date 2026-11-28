@@ -8,7 +8,7 @@
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`, `story/E04-S01-engine`), E07-S02 (builder D1, Sonnet, lane F skills, `../tack-E07-S02`, `story/E07-S02-skill-registry`), E06-S04 (builder E1, Sonnet, team E sessions, `../tack-E06-S04`, `story/E06-S04-token-estimation`). Other wave-2 lanes wait for the weekly window (93% used).
+- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`; CCR-01/CCR-02/A-12 being applied), E07-S04 (builder D1, Sonnet, `../tack-E07-S04`, `story/E07-S04-prompt-profiles`), E02-S01 (builder E1, Sonnet, `../tack-E02-S01`, `story/E02-S01-openai-config`). Weekly window 93%.
 - Last green `make check` on `main`: 2026-11-28 at `feat(tool): add JSONResult, ImageResult and examples [E05-S04]`; `make demo-e05` ends `check: ok` / `demo e05: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -20,7 +20,7 @@
 |---|---|---|---|---|---|
 | E00 | Foundation | — | DONE | `make demo-e00` ✔ 2026-11-28 (coordinator) | Pushed at epic close; E00-S04 AC-1/AC-2 checked on GitHub |
 | E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
-| E02 | OpenAI-compatible provider | M1 | NOT STARTED | — | |
+| E02 | OpenAI-compatible provider | M1 | IN PROGRESS | — | |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
 | E04 | Agent loop | M1 | IN PROGRESS | — | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
@@ -56,7 +56,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | DONE | docs/handoffs/E01-S07.md |
 | E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | DONE | docs/handoffs/E01-S08.md |
 | E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | DONE | docs/handoffs/E01-S09.md |
-| E02-S01 | Config and request mapping | medium | E01 | NOT STARTED | — |
+| E02-S01 | Config and request mapping | medium | E01 | IN PROGRESS | — |
 | E02-S02 | SSE parser and stream assembly | medium | E01 | NOT STARTED | — |
 | E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | NOT STARTED | — |
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | NOT STARTED | — |
@@ -81,13 +81,13 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E06-S01 | Memory store and the store conformance suite | medium | E01 | DONE | docs/handoffs/E06-S01.md |
 | E06-S02 | File store | medium | E06-S01 | DONE | docs/handoffs/E06-S02.md |
 | E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | NOT STARTED | — |
-| E06-S04 | Token estimation | medium | E01 | IN PROGRESS | — |
+| E06-S04 | Token estimation | medium | E01 | DONE | docs/handoffs/E06-S04.md |
 | E06-S05 | Compaction | strong | E06-S03, E06-S04 | NOT STARTED | — |
 | E06-S06 | Fork and list sessions | medium | E06-S02 | DONE | docs/handoffs/E06-S06.md |
 | E07-S01 | Front matter parser | medium | E01 | DONE | docs/handoffs/E07-S01.md |
-| E07-S02 | Skill registry | medium | E07-S01 | IN PROGRESS | — |
+| E07-S02 | Skill registry | medium | E07-S01 | DONE | docs/handoffs/E07-S02.md |
 | E07-S03 | Skill tools | medium | E07-S02, E05-S02 | NOT STARTED | — |
-| E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | NOT STARTED | — |
+| E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | IN PROGRESS | — |
 | E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | NOT STARTED | — |
 | E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | NOT STARTED | — |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | NOT STARTED | — |
@@ -245,12 +245,19 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E06-S06 AC-1 ✔ session/fork_test.go::TestFork_Copies, TestFork_Renumbers
 - E06-S06 AC-2 ✔ session/fork_test.go::TestFork_Errors
 - E06-S06 AC-3 ✔ session/memstore/list_test.go::TestList_NewestFirst, session/filestore/list_test.go::TestList_NewestFirst
+- E06-S04 AC-1 ✔ compact/estimate_test.go::TestEstimate_Text (EC-L10N-01)
+- E06-S04 AC-2 ✔ compact/estimate_test.go::TestEstimate_Image
+- E06-S04 AC-3 ✔ compact/estimate_test.go::TestCalibrated
 
 ### E07
 - E07-S01 AC-1 ✔ internal/frontmatter/frontmatter_test.go::TestParse_Basic
 - E07-S01 AC-2 ✔ internal/frontmatter/frontmatter_test.go::TestParse_CRLFAndNone
 - E07-S01 AC-3 ✔ internal/frontmatter/frontmatter_test.go::TestParse_Errors
 - E07-S01 AC-4 ✔ internal/frontmatter/frontmatter_test.go::TestParse_TooLarge
+- E07-S02 AC-1 ✔ skill/registry_test.go::TestLoad_PluginCompat
+- E07-S02 AC-2 ✔ skill/registry_test.go::TestLoad_Validation
+- E07-S02 AC-3 ✔ skill/registry_test.go::TestListing
+- E07-S02 AC-4 ✔ skill/registry_test.go::TestUnknownFieldsKept
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
@@ -343,6 +350,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E06-S02 notes: filestore is unix-only (`New` returns an `errors.ErrUnsupported`-wrapped error elsewhere); NextSeq comes from the line count, so `Load`/`Append` read the whole `entries.jsonl` (cost grows with session length); invalid ids give `ErrInvalid` in every method; `meta.json` is written last, so a directory without it is a half-created session that E06-S06 listing should skip. Red-phase gap accepted once: three tests recorded without exact failure lines.
 - E07-S01 notes: `frontmatter.Parse` YAML line numbers count from the first line after the opening `---`; a YAML list or scalar as front matter is an error; an unterminated oversized block reports `missing closing ---`.
 - E06-S06 notes for E16-S03/E16-S04: `session.Fork` keeps the source's Meta (new ID, cloned Labels), so a fork's `CreatedAt` equals its source's (no clock in library code); a caller that wants a fresh time sets it itself. `List` with limit < 1 returns none; equal times order by ID; filestore `List` skips half-created sessions and is unix-only.
+- E06-S04 notes for E06-S05: `Estimate` counts tool-use `Input` bytes only (not the name); blocks inside a tool result count 3 each and a nested image 1,600; reasoning, provider data, server tools and image bytes add only the 3 per block.
+- E07-S02 notes for E07-S03: `Skill.Fields` keeps every front-matter field (name and description included); a plugin without `skills/` loads none; a folder without `SKILL.md` is skipped; a missing non-plugin root is an error; the CP-SCR10-27 overflow line counts toward `maxChars`.
 - E01-S06 note for E04-S01: the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
