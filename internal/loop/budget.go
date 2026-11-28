@@ -5,12 +5,51 @@ import (
 	"github.com/evida360/tack/hook"
 )
 
-// checkBudget reports a failure when the run's token, cost or tool budget is used up
-// (§12.5.1 step 11b). Stub until E04-S06.
-func (r *run) checkBudget() *core.Failure { return nil }
+// failureMessages maps the 14 failure codes to their CP-SCR08 messages.
+func failureMessages() map[string]string {
+	return map[string]string{
+		string(core.FailAuth): MsgAuth, string(core.FailRateLimited): MsgRateLimited,
+		string(core.FailUnavailable): MsgUnavailable, string(core.FailOutputInvalid): MsgOutputInvalid,
+		string(core.FailMaxTurns): MsgMaxTurns, string(core.FailAborted): MsgAborted,
+		string(core.FailTimeout): MsgTimeout, string(core.FailBudgetExhausted): MsgBudget,
+		string(core.FailRefused): MsgRefused, string(core.FailContextOverflow): MsgContextOverflow,
+		string(core.FailSessionBusy): MsgSessionBusy, string(core.FailBlocked): MsgBlocked,
+		string(core.FailInvalidRequest): MsgInvalidRequest, string(core.FailInternal): MsgInternal,
+	}
+}
 
-// blockFailure turns a blocking hook output into a run failure: Output.Code when it is a known
-// failure code, otherwise agent_blocked with the hook's reason. Stub until E04-S06.
+// checkBudget reports agent_budget_exhausted when the run's token or cost budget is used up
+// (§12.5.1 step 11b). Tool-call limits are enforced in settle (E04-S03). The cost limit applies
+// only while every call's cost is known; otherwise it is skipped and logged once per run.
+func (r *run) checkBudget() *core.Failure {
+	exhausted := &core.Failure{Code: core.FailBudgetExhausted, Message: MsgBudget}
+	if max := r.budget.MaxTokens; max > 0 && r.usage.TotalInputTokens()+r.usage.OutputTokens >= max {
+		return exhausted
+	}
+	max := r.budget.MaxCostUSD
+	switch {
+	case max <= 0:
+	case r.usage.CostKnown:
+		if r.usage.CostUSD >= max {
+			return exhausted
+		}
+	case r.usage.Calls > 0 && !r.costUnknownLogged:
+		r.costUnknownLogged = true
+		r.cfg.Logger.Info("tack.budget.cost_unknown", "run_id", r.id)
+	}
+	return nil
+}
+
+// blockFailure turns a blocking hook output into a run failure: Output.Code when it is one of the
+// failure codes, otherwise agent_blocked. The message is the code's CP-SCR08 message, followed by
+// ": " and the hook's reason when there is one.
 func (r *run) blockFailure(out hook.Output) *core.Failure {
-	return &core.Failure{Code: core.FailBlocked, Message: MsgBlocked}
+	code, msg := core.FailBlocked, MsgBlocked
+	if m, ok := failureMessages()[out.Code]; ok {
+		code, msg = core.FailureCode(out.Code), m
+	}
+	if out.Reason != "" {
+		msg += ": " + out.Reason
+	}
+	return &core.Failure{Code: code, Message: msg}
 }

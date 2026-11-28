@@ -45,6 +45,8 @@ type run struct {
 	turns     int
 	toolCalls int
 	perTool   map[string]int
+	// costUnknownLogged is set once tack.budget.cost_unknown was logged (E04-S06, A-18).
+	costUnknownLogged bool
 
 	submitRetries int             // corrective submit attempts left
 	output        json.RawMessage // accepted structured output
