@@ -5,13 +5,13 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
+- E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
 - READY now also (after E04-S02): E04-S04, E04-S05, E04-S06, E04-S07 (strong), E06-S03 (strong).
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E07-S03 follow-up `skill/agent_test.go` (builder D1, Sonnet, `../tack-E07-S03`, `story/E07-S03-agent-test`; closes E07), E04-S03 (builder E1, Sonnet, `../tack-E04-S03`, `story/E04-S03-tool-batches`). Builder E (Opus) idle until the weekly reset. Weekly window 95%: park everything at 98%.
-- Last green `make check` on `main`: 2026-11-28 at `feat(prompt): add prompt profiles and strict templates [E07-S04]`.
+- Running (2026-11-28): E04-S03 (builder E1, Sonnet, `../tack-E04-S03`, `story/E04-S03-tool-batches`). Builder E (Opus) idle until the weekly reset. Weekly window 95%: park everything at 98%.
+- Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): no pull requests; story commits go straight to `main` (local fast-forward), pushed at each epic close. A leftover remote branch `story/E00-S04-ci` (one handoff-only commit, no PR) awaits the owner's deletion.
@@ -27,7 +27,7 @@
 | E04 | Agent loop | M1 | IN PROGRESS | — | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E06 | Sessions and context | M1 | IN PROGRESS | — | |
-| E07 | Skills and prompt profiles | M1 | IN PROGRESS | — | All four stories DONE; the epic-level test `skill/agent_test.go` (owned by E07-S03) waits for E04-S02's real `turn` |
+| E07 | Skills and prompt profiles | M1 | DONE | `make demo-e07` ✔ 2026-11-28 (coordinator) | Epic-level test `skill/agent_test.go::TestAgent_LoadSkill`; demo script by the coordinator (§17.0) |
 | E08 | CLI, doctor, eval and examples | M1 | IN PROGRESS | — | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
 | E10 | Subagents | M2 | NOT STARTED | — | |
@@ -293,6 +293,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E07-S03 AC-3 ✔ skill/tools_test.go::TestReadSkillFile_Confined (EC-SEC-04)
 - E07-S03 AC-4 ✔ skill/tools_test.go::TestReadSkillFile_Limits
 - E07-S03 AC-5 ✔ skill/tools_test.go::TestToolNames
+- E07 epic-level ✔ skill/agent_test.go::TestAgent_LoadSkill (skill tools through `tack.Agent` with the scripted provider)
 - E07-S04 AC-1 ✔ prompt/prompt_test.go::TestLoadProfile (EC-L10N-01)
 - E07-S04 AC-2 ✔ prompt/prompt_test.go::TestLoadProfile_Validation
 - E07-S04 AC-3 ✔ prompt/prompt_test.go::TestRender_Missing
@@ -374,6 +375,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
 | 2026-11-28 | E01 | `make demo-e01` | yes — `check: ok`, `demo e01: ok` | Run by the coordinator on `main` |
 | 2026-11-28 | E05 | `make demo-e05` | yes — `check: ok`, `demo e05: ok` | Run by the coordinator on `main` |
+| 2026-11-28 | E07 | `make demo-e07` | yes — `check: ok`, `demo e07: ok` | Run by the coordinator on `main` |
 
 ## Parking lot (out of scope — do NOT build without a new story)
 - Protocol server for non-Go hosts and the Agent Client Protocol (BLUEPRINT §2)
@@ -410,7 +412,6 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E07-S04 notes: `prompt.Profile` fields are `ID, Version, Model, Effort, MaxTurns, Skills, Body` (accepted; the story named none); `version` must be a YAML string; an absent `maxTurns` is 0.
 - E02-S01 notes: `buildRequest` is a method on `*Provider`; a CacheBreakpoint text makes `content` an array but `cache_control` is E02-S04's (A-13); with `Extra[Name]` the body is re-marshalled through a map (sorted keys, Extra wins) and a non-object Extra is an error; images in tool results go in one user message after the tool messages; `BaseURL` is not trimmed; `Provider` gets `Stream` in E02-S03.
 - Handoffs must list owned paths in full (`provider/openaichat/request.go`, not `request.go`): `ownedpaths` matches the listed patterns literally.
-- E07 close: after E04-S02 merges, builder D1 writes `skill/agent_test.go` (E07-S03's owned path; skill tools through `tack.Agent` with the scripted provider), then the coordinator writes `scripts/demo/e07.sh` and closes E07.
 - E07-S03 notes: `Tools` returns no tools when no skill is allowed; a skill outside `allow` is answered as unknown; a missing file or directory has no CP-SCR10-28 reason, so `read_skill_file` returns a Go error (the loop shows CP-SCR10-5). Parked copy request: a `file not found` reason for CP-SCR10-28.
 - E02-S02 notes: assembled tool input is the raw streamed argument text (`{}` when empty), possibly invalid JSON (C.12 `tool_args_invalid_json`; EC-INT-03 is the loop's). An invalid `json.RawMessage` makes `json.Marshal` fail, so E04-S02/E06-S03 must handle it before a session entry is stored. No `finish_reason` gives `StopOther` (truncation is E02-S03's); `Reasoning.Binding` is empty; only `choices[0]` is read; text and reasoning deltas have Index 0, tool call n has Index n+1.
 - E08-S01 notes: `internal/cli/copy.go` holds all 81 CP-SCR02…09 rows verbatim (ZWNJ written as `\u200c`); `TestCopyCatalogue` parses `docs/BLUEPRINT.md` §11 and fails on any drift in either direction, so a §11 amendment must update `copy.go` in the same commit. `doctor`, `chat`, `run`, `eval`, `models`, `code` answer CP-SCR09-2 until their stories register them in `commands()`. No command prints the usage and exits 0.
