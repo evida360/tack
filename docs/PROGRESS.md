@@ -8,8 +8,8 @@
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`; CCR-01/CCR-02/A-12 being applied), E07-S04 (builder D1, Sonnet, `../tack-E07-S04`, `story/E07-S04-prompt-profiles`), E02-S01 (builder E1, Sonnet, `../tack-E02-S01`, `story/E02-S01-openai-config`). Weekly window 93%.
-- Last green `make check` on `main`: 2026-11-28 at `feat(tool): add JSONResult, ImageResult and examples [E05-S04]`; `make demo-e05` ends `check: ok` / `demo e05: ok`.
+- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E07-S03 (builder D1, Sonnet, `../tack-E07-S03`, `story/E07-S03-skill-tools`), E02-S01 (builder E1, Sonnet, `../tack-E02-S01`, `story/E02-S01-openai-config`). Weekly window 94%.
+- Last green `make check` on `main`: 2026-11-28 at `feat(prompt): add prompt profiles and strict templates [E07-S04]`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): no pull requests; story commits go straight to `main` (local fast-forward), pushed at each epic close. A leftover remote branch `story/E00-S04-ci` (one handoff-only commit, no PR) awaits the owner's deletion.
@@ -66,8 +66,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | NOT STARTED | — |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
 | E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | NOT STARTED | — |
-| E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | IN PROGRESS | — |
-| E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | NOT STARTED | — |
+| E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | DONE | docs/handoffs/E04-S01.md |
+| E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | IN PROGRESS | — |
 | E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | NOT STARTED | — |
 | E04-S04 | Structured output via the submit tool | medium | E04-S02, E05-S01 | NOT STARTED | — |
 | E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | NOT STARTED | — |
@@ -86,8 +86,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E06-S06 | Fork and list sessions | medium | E06-S02 | DONE | docs/handoffs/E06-S06.md |
 | E07-S01 | Front matter parser | medium | E01 | DONE | docs/handoffs/E07-S01.md |
 | E07-S02 | Skill registry | medium | E07-S01 | DONE | docs/handoffs/E07-S02.md |
-| E07-S03 | Skill tools | medium | E07-S02, E05-S02 | NOT STARTED | — |
-| E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | IN PROGRESS | — |
+| E07-S03 | Skill tools | medium | E07-S02, E05-S02 | IN PROGRESS | — |
+| E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | DONE | docs/handoffs/E07-S04.md |
 | E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | NOT STARTED | — |
 | E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | NOT STARTED | — |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | NOT STARTED | — |
@@ -214,6 +214,9 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S08 AC-3 ✔ llm/providertest/suite_test.go::TestSuite_SkipsByOptions
 - E01-S08 AC-4 ✔ llm/providertest/suite_test.go::TestSuite_ErrorFields
 
+### E04
+- E04-S01 AC-1…AC-11 ✔ internal/loop: 11 named tests listed in docs/handoffs/E04-S01.md (validation, emitter, EC-CONC-05 emit panic, started-then-failed AC-7); CCR-01 ✔ internal/loop/run_test.go::TestRun_TerminalEventSurvivesMetricsPanic; CCR-02 ✔ internal/loop/validate_test.go::TestValidate_ToolsSchemaBudget (negative PerTool); A-12 ✔ tack_test.go::TestRun_StubFails
+
 ### E05
 - E05-S01 AC-1 ✔ schema/schema_test.go::TestValidate_OKAndMissing (also EC-INPUT-04)
 - E05-S01 AC-2 ✔ schema/schema_test.go::TestCompile_Invalid
@@ -258,6 +261,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E07-S02 AC-2 ✔ skill/registry_test.go::TestLoad_Validation
 - E07-S02 AC-3 ✔ skill/registry_test.go::TestListing
 - E07-S02 AC-4 ✔ skill/registry_test.go::TestUnknownFieldsKept
+- E07-S04 AC-1 ✔ prompt/prompt_test.go::TestLoadProfile (EC-L10N-01)
+- E07-S04 AC-2 ✔ prompt/prompt_test.go::TestLoadProfile_Validation
+- E07-S04 AC-3 ✔ prompt/prompt_test.go::TestRender_Missing
+- E07-S04 AC-4 ✔ prompt/prompt_test.go::TestRender_NoRescan
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
@@ -288,8 +295,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ## Contract Change Requests (BLUEPRINT §18.5)
 | CCR | Date | Requested by | Change | Decision | Applied in |
 |---|---|---|---|---|---|
-| CCR-01 | 2026-11-28 | E04-S01 | C.13 `run.go` `finish`: a panic in `closeSession` or `recordMetrics` is recovered inside `finish`, so the terminal event is still emitted (FailInternal if none) | Accepted (coordinator): §12.5.1 guarantees exactly one terminal event | E04-S01 commit (pending) |
-| CCR-02 | 2026-11-28 | E04-S01 | C.13 request validation: negative `Budget.PerTool` values are rejected like the scalar budget fields (V7) | Accepted (coordinator): V7 already says budget fields are non-negative | E04-S01 commit (pending) |
+| CCR-01 | 2026-11-28 | E04-S01 | C.13 `run.go` `finish`: a panic in `closeSession` or `recordMetrics` is recovered inside `finish`, so the terminal event is still emitted (FailInternal if none) | Accepted (coordinator): §12.5.1 guarantees exactly one terminal event | 9a05d31 (BLUEPRINT C.13 amended in the same commit) |
+| CCR-02 | 2026-11-28 | E04-S01 | C.13 request validation: negative `Budget.PerTool` values are rejected like the scalar budget fields (V7) | Accepted (coordinator): V7 already says budget fields are non-negative | 9a05d31 (BLUEPRINT C.13 amended in the same commit) |
 
 ## Deviations and amendments (mirrors BLUEPRINT §18.6)
 | A-nn | Date | Story | What changed | Why | Approved by |
@@ -352,7 +359,9 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E06-S06 notes for E16-S03/E16-S04: `session.Fork` keeps the source's Meta (new ID, cloned Labels), so a fork's `CreatedAt` equals its source's (no clock in library code); a caller that wants a fresh time sets it itself. `List` with limit < 1 returns none; equal times order by ID; filestore `List` skips half-created sessions and is unix-only.
 - E06-S04 notes for E06-S05: `Estimate` counts tool-use `Input` bytes only (not the name); blocks inside a tool result count 3 each and a nested image 1,600; reasoning, provider data, server tools and image bytes add only the 3 per block.
 - E07-S02 notes for E07-S03: `Skill.Fields` keeps every front-matter field (name and description included); a plugin without `skills/` loads none; a folder without `SKILL.md` is skipped; a missing non-plugin root is an error; the CP-SCR10-27 overflow line counts toward `maxChars`.
-- E01-S06 note for E04-S01: the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
+- E04-S01 note for E04-S02: `TestRun_StartedThenFailed`, `TestRun_HostEmitPanics` and `TestRun_TerminalEventSurvivesMetricsPanic` assert the stub `turn` error text and need scripted steps once `turn` is real.
+- E07-S04 notes: `prompt.Profile` fields are `ID, Version, Model, Effort, MaxTurns, Skills, Body` (accepted; the story named none); `version` must be a YAML string; an absent `maxTurns` is 0.
+- E01-S06 note for E04-S01 (done in E04-S01): the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
 
