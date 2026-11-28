@@ -1,0 +1,29 @@
+package lintprobe
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math/rand"
+	"os"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+var counter int
+
+// Probe calls every forbidden function once, so that each lint rule must fire.
+func Probe() {
+	_ = time.Now()
+	time.Sleep(time.Millisecond)
+	_ = context.Background()
+	fmt.Println("x")
+	log.Printf("x")
+	counter = rand.Intn(3)
+	_, _ = yaml.Marshal(counter)
+	if counter > 1 {
+		panic("x")
+	}
+	os.Exit(1)
+}

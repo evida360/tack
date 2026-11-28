@@ -1,0 +1,8 @@
+package lintprobe
+
+import (
+	"testing"
+	"time"
+)
+
+func TestProbe(t *testing.T) { _ = time.Now() }
