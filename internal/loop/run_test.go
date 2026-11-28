@@ -101,49 +101,68 @@ func TestRun_CancelledBeforeStart(t *testing.T) {
 
 func TestRun_StartedThenFailed(t *testing.T) {
 	// E04-S01 AC-7
-	turnStub := &core.Failure{Code: core.FailInternal, Message: "an internal error stopped the run: turn not implemented"}
+	// The caller cancels as soon as the run has started, so its first model call fails the run with
+	// agent_aborted (E04-S02: the turn is real now).
+	cancelAfterStart := func(cfg core.Config, req core.RunRequest) (core.Outcome, []core.Event, error) {
+		t.Helper()
+		e, err := New(cfg)
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var c tacktest.Collector
+		out, err := e.Run(ctx, req, func(ev core.Event) {
+			c.Emit(ev)
+			if ev.Type == core.EventStarted {
+				cancel()
+			}
+		})
+		return out, c.Events(), err
+	}
+	aborted := &core.Failure{Code: core.FailAborted, Message: "the run was cancelled"}
 	hello := []llm.Block{llm.TextBlock("hello")}
 	m := &metrics{}
-	cfg := config(tacktest.NewScriptedProvider())
+	cfg := config(tacktest.NewScriptedProvider(tacktest.TextStep("hi")))
 	cfg.Metrics = m
-	out, events, err := runOnce(t, cfg, core.RunRequest{RunID: "run-1", Input: hello})
-	if diff := cmp.Diff(turnStub, core.FailureOf(err)); diff != "" {
+	out, events, err := cancelAfterStart(cfg, core.RunRequest{RunID: "run-1", Input: hello})
+	if diff := cmp.Diff(aborted, core.FailureOf(err)); diff != "" {
 		t.Fatalf("failure (-want +got):\n%s", diff)
 	}
 	want := []core.Event{
 		{Type: core.EventStarted, Seq: 1, RunID: "run-1", Time: at(), Model: "m"},
-		{Type: core.EventFailed, Seq: 2, RunID: "run-1", Time: at(), Failure: turnStub},
+		{Type: core.EventFailed, Seq: 2, RunID: "run-1", Time: at(), Turn: 1, Failure: aborted},
 	}
 	if diff := cmp.Diff(want, events); diff != "" {
 		t.Errorf("events (-want +got):\n%s", diff)
 	}
-	wantOut := core.Outcome{RunID: "run-1", Model: "m", Messages: []llm.Message{llm.UserMessage(hello...)}, Failure: turnStub}
+	wantOut := core.Outcome{RunID: "run-1", Model: "m", Turns: 1, Messages: []llm.Message{llm.UserMessage(hello...)}, Failure: aborted}
 	if diff := cmp.Diff(wantOut, out); diff != "" {
 		t.Errorf("Outcome (-want +got):\n%s", diff)
 	}
 	// The outcome metric is recorded once, with the failure code.
-	runs := []string{"add tack_runs_total 1 [{outcome failed} {code agent_failed}]", "observe tack_run_seconds 0 [{outcome failed}]"}
+	runs := []string{"add tack_runs_total 1 [{outcome failed} {code agent_aborted}]", "observe tack_run_seconds 0 [{outcome failed}]"}
 	if diff := cmp.Diff(runs, m.calls); diff != "" {
 		t.Errorf("metrics (-want +got):\n%s", diff)
 	}
 
 	// A run deadline (Budget.MaxDuration) changes nothing here; its timer is released when Run returns.
 	limited := core.RunRequest{RunID: "run-1", Input: hello, Budget: &core.Budget{MaxDuration: time.Hour}}
-	if _, again, _ := runOnce(t, config(tacktest.NewScriptedProvider()), limited); !cmp.Equal(want, again) {
+	if _, again, _ := cancelAfterStart(config(tacktest.NewScriptedProvider(tacktest.TextStep("hi"))), limited); !cmp.Equal(want, again) {
 		t.Errorf("events with MaxDuration = %+v, want %+v", again, want)
 	}
 
 	// The request's Model wins over Config.Model; an empty RunID comes from Config.NewID.
-	out, events, _ = runOnce(t, config(tacktest.NewScriptedProvider()), core.RunRequest{Model: "m2", Input: hello})
+	out, events, _ = cancelAfterStart(config(tacktest.NewScriptedProvider(tacktest.TextStep("hi"))), core.RunRequest{Model: "m2", Input: hello})
 	if len(events) != 2 || events[0].Model != "m2" || events[0].RunID != "gen-1" || events[1].RunID != "gen-1" ||
 		out.RunID != "gen-1" || out.Model != "m2" {
 		t.Errorf("events = %+v, Outcome = %+v; want model m2 and run ID gen-1", events, out)
 	}
 
 	// Without Config.NewID the engine generates 32 hex characters.
-	cfg = config(tacktest.NewScriptedProvider())
+	cfg = config(tacktest.NewScriptedProvider(tacktest.TextStep("hi")))
 	cfg.NewID = nil
-	out, events, _ = runOnce(t, cfg, core.RunRequest{Input: hello})
+	out, events, _ = cancelAfterStart(cfg, core.RunRequest{Input: hello})
 	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(out.RunID) || len(events) != 2 || events[0].RunID != out.RunID {
 		t.Errorf("RunID = %q, events = %+v; want 32 hex characters on the Outcome and every event", out.RunID, events)
 	}
@@ -151,7 +170,9 @@ func TestRun_StartedThenFailed(t *testing.T) {
 
 func TestRun_HostEmitPanics(t *testing.T) {
 	// E04-S01 AC-8
-	e, err := New(config(tacktest.NewScriptedProvider()))
+	// The model answers, so the run would complete; once the host's emit has panicked it fails
+	// with agent_failed instead (E04-S02: the turn is real now).
+	e, err := New(config(tacktest.NewScriptedProvider(tacktest.TextStep("hi"))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,19 +185,9 @@ func TestRun_HostEmitPanics(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("emit called %d times, want 1 (started panicked, nothing after)", calls)
 	}
-	if f := core.FailureOf(err); f == nil || f.Code != core.FailInternal || out.Failure != f {
-		t.Fatalf("Run() error = %v, Outcome.Failure = %v; want the same agent_failed failure", err, out.Failure)
-	}
-
-	// A run that would complete fails instead once the host's emit has panicked. The turn stub
-	// cannot complete yet (E04-S02), so this drives the run's finish directly.
-	calls = 0
-	r := e.newRun(t.Context(), core.RunRequest{Input: []llm.Block{llm.TextBlock("hello")}}, emit)
-	r.em.send(coreEvent(core.EventStarted, 0, nil))
-	out, err = r.finish(nil)
 	want := &core.Failure{Code: core.FailInternal, Message: "an internal error stopped the run"}
-	if diff := cmp.Diff(want, core.FailureOf(err)); diff != "" || out.Failure != core.FailureOf(err) || calls != 1 {
-		t.Errorf("finish(nil) after a host panic: emit calls %d, failure (-want +got):\n%s", calls, diff)
+	if diff := cmp.Diff(want, core.FailureOf(err)); diff != "" || out.Failure != core.FailureOf(err) {
+		t.Errorf("Run() Outcome.Failure = %v; failure (-want +got):\n%s", out.Failure, diff)
 	}
 }
 
@@ -213,22 +224,35 @@ func (panicMetrics) Observe(string, float64, ...observe.Label) {}
 func TestRun_TerminalEventSurvivesMetricsPanic(t *testing.T) {
 	// E04-S01 CCR-01
 	var buf bytes.Buffer
-	cfg := config(tacktest.NewScriptedProvider())
+	cfg := config(tacktest.NewScriptedProvider(tacktest.TextStep("hi"), tacktest.TextStep("hi")))
 	cfg.Metrics = panicMetrics{}
 	cfg.Logger = slog.New(slog.NewJSONHandler(&buf, nil))
 	hello := []llm.Block{llm.TextBlock("hello")}
-	out, events, err := runOnce(t, cfg, core.RunRequest{RunID: "run-c1", Input: hello})
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	// The run keeps its own failure (the turn stub's) and still ends with exactly one failed event.
-	turnStub := &core.Failure{Code: core.FailInternal, Message: "an internal error stopped the run: turn not implemented"}
+	// The run keeps its own failure (here: the caller cancels after the start) and still ends with
+	// exactly one failed event (E04-S02: the turn is real now).
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var c tacktest.Collector
+	out, err := e.Run(ctx, core.RunRequest{RunID: "run-c1", Input: hello}, func(ev core.Event) {
+		c.Emit(ev)
+		if ev.Type == core.EventStarted {
+			cancel()
+		}
+	})
+	aborted := &core.Failure{Code: core.FailAborted, Message: "the run was cancelled"}
 	want := []core.Event{
 		{Type: core.EventStarted, Seq: 1, RunID: "run-c1", Time: at(), Model: "m"},
-		{Type: core.EventFailed, Seq: 2, RunID: "run-c1", Time: at(), Failure: turnStub},
+		{Type: core.EventFailed, Seq: 2, RunID: "run-c1", Time: at(), Turn: 1, Failure: aborted},
 	}
-	if diff := cmp.Diff(want, events); diff != "" {
+	if diff := cmp.Diff(want, c.Events()); diff != "" {
 		t.Errorf("events (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(turnStub, core.FailureOf(err)); diff != "" || out.Failure != core.FailureOf(err) {
+	if diff := cmp.Diff(aborted, core.FailureOf(err)); diff != "" || out.Failure != core.FailureOf(err) {
 		t.Errorf("failure (-want +got):\n%s", diff)
 	}
 	logs := []map[string]any{{"level": "ERROR", "msg": "tack.run.panic", "run_id": "run-c1"}}
@@ -237,19 +261,13 @@ func TestRun_TerminalEventSurvivesMetricsPanic(t *testing.T) {
 	}
 
 	// A run that would complete fails with agent_failed instead, again with one terminal event.
-	// The turn stub cannot complete yet (E04-S02), so this drives the run's finish directly.
-	e, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var c tacktest.Collector
-	r := e.newRun(t.Context(), core.RunRequest{RunID: "run-c2", Input: hello}, c.Emit)
-	out, err = r.finish(nil)
+	out, events, err := runOnce(t, cfg, core.RunRequest{RunID: "run-c2", Input: hello})
 	internal := &core.Failure{Code: core.FailInternal, Message: "an internal error stopped the run"}
 	if diff := cmp.Diff(internal, core.FailureOf(err)); diff != "" || out.Failure != core.FailureOf(err) {
-		t.Errorf("finish(nil) failure (-want +got):\n%s", diff)
+		t.Errorf("completing run: failure (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]core.Event{{Type: core.EventFailed, Seq: 1, RunID: "run-c2", Time: at(), Failure: internal}}, c.Events()); diff != "" {
-		t.Errorf("finish(nil) events (-want +got):\n%s", diff)
+	types := []core.EventType{core.EventStarted, core.EventTextDelta, core.EventModelCall, core.EventFailed}
+	if diff := cmp.Diff(types, eventTypes(events)); diff != "" || events[len(events)-1].Failure != core.FailureOf(err) {
+		t.Errorf("completing run: event types (-want +got):\n%s", diff)
 	}
 }

@@ -33,7 +33,7 @@ type run struct {
 	profile       models.Profile
 	fallbacksUsed int
 
-	tools   map[string]tool.Tool // E04-S02 replaces this with a *tool.Set
+	tools   *tool.Set // config tools, request tools, then the submit tool
 	specs   []llm.ToolSpec
 	binding string
 
@@ -129,12 +129,14 @@ func (r *run) prepare() *core.Failure {
 	if t, ok := r.submitTool(); ok {
 		all = append(all, t)
 	}
-	r.tools = make(map[string]tool.Tool, len(all))
-	for _, t := range all {
-		s := t.Spec()
-		r.tools[s.Name] = t
-		r.specs = append(r.specs, s.LLM())
+	set, err := tool.NewSet(all...)
+	if err == nil {
+		r.specs, err = set.LLMSpecs(r.profile.Caps)
 	}
+	if err != nil {
+		return &core.Failure{Code: core.FailInvalidRequest, Message: MsgInvalidRequest + ": " + err.Error(), Err: err}
+	}
+	r.tools = set
 	if f := r.openSession(); f != nil {
 		return f
 	}
