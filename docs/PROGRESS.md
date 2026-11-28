@@ -5,10 +5,10 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: **E01-S06** (all its dependencies merged). Then E01-S08 ∥ E01-S09.
-- Running: E01-S06 (builder E, Opus max).
-- Last green `make check` on `main`: 2026-11-28 at `feat(tool): add the tool contract package [E01-S02]`; `make demo-e00` ends `check: ok` / `demo e00: ok`.
-- Blockers: none. E00 DONE and pushed (2026-11-28).
+- READY now: **E01-S08** (strong) ∥ **E01-S09** (medium). They close E01 and Sprint 1 (contracts frozen); wave 2 (E02–E07) starts after them.
+- Running: none. Work paused on 2026-11-28 at 86% of the owner's 5-hour usage window (resets 16:00 UTC); every worktree is merged and removed, nothing is half-done.
+- Last green `make check` on `main`: 2026-11-28 at `feat(core): add core types, tack facade, clock/ids, tacktest [E01-S06]`; `make demo-e00` ends `check: ok` / `demo e00: ok`.
+- Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
 
@@ -49,7 +49,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E01-S03 | Package `session` (contract) | medium | E01-S01 | DONE | docs/handoffs/E01-S03.md |
 | E01-S04 | Packages `hook`, `permission`, `observe` (contracts) | medium | E01-S01, E01-S02 | DONE | docs/handoffs/E01-S04.md |
 | E01-S05 | Package `models` and seed profiles | medium | E01-S01 | DONE | docs/handoffs/E01-S05.md |
-| E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | IN PROGRESS | — |
+| E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | DONE | docs/handoffs/E01-S06.md |
 | E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | DONE | docs/handoffs/E01-S07.md |
 | E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | NOT STARTED | — |
 | E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | NOT STARTED | — |
@@ -194,6 +194,14 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S04 AC-2 ✔ hook/hook_test.go::TestOutputZeroValue
 - E01-S04 AC-3 ✔ observe/observe_test.go::TestNop
 - E01-S04 AC-4 ✔ observe/observe_test.go::TestMetricNames
+- E01-S06 AC-1 ✔ TestNew_Invalid, TestValidate
+- E01-S06 AC-2 ✔ TestWithDefaults
+- E01-S06 AC-3 ✔ TestBudgetMerge
+- E01-S06 AC-4 ✔ TestRun_StubFails, TestFailureOf
+- E01-S06 AC-5 ✔ tacktest/scripted_test.go::TestScripted_Sequence
+- E01-S06 AC-6 ✔ tacktest/scripted_test.go::TestScripted_Gate (testing/synctest)
+- E01-S06 AC-7 ✔ internal/ids/ids_test.go::TestRandom, internal/clock/clock_test.go::TestFake
+- E01-S06 AC-8 ✔ tacktest/collector_test.go::TestCollector_Concurrent
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
@@ -238,6 +246,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-07 | 2026-11-28 | E00-S03 | R1 and R5 allow `cmd/tack` → `internal/cli` | E08-S01 has `cmd/tack/main.go` call `cli.Main` | Coordinator (technical) |
 | A-08 | 2026-11-28 | E00-S03 | R3: an unlisted module has no owner; go-cmp is also allowed in the test kits `session/storetest`, `llm/providertest`, `tacktest` | E06-S01's `storetest.go` uses `cmp.Diff` in non-test code; new modules get owners through their approving amendment | Coordinator (technical) |
 | A-09 | 2026-11-28 | E01 | Contract code copied verbatim from Appendix C does not count toward the 400-line limit (E01-S01: 559 lines) | Splitting a verbatim contract adds risk and no reviewability | Coordinator (technical) |
+| A-10 | 2026-11-28 | E01-S06 | Appendix C.8 `Emit` doc comment gains the EC-CONC-05 sentence (comment only; behaviour lands in E04-S01) | The story requires EC-CONC-05 to be documented on `Emit`; C.8 lacked it | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -273,6 +282,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S07 notes for E02-S05/E03-S05: `cassette.Mode` is `ModeReplay` (zero value) or `ModeRecord`; the package does not read `TACK_RECORD`, so the factories choose the mode. Unknown JSON fields (e.g. `"synthetic": true`) are ignored on load.
 - E01-S01 note for E01-S09: `json.RawMessage` keeps whitespace through a round trip; compare compact output, not indented goldens, structurally.
 - E00-S06 accepted limits: R7 counts HTTP clients only (not `http.Transport` values); type-free checks miss `new(http.Client)` / zero-value clients; R8 detects `Append` by its four-argument call shape. Revisit if a real violation slips through.
+- E01-S06 note for E04-S01: the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
 
@@ -283,4 +293,4 @@ OQ-01 license and visibility · OQ-02 legal: data to foreign APIs · OQ-03 bench
 | Date | Role | Stories | Outcome | Final commit |
 |---|---|---|---|---|
 | 2026-11-28 | blueprint | — | BLUEPRINT, PROGRESS, DECISIONS, REVIEW-CHECKLIST, AGENTS/CLAUDE, owner guide and research notes written | — |
-| 2026-11-28 | coordinator | E00-S01…S06, E01-S01…S03, S05, S07 | E00-S01…S05 built by subagents, reviewed, merged; A-01…A-08 recorded; E00-S06 split out; E01 started | da74c29 |
+| 2026-11-28 | coordinator | E00-S01…S06, E01-S01…S07 | E00-S01…S05 built by subagents, reviewed, merged; A-01…A-08 recorded; E00-S06 split out; E01 started | da74c29 |
