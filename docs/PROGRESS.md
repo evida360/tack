@@ -10,12 +10,8 @@
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- PARKED (2026-11-28 ~18:05 local / 5-hour window 86%, resets 22:40 UTC; weekly 31%): three strong stories stopped mid-work, each resumable from its worktree and handoff (§18.10). Nothing in them is committed.
-  - E04-S08 (builder E): `../tack-E04-S08`, branch `story/E04-S08-replay`; history.go/history_test.go changed, property/stress/e2e_cancel tests written (E2E-3 passes); next: `bench_test.go`, then Verify.
-  - E06-S03 DONE and merged during the park (coordinator decisions: invalid-JSON tool inputs are stored as `{}` while the in-memory message and the error result keep the raw input — accepted as A-19; a failed `run_end` write logs `tack.run.end` with `error` at Info — accepted, no new event name). Notes for E06-S05: `compactNow(system_changed)` runs inside `openSession`, before `started`, so a `compacted` event there would precede `started` (§12.5.1); `r.binding` is computed after `openSession`; `persistSegment` is ready. Note for E04-S08 (FF-17): append-only holds within a run, not across a resume where an invalid tool input was stored as `{}`.
-  - E03-S01 (builder G): `../tack-E03-S01`, branch `story/E03-S01-anthropic`; anthropic-sdk-go added to go.mod/go.sum, client written; next: `request.go` (request mapping) and its tests.
-  - Lesson: three Opus max builders in parallel used ~80% of the 5-hour window in ~25 minutes. Run at most two strong builders at once, or one strong plus Sonnet work.
-- Resume order: finish E06-S03 and E04-S08 first (closest to done; E04 close = demo + push), then E03-S01.
+- E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
+- Running: E03-S01 (builder G, Opus max) from its parked handoff. Next candidates: E06-S05 (strong; see the E06-S03 notes), E03-S02 after E03-S01, E08-S02 (needs E03-S01). At most two Opus builders at once (≈80% of the 5-hour window in 25 minutes with three).
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
 - Resume order after the reset: E04-S07 (strong; must call `r.idleExpired`, see E04-S05 note) → E04-S08 (strong) → E04 close (demo + push); in parallel E06-S03 (strong, needs the E02-S02 invalid-JSON note) and E03-S01 (strong, lane B). E02-S05 waits for the owner's cassette decision. Builders were persistent subagents of this session; a new session starts fresh builders (D-team Sonnet for medium, Opus for strong) per this file and the handoffs.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
@@ -37,7 +33,7 @@
 | E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E02 | OpenAI-compatible provider | M1 | IN PROGRESS | — | S01–S04 DONE; S05 waits (see Current position) |
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
-| E04 | Agent loop | M1 | IN PROGRESS | — | |
+| E04 | Agent loop | M1 | DONE | `make demo-e04` ✔ 2026-11-29 | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E06 | Sessions and context | M1 | IN PROGRESS | — | |
 | E07 | Skills and prompt profiles | M1 | DONE | `make demo-e07` ✔ 2026-11-28 (coordinator) | Epic-level test `skill/agent_test.go::TestAgent_LoadSkill`; demo script by the coordinator (§17.0) |
@@ -88,7 +84,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | DONE | docs/handoffs/E04-S05.md |
 | E04-S06 | Budgets and model-call hooks | medium | E04-S02 | DONE | docs/handoffs/E04-S06.md |
 | E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | DONE | docs/handoffs/E04-S07.md |
-| E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | IN PROGRESS | — |
+| E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | DONE | docs/handoffs/E04-S08.md |
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
 | E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | DONE | docs/handoffs/E05-S02.md |
 | E05-S03 | Tool sets | medium | E05-S02 | DONE | docs/handoffs/E05-S03.md |
@@ -343,6 +339,16 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E06-S03 AC-6 ✔ e2e_session_test.go::TestE2E1_ScriptedFilestore
 - E06-S03 AC-7 ✔ internal/loop/session_systemchange_test.go::TestSession_SystemChangeCompacts
 
+### E04-S08 (2026-11-29)
+- E04-S08 AC-1 ✔ internal/loop/history_test.go::TestRequest_ReplayFilter
+- E04-S08 AC-2 ✔ internal/loop/history_test.go::TestRequest_CacheMarks
+- E04-S08 AC-3 ✔ internal/loop/history_test.go::TestAppendUser_Reminders
+- E04-S08 AC-4 ✔ internal/loop/property_test.go::TestTerminalEventInvariant (10,000 seeded runs)
+- E04-S08 AC-5 ✔ internal/loop/property_test.go::TestRequestsAreAppendOnly
+- E04-S08 AC-6 ✔ internal/loop/stress_test.go::TestConcurrentRuns (200 runs, -race)
+- E04-S08 AC-7 ✔ internal/loop/e2e_cancel_test.go::TestE2E3_CancelAndTimeout (synctest)
+- E04-S08 AC-8 ✔ internal/loop/bench_test.go::BenchmarkTurnOverhead ≈ 5.6 µs/op (budget 20 ms, M-4.2), BenchmarkTimeToFirstEvent ≈ 1.2 µs (budget 50 ms, M-4.3), owner's Mac, 2026-11-29
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -411,6 +417,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ## Demo log (M-6.2)
 | Date | Epic | Command | Matched the expected output? | Notes |
 |---|---|---|---|---|
+| 2026-11-29 | E04 | `make demo-e04` | yes — `check: ok`, `--- PASS: TestTurn_ToolRoundTrip`, `demo e04: ok` | Coordinator on `main`; `scripts/demo/e04.sh` written at epic close (no story owns it); switches to `examples/runner-seam -scripted` once E08-S04 exists |
 | 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
 | 2026-11-28 | E01 | `make demo-e01` | yes — `check: ok`, `demo e01: ok` | Run by the coordinator on `main` |
 | 2026-11-28 | E05 | `make demo-e05` | yes — `check: ok`, `demo e05: ok` | Run by the coordinator on `main` |
