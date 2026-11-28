@@ -10,7 +10,7 @@
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S05 (builder E1, Sonnet, `../tack-E04-S05`, `story/E04-S05-cancel`), E04-S06 (builder D1, Sonnet, `../tack-E04-S06`, `story/E04-S06-budgets`). Builder E (Opus) idle. Weekly window 95%: park everything at 98%.
+- Running: none. Builders D1, E1 (Sonnet) and E (Opus) idle. Remaining E04 work: E04-S07 (strong), then E04-S08 (strong); E06-S03 (strong) is also READY.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -72,8 +72,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | DONE | docs/handoffs/E04-S02.md |
 | E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | DONE | docs/handoffs/E04-S03.md |
 | E04-S04 | Structured output via the submit tool | medium | E04-S02, E05-S01 | DONE | docs/handoffs/E04-S04.md |
-| E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | IN PROGRESS | — |
-| E04-S06 | Budgets and model-call hooks | medium | E04-S02 | IN PROGRESS | — |
+| E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | DONE | docs/handoffs/E04-S05.md |
+| E04-S06 | Budgets and model-call hooks | medium | E04-S02 | DONE | docs/handoffs/E04-S06.md |
 | E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | NOT STARTED | — |
 | E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
@@ -245,6 +245,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E04-S02 AC-1…AC-10 ✔ internal/loop/turn_test.go::TestTurn_ToolRoundTrip, TestTurn_UnknownTool (EC-INT-08), TestTurn_InvalidInput (EC-INT-03, EC-INT-07), TestTurn_PauseTurn (EC-INT-06), TestTurn_MaxTokensAndEmpty (EC-INT-09), TestTurn_MaxTurns, TestTurn_ToolStop, TestTurn_DataNotSent, TestTurn_BindingStamped, TestTurn_StopHookContinues
 - E04-S03 AC-1…AC-12 ✔ internal/loop/tools_test.go::TestTools_ParallelBarrier, _BatchOrdering, _MaxParallel, _Timeout, _Panic, _Truncation, _UntrustedWrap, _Permissions, _Limits, _PreToolUseHook, _UsageAdded, _CancelDuringTool (+ _PostToolHooks)
 - E04-S04 AC-1…AC-6 ✔ internal/loop/submit_test.go::TestSubmit_Accepts, TestSubmit_InvalidThenValid, TestSubmit_Reminder, TestSubmit_Exhausted, TestSubmit_CustomName, TestSubmit_WithOtherTools; internal/loop/e2e_submit_test.go::TestE2E2_InvalidThenValid (E2E-2)
+- E04-S05 AC-1…AC-4 ✔ internal/loop/cancel_test.go::TestIdleWatchdog_Fires (EC-NET-07), TestIdleWatchdog_Touch, TestRunDeadlineVsCancel, TestStopReleases (synctest)
+- E04-S06 AC-1…AC-7 ✔ internal/loop/budget_test.go::TestBudget_Tokens, TestBudget_CostKnown, TestBudget_CostUnknown, TestBlock_KnownCode, TestBlock_UnknownCode, TestPostModelCallHook, TestUserPromptSubmitBlock
 
 ### E05
 - E05-S01 AC-1 ✔ schema/schema_test.go::TestValidate_OKAndMissing (also EC-INPUT-04)
@@ -361,6 +363,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-15 | 2026-11-28 | E08-S01 | §10's "codes keep Latin digits" covers an uppercase environment assignment such as `TACK_LIVE=1` even outside backticks; FF-18 (`TestCopyCatalogue`) exempts it | CP-SCR05-7's Persian line contains `TACK_LIVE=1`; the copy stays verbatim | Coordinator (technical) |
 | A-16 | 2026-11-28 | E02-S03, E02-S04 | E02-S04's owned paths gain `provider/openaichat/stream.go` (reasoning_details merge into Opaque, url_citation annotations as `StreamServerToolUse` + ProviderData, Binding stamping) and the `newAssembler` call site in `provider.go`; the provider stamps `Binding = llm.BindingHash(req.System, req.Tools)` on Reasoning and ProviderData blocks | The stream half of AC-2/AC-6 lives in E02-S02's assembler; C.12 `reasoning_stream` requires Binding set | Coordinator (technical) |
 | A-17 | 2026-11-28 | E04-S01, E04-S02 | E04-S02 owns three E04-S01 tests in `internal/loop/run_test.go` (`TestRun_StartedThenFailed`, `TestRun_HostEmitPanics`, `TestRun_TerminalEventSurvivesMetricsPanic`), rewritten with scripted steps; EC-INT-03's quoted input is appended to CP-SCR10-2's `{problems}` as `; input: <first 500 characters>` | The tests asserted the stub `turn` error text; §15 asks for the quote but §11 gives no separator | Coordinator (technical) |
+| A-18 | 2026-11-28 | E04-S06 | E04-S06 adds one field `costUnknownLogged bool` to `run` in `internal/loop/run.go` for the once-per-run `tack.budget.cost_unknown` log | The builder had stored the flag in the `perTool` count map to avoid an unowned file; a field is the honest home | Coordinator (technical, applied by the coordinator) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -422,6 +425,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E04-S02 notes (details for E04-S03…S08 in its handoff): `runTools` is sequential (all `tool_call` events first, then each call and its `tool_result`); a call that reports no tokens is not priced from the profile (unknown usage, EC-INT-04); after each batch `r.submitRetries < 0` fails with agent_output_invalid (E04-S04 keeps it); the engine re-stamps Binding on Reasoning/ProviderData blocks; `//nolint:contextcheck` on `turn` (r.ctx derives from Run's ctx). Risk: an empty assistant message is appended per spec, and some providers reject it if the run continues; the Stop-hook Block appends an empty user message too.
 - E04-S04 notes: each invalid and each missing submit consumes one retry (OutputRetries 2 → the third bad attempt fails after 3 model calls); a missing-submit failure is raised in `afterNoToolUse` before the Stop hook; the reminder is a user message whose only block is CP-SCR10-16-wrapped; a bad `OutputSchema` fails as invalid_request because `NewSet` compiles it.
 - E04-S03 notes for E04-S05/S06: `runTools` depends only on `toolGrace()` and `contextFailure()` from `cancel.go` (E04-S05 stubs); `PerTool` and `MaxToolCalls` are enforced in `settle`, while `checkBudget` stays E04-S06's. Loop-answered calls are transparent to batching; `tool_result` events go out on the Run goroutine in model order; `permission.Decision.Updated` replaces and re-validates the input; an Asker error or unknown Behavior denies; a late normal result after the deadline still gets the timeout text; truncation and untrusted wrapping apply to tool text only. The barrier tests keep a real 1 s `time.After` as a failure-path guard only (accepted).
+- E04-S05 notes for E04-S07: `callModel` must call `r.idleExpired(ctx)` to map an idle stop to `llm.ErrTimeout`; a zero `ModelIdleTimeout`/`ModelCallTimeout` disables that limit; `stop` cancels with `context.Canceled`. Only `TestIdleWatchdog_Fires` could be red against the stub (others pin existing behaviour).
+- E04-S06 notes: `checkBudget` covers tokens and known cost (reaching the limit counts as exhausted); unknown cost logs `tack.budget.cost_unknown` once per run; `blockFailure` uses a hook's `Output.Code` when it is one of the 14 failure codes, with its CP-SCR08 message, plus `: <Reason>`.
 - E01-S06 note for E04-S01 (done in E04-S01): the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
