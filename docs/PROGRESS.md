@@ -10,7 +10,7 @@
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- PARKED (2026-11-28 ~15:30 UTC, weekly window 96%; resets 2026-11-29 17:00 UTC): no story in flight, no open worktree except the leftover `../tack-E00-S04` (branch `story/E00-S04-ci`, one handoff-only commit; the owner may delete it and its remote branch). `main` is clean and green at 0bc9417; 9 commits since the last push (bd1d83b, E07 close) stay local until the next epic close.
+- RESUMED (2026-11-28 ~18:45 UTC, owner's other account; 5-hour window 5%, weekly 17%): E04-S07 (builder E, Opus max), E06-S03 (builder F, Opus max), E03-S01 (builder G, Opus max) running in parallel with non-overlapping owned paths. Tool binaries are copied into each worktree's `bin/` instead of `make tools`.
 - Resume order after the reset: E04-S07 (strong; must call `r.idleExpired`, see E04-S05 note) → E04-S08 (strong) → E04 close (demo + push); in parallel E06-S03 (strong, needs the E02-S02 invalid-JSON note) and E03-S01 (strong, lane B). E02-S05 waits for the owner's cassette decision. Builders were persistent subagents of this session; a new session starts fresh builders (D-team Sonnet for medium, Opus for strong) per this file and the handoffs.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
@@ -70,7 +70,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | DONE | docs/handoffs/E02-S03.md |
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | DONE | docs/handoffs/E02-S04.md |
 | E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
-| E03-S01 | Client construction and request mapping | strong | E01 | NOT STARTED | — |
+| E03-S01 | Client construction and request mapping | strong | E01 | IN PROGRESS | — |
 | E03-S02 | Streaming and response assembly | strong | E03-S01 | NOT STARTED | — |
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | NOT STARTED | — |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
@@ -81,7 +81,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S04 | Structured output via the submit tool | medium | E04-S02, E05-S01 | DONE | docs/handoffs/E04-S04.md |
 | E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | DONE | docs/handoffs/E04-S05.md |
 | E04-S06 | Budgets and model-call hooks | medium | E04-S02 | DONE | docs/handoffs/E04-S06.md |
-| E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | NOT STARTED | — |
+| E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | IN PROGRESS | — |
 | E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
 | E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | DONE | docs/handoffs/E05-S02.md |
@@ -89,7 +89,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E05-S04 | Result helpers and examples | medium | E05-S03 | DONE | docs/handoffs/E05-S04.md |
 | E06-S01 | Memory store and the store conformance suite | medium | E01 | DONE | docs/handoffs/E06-S01.md |
 | E06-S02 | File store | medium | E06-S01 | DONE | docs/handoffs/E06-S02.md |
-| E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | NOT STARTED | — |
+| E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | IN PROGRESS | — |
 | E06-S04 | Token estimation | medium | E01 | DONE | docs/handoffs/E06-S04.md |
 | E06-S05 | Compaction | strong | E06-S03, E06-S04 | NOT STARTED | — |
 | E06-S06 | Fork and list sessions | medium | E06-S02 | DONE | docs/handoffs/E06-S06.md |
