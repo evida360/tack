@@ -16,6 +16,12 @@
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): no pull requests; story commits go straight to `main` (local fast-forward), pushed at each epic close. A leftover remote branch `story/E00-S04-ci` (one handoff-only commit, no PR) awaits the owner's deletion.
+- Owner rules for coordinator sessions (2026-11-28; a new session must have the owner restate the commit permission, because the owner's global rules otherwise require approval per commit):
+  - The coordinator commits finished work at its discretion and pushes `main` only at each epic close. No pull requests: stories fast-forward onto `main` locally.
+  - Persistent builder subagents in teams, reused through SendMessage: Sonnet for `medium` stories, Opus (max effort) for `strong` ones. Builders stop before committing; the coordinator reviews every diff, commits, rebases and merges.
+  - Check plan usage regularly; park everything in a safe state at 95% of the 5-hour window or 98% of the weekly window. Do not start a strong story when the weekly window cannot absorb ~1.5%.
+  - Talk to the owner in Persian; everything in the repository stays English.
+  - Builders start every Bash command with `cd <worktree> &&` (a failed `cd` once wrote into the main checkout) and list owned paths in full in the handoff (`ownedpaths` matches patterns literally).
 - Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
 
 ## Epic status
@@ -434,6 +440,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 
 ## Open questions waiting for the owner (BLUEPRINT §20)
 OQ-01 license and visibility · OQ-02 legal: data to foreign APIs · OQ-03 benchmark models and live budget · OQ-04 GitHub plan and branch protection · OQ-05 network setup · OQ-06 self-hosted server · OQ-07 who records cassettes · OQ-08 web search backend. Each has a default the work proceeds with.
+- OQ-07 follow-up (2026-11-28, waiting for the owner): E02-S05 needs about 135 cassettes. Either the owner records `openrouter-gemini` and one self-hosted family with keys (`TACK_RECORD=1`, $1 per family), or the builder hand-writes synthetic cassettes (`"synthetic": true`, to be replaced before M1).
 
 ## Session log (one line per session)
 | Date | Role | Stories | Outcome | Final commit |
