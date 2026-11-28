@@ -5771,6 +5771,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-12 | 2026-11-28 | E01-S06, E04-S01 | `tack_test.go::TestRun_StubFails` checks only the facade contract (the Outcome's `*Failure`, last event `failed` with Seq = event count); E04-S01 owns that one change. E01-S06 AC-4's "exactly one event" is superseded by E04-S01 AC-7 | The real engine emits `started` before `failed` | Coordinator (technical) |
 | A-13 | 2026-11-28 | E02-S04 | E02-S04's owned paths gain `provider/openaichat/request.go` and `wire.go` (owned by E02-S01) for the dialect hook calls and wire fields only (reasoning, routing, `cache_control`, web search) | The hooks are "called from `buildRequest`", which lives in E02-S01's files | Coordinator (technical) |
 | A-14 | 2026-11-28 | E07-S02, E07-S03 | E07-S03's owned paths gain `skill/registry.go` for one change: an unexported `fsys fs.FS` field on `Registry`, set in `Load`, so `read_skill_file` can read inside a skill's folder | `Registry` kept only `Dir`, a path inside an `fs.FS` it did not keep; no exported identifier is added | Coordinator (technical) |
+| A-15 | 2026-11-28 | E08-S01 | §10's "codes keep Latin digits" covers an uppercase environment assignment such as `TACK_LIVE=1` even outside backticks; FF-18 (`TestCopyCatalogue`) exempts it | CP-SCR05-7's Persian line contains `TACK_LIVE=1`; the copy stays verbatim | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 

@@ -8,7 +8,7 @@
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E08-S01 (builder D1, Sonnet, `../tack-E08-S01`, `story/E08-S01-cli-skeleton`), E02-S03 (builder E1, Sonnet, `../tack-E02-S03`, `story/E02-S03-transport`). Weekly window 94%.
+- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`), E02-S03 (builder E1, Sonnet, `../tack-E02-S03`, `story/E02-S03-transport`). Weekly window 94%.
 - Last green `make check` on `main`: 2026-11-28 at `feat(prompt): add prompt profiles and strict templates [E07-S04]`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -88,7 +88,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E07-S02 | Skill registry | medium | E07-S01 | DONE | docs/handoffs/E07-S02.md |
 | E07-S03 | Skill tools | medium | E07-S02, E05-S02 | DONE | docs/handoffs/E07-S03.md |
 | E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | DONE | docs/handoffs/E07-S04.md |
-| E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | IN PROGRESS | — |
+| E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | DONE | docs/handoffs/E08-S01.md |
 | E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | NOT STARTED | — |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | NOT STARTED | — |
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | NOT STARTED | — |
@@ -281,6 +281,13 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E07-S04 AC-3 ✔ prompt/prompt_test.go::TestRender_Missing
 - E07-S04 AC-4 ✔ prompt/prompt_test.go::TestRender_NoRescan
 
+### E08
+- E08-S01 AC-1 ✔ internal/cli/cli_test.go::TestHelp
+- E08-S01 AC-2 ✔ internal/cli/cli_test.go::TestUnknownCommand
+- E08-S01 AC-3 ✔ internal/cli/cli_test.go::TestVersion
+- E08-S01 AC-4 ✔ internal/cli/fa_test.go::TestNumber, TestDigitsSkipsBackticks (EC-L10N-02, EC-L10N-03)
+- E08-S01 AC-5 ✔ internal/cli/copy_test.go::TestCopyCatalogue (FF-18, A-15), TestCopyCatalogue_DetectsLatinDigit
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -331,6 +338,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-12 | 2026-11-28 | E01-S06, E04-S01 | `tack_test.go::TestRun_StubFails` checks only the facade contract (the Outcome's `*Failure`, last event `failed` with Seq = event count); E04-S01 owns that one change. E01-S06 AC-4's "exactly one event" is superseded by E04-S01 AC-7 | The real engine emits `started` before `failed` | Coordinator (technical) |
 | A-13 | 2026-11-28 | E02-S04 | E02-S04's owned paths gain `provider/openaichat/request.go` and `wire.go` (owned by E02-S01) for the dialect hook calls and wire fields only (reasoning, routing, `cache_control`, web search) | The hooks are "called from `buildRequest`", which lives in E02-S01's files | Coordinator (technical) |
 | A-14 | 2026-11-28 | E07-S02, E07-S03 | E07-S03's owned paths gain `skill/registry.go` for one change: an unexported `fsys fs.FS` field on `Registry`, set in `Load`, so `read_skill_file` can read inside a skill's folder | `Registry` kept only `Dir`, a path inside an `fs.FS` it did not keep; no exported identifier is added | Coordinator (technical) |
+| A-15 | 2026-11-28 | E08-S01 | §10's "codes keep Latin digits" covers an uppercase environment assignment such as `TACK_LIVE=1` even outside backticks; FF-18 (`TestCopyCatalogue`) exempts it | CP-SCR05-7's Persian line contains `TACK_LIVE=1`; the copy stays verbatim | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -386,6 +394,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E07 close: after E04-S02 merges, builder D1 writes `skill/agent_test.go` (E07-S03's owned path; skill tools through `tack.Agent` with the scripted provider), then the coordinator writes `scripts/demo/e07.sh` and closes E07.
 - E07-S03 notes: `Tools` returns no tools when no skill is allowed; a skill outside `allow` is answered as unknown; a missing file or directory has no CP-SCR10-28 reason, so `read_skill_file` returns a Go error (the loop shows CP-SCR10-5). Parked copy request: a `file not found` reason for CP-SCR10-28.
 - E02-S02 notes: assembled tool input is the raw streamed argument text (`{}` when empty), possibly invalid JSON (C.12 `tool_args_invalid_json`; EC-INT-03 is the loop's). An invalid `json.RawMessage` makes `json.Marshal` fail, so E04-S02/E06-S03 must handle it before a session entry is stored. No `finish_reason` gives `StopOther` (truncation is E02-S03's); `Reasoning.Binding` is empty; only `choices[0]` is read; text and reasoning deltas have Index 0, tool call n has Index n+1.
+- E08-S01 notes: `internal/cli/copy.go` holds all 81 CP-SCR02…09 rows verbatim (ZWNJ written as `\u200c`); `TestCopyCatalogue` parses `docs/BLUEPRINT.md` §11 and fails on any drift in either direction, so a §11 amendment must update `copy.go` in the same commit. `doctor`, `chat`, `run`, `eval`, `models`, `code` answer CP-SCR09-2 until their stories register them in `commands()`. No command prints the usage and exits 0.
 - E01-S06 note for E04-S01 (done in E04-S01): the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
