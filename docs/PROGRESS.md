@@ -5,11 +5,10 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: none new. E01-S08 and E01-S09 are parked IN PROGRESS (owner's usage limit, 93% of the 5-hour window, 2026-11-28 ~12:35 UTC; resets 16:00 UTC).
-- Parked E01-S08 (builder E, Opus max): worktree `../tack-E01-S08`, branch `story/E01-S08-providertest`; only `docs/handoffs/E01-S08.md` written (plan stage, reading C.12 symbols). Resume per §18.10 from the handoff.
-- Parked E01-S09 (builder B, Sonnet): worktree `../tack-E01-S09`, branch `story/E01-S09-golden`; all ACs implemented, uncommitted. One finding blocks the gate: `internal/archtest/contracts.go:16: contractFiles is a global variable (gochecknoglobals)` — make it a function (like `layers()`), re-run `make check`, then commit and merge. (The builder's `make tools` failed on a network reset; the coordinator copied the three tool binaries from the main checkout into its `bin/`.)
-- Running: none.
-- Last green `make check` on `main`: 2026-11-28 at `feat(core): add core types, tack facade, clock/ids, tacktest [E01-S06]`; `make demo-e00` ends `check: ok` / `demo e00: ok`.
+- READY now: none new. E01-S09 DONE (2026-11-28). E01-S08 IN PROGRESS (builder E, Opus max, persistent subagent): worktree `../tack-E01-S08`, branch `story/E01-S08-providertest`, resumed from its handoff.
+- Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
+- Running: E01-S08.
+- Last green `make check`: 2026-11-28 on `story/E01-S09-golden` (fast-forwarded to `main` as 6d5894b); `make demo-e00` ends `check: ok` / `demo e00: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): builders are persistent subagents grouped into teams and reused story after story through messages, instead of one fresh session per story (§18.1), to save onboarding cost. The coordinator reviews every diff in full and replaces a builder whose context fills or who drifts. Builders stop before committing; the coordinator commits, rebases and merges.
@@ -53,8 +52,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E01-S05 | Package `models` and seed profiles | medium | E01-S01 | DONE | docs/handoffs/E01-S05.md |
 | E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | DONE | docs/handoffs/E01-S06.md |
 | E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | DONE | docs/handoffs/E01-S07.md |
-| E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | IN PROGRESS | — |
-| E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | IN PROGRESS | — |
+| E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | IN PROGRESS | docs/handoffs/E01-S08.md |
+| E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | DONE | docs/handoffs/E01-S09.md |
 | E02-S01 | Config and request mapping | medium | E01 | NOT STARTED | — |
 | E02-S02 | SSE parser and stream assembly | medium | E01 | NOT STARTED | — |
 | E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | NOT STARTED | — |
@@ -204,6 +203,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S06 AC-6 ✔ tacktest/scripted_test.go::TestScripted_Gate (testing/synctest)
 - E01-S06 AC-7 ✔ internal/ids/ids_test.go::TestRandom, internal/clock/clock_test.go::TestFake
 - E01-S06 AC-8 ✔ tacktest/collector_test.go::TestCollector_Concurrent
+- E01-S09 AC-1 ✔ internal/archtest/contracts_test.go::TestContractsUnchanged
+- E01-S09 AC-2 ✔ internal/archtest/contracts_test.go::TestExtract_DetectsSignatureChange
+- E01-S09 AC-3 ✔ internal/archtest/contracts_test.go::TestExtract_IgnoresBodiesAndComments
+- E01-S09 AC-4 ✔ internal/archtest/contracts_test.go::TestContractsUnchanged (`-update`, coordinator only)
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
