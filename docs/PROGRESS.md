@@ -6,10 +6,11 @@
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01 DONE and E05 DONE (2026-11-28); `make demo-e01` and `make demo-e05` end `demo eNN: ok`.
+- READY now also (after E04-S02): E04-S04, E04-S05, E04-S06, E04-S07 (strong), E06-S03 (strong).
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S02 (builder E, Opus max, `../tack-E04-S02`, `story/E04-S02-turn`). Weekly window 95% (2026-11-28 ~15:10 UTC): no new lanes; park everything at 98%. Builder D1 waits for E04-S02 to write `skill/agent_test.go` (E07 close).
+- Running (2026-11-28): E07-S03 follow-up `skill/agent_test.go` (builder D1, Sonnet, `../tack-E07-S03`, `story/E07-S03-agent-test`; closes E07), E04-S03 (builder E1, Sonnet, `../tack-E04-S03`, `story/E04-S03-tool-batches`). Builder E (Opus) idle until the weekly reset. Weekly window 95%: park everything at 98%.
 - Last green `make check` on `main`: 2026-11-28 at `feat(prompt): add prompt profiles and strict templates [E07-S04]`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -68,8 +69,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
 | E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | NOT STARTED | — |
 | E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | DONE | docs/handoffs/E04-S01.md |
-| E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | IN PROGRESS | — |
-| E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | NOT STARTED | — |
+| E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | DONE | docs/handoffs/E04-S02.md |
+| E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | IN PROGRESS | — |
 | E04-S04 | Structured output via the submit tool | medium | E04-S02, E05-S01 | NOT STARTED | — |
 | E04-S05 | Cancellation, deadlines and the idle watchdog | medium | E04-S02 | NOT STARTED | — |
 | E04-S06 | Budgets and model-call hooks | medium | E04-S02 | NOT STARTED | — |
@@ -241,6 +242,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 
 ### E04
 - E04-S01 AC-1…AC-11 ✔ internal/loop: 11 named tests listed in docs/handoffs/E04-S01.md (validation, emitter, EC-CONC-05 emit panic, started-then-failed AC-7); CCR-01 ✔ internal/loop/run_test.go::TestRun_TerminalEventSurvivesMetricsPanic; CCR-02 ✔ internal/loop/validate_test.go::TestValidate_ToolsSchemaBudget (negative PerTool); A-12 ✔ tack_test.go::TestRun_StubFails
+- E04-S02 AC-1…AC-10 ✔ internal/loop/turn_test.go::TestTurn_ToolRoundTrip, TestTurn_UnknownTool (EC-INT-08), TestTurn_InvalidInput (EC-INT-03, EC-INT-07), TestTurn_PauseTurn (EC-INT-06), TestTurn_MaxTokensAndEmpty (EC-INT-09), TestTurn_MaxTurns, TestTurn_ToolStop, TestTurn_DataNotSent, TestTurn_BindingStamped, TestTurn_StopHookContinues
 
 ### E05
 - E05-S01 AC-1 ✔ schema/schema_test.go::TestValidate_OKAndMissing (also EC-INPUT-04)
@@ -355,6 +357,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-14 | 2026-11-28 | E07-S02, E07-S03 | E07-S03's owned paths gain `skill/registry.go` for one change: an unexported `fsys fs.FS` field on `Registry`, set in `Load`, so `read_skill_file` can read inside a skill's folder | `Registry` kept only `Dir`, a path inside an `fs.FS` it did not keep; no exported identifier is added | Coordinator (technical) |
 | A-15 | 2026-11-28 | E08-S01 | §10's "codes keep Latin digits" covers an uppercase environment assignment such as `TACK_LIVE=1` even outside backticks; FF-18 (`TestCopyCatalogue`) exempts it | CP-SCR05-7's Persian line contains `TACK_LIVE=1`; the copy stays verbatim | Coordinator (technical) |
 | A-16 | 2026-11-28 | E02-S03, E02-S04 | E02-S04's owned paths gain `provider/openaichat/stream.go` (reasoning_details merge into Opaque, url_citation annotations as `StreamServerToolUse` + ProviderData, Binding stamping) and the `newAssembler` call site in `provider.go`; the provider stamps `Binding = llm.BindingHash(req.System, req.Tools)` on Reasoning and ProviderData blocks | The stream half of AC-2/AC-6 lives in E02-S02's assembler; C.12 `reasoning_stream` requires Binding set | Coordinator (technical) |
+| A-17 | 2026-11-28 | E04-S01, E04-S02 | E04-S02 owns three E04-S01 tests in `internal/loop/run_test.go` (`TestRun_StartedThenFailed`, `TestRun_HostEmitPanics`, `TestRun_TerminalEventSurvivesMetricsPanic`), rewritten with scripted steps; EC-INT-03's quoted input is appended to CP-SCR10-2's `{problems}` as `; input: <first 500 characters>` | The tests asserted the stub `turn` error text; §15 asks for the quote but §11 gives no separator | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -413,6 +416,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E08-S01 notes: `internal/cli/copy.go` holds all 81 CP-SCR02…09 rows verbatim (ZWNJ written as `\u200c`); `TestCopyCatalogue` parses `docs/BLUEPRINT.md` §11 and fails on any drift in either direction, so a §11 amendment must update `copy.go` in the same commit. `doctor`, `chat`, `run`, `eval`, `models`, `code` answer CP-SCR09-2 until their stories register them in `commands()`. No command prints the usage and exits 0.
 - E02-S03 notes: a stream that ends cleanly without `finish_reason` is a `network` error (Partial when events were delivered); a 2xx body starting with `{` is read as a plain JSON error body; a numeric body `error.code` is treated as an HTTP status; chunk decode errors are `server`, unmapped statuses `unknown`; `cfg.Headers` are applied last and may override standard headers; error bodies are read up to 64 KiB.
 - E02-S04 notes for E02-S05: effort is sent only when the profile's `Efforts` lists the level, in the form its `EffortStyle` names (EffortMap read from the profile); each `url_citation` becomes a `StreamServerToolUse` (Index 0) and a ProviderData block; reasoning replay compares `Reasoning.Model` with the request model, and the assembler stores the stream's echoed model, so a server that echoes a different id never gets its details replayed (check on recordings); V-07 field names come from Appendix D.1 and are unchecked until recordings. The request-side red phase used neutralised hooks (accepted once).
+- E04-S02 notes (details for E04-S03…S08 in its handoff): `runTools` is sequential (all `tool_call` events first, then each call and its `tool_result`); a call that reports no tokens is not priced from the profile (unknown usage, EC-INT-04); after each batch `r.submitRetries < 0` fails with agent_output_invalid (E04-S04 keeps it); the engine re-stamps Binding on Reasoning/ProviderData blocks; `//nolint:contextcheck` on `turn` (r.ctx derives from Run's ctx). Risk: an empty assistant message is appended per spec, and some providers reject it if the run continues; the Stop-hook Block appends an empty user message too.
 - E01-S06 note for E04-S01 (done in E04-S01): the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
