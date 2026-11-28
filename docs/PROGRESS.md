@@ -8,7 +8,7 @@
 - E01 DONE (2026-11-28): E01-S08 and E01-S09 merged; `make demo-e01` ends `demo e01: ok`.
 - READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-- Running (2026-11-28): E04-S01 (builder E, Opus max, worktree `../tack-E04-S01`, branch `story/E04-S01-engine`) and E05-S02 (builder D1, Sonnet, team D tools lane, worktree `../tack-E05-S02`, branch `story/E05-S02-typed-tools`). Other wave-2 lanes wait for the weekly window (92% used at start).
+- Running (2026-11-28): E04-S01 (builder E, Opus max, `../tack-E04-S01`, `story/E04-S01-engine`), E05-S03 (builder D1, Sonnet, team D, `../tack-E05-S03`, `story/E05-S03-tool-sets`), E06-S01 (builder E1, Sonnet, team E sessions, `../tack-E06-S01`, `story/E06-S01-memstore`). Other wave-2 lanes wait for the weekly window (93% used).
 - Last green `make check` on `main`: 2026-11-28 at `test(llm): add provider conformance suite [E01-S08]`; `make demo-e01` ends `check: ok` / `demo e01: ok`.
 - Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -24,7 +24,7 @@
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
 | E04 | Agent loop | M1 | IN PROGRESS | — | |
 | E05 | Tools and schema | M1 | IN PROGRESS | — | |
-| E06 | Sessions and context | M1 | NOT STARTED | — | |
+| E06 | Sessions and context | M1 | IN PROGRESS | — | |
 | E07 | Skills and prompt profiles | M1 | NOT STARTED | — | |
 | E08 | CLI, doctor, eval and examples | M1 | NOT STARTED | — | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
@@ -75,10 +75,10 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E04-S07 | Model calls: retries, backoff, fallbacks and error mapping | strong | E04-S02 | NOT STARTED | — |
 | E04-S08 | Replay, reminders, cache marks, invariants and load | strong | E04-S03, E04-S04, E04-S05, E04-S06, E04-S07 | NOT STARTED | — |
 | E05-S01 | Package `schema` | medium | E01 | DONE | docs/handoffs/E05-S01.md |
-| E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | IN PROGRESS | — |
-| E05-S03 | Tool sets | medium | E05-S02 | NOT STARTED | — |
+| E05-S02 | Typed tools: `tool.New[In]` | medium | E05-S01 | DONE | docs/handoffs/E05-S02.md |
+| E05-S03 | Tool sets | medium | E05-S02 | IN PROGRESS | — |
 | E05-S04 | Result helpers and examples | medium | E05-S03 | NOT STARTED | — |
-| E06-S01 | Memory store and the store conformance suite | medium | E01 | NOT STARTED | — |
+| E06-S01 | Memory store and the store conformance suite | medium | E01 | IN PROGRESS | — |
 | E06-S02 | File store | medium | E06-S01 | NOT STARTED | — |
 | E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | NOT STARTED | — |
 | E06-S04 | Token estimation | medium | E01 | NOT STARTED | — |
@@ -221,6 +221,11 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E05-S01 AC-4 ✔ schema/schema_test.go::TestInfer_Golden
 - E05-S01 AC-5 ✔ schema/schema_test.go::TestRelaxRefCycles_Golden
 - E05-S01 AC-6 ✔ schema/schema_test.go::TestRelaxKeepsValidation
+- E05-S02 AC-1 ✔ tool/typed_test.go::TestNew_InferAndDecode (EC-L10N-01)
+- E05-S02 AC-2 ✔ tool/typed_test.go::TestNew_Options
+- E05-S02 AC-3 ✔ tool/typed_test.go::TestNew_WithSchema
+- E05-S02 AC-4 ✔ tool/typed_test.go::TestNew_Invalid
+- E05-S02 AC-5 ✔ tool/typed_test.go::TestNew_DecodeError
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
@@ -304,6 +309,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E00-S06 accepted limits: R7 counts HTTP clients only (not `http.Transport` values); type-free checks miss `new(http.Client)` / zero-value clients; R8 detects `Append` by its four-argument call shape. Revisit if a real violation slips through.
 - E01-S08 notes for E02-S05/E03-S05: factories must use a distinctive fake API key (error_auth checks the error text for it); case 20's second variant needs a provider clock where the `Retry-After` date is exactly 7 s ahead; a cassette cannot express a transport error, so `reset_before_bytes` is approximated by a 200 with an empty body. Parked amendment request: C.12 row 17 (`server_web_search`) may need `text_delta*` before `server_tool_use` once real recordings exist (Claude preambles; OpenRouter citations after text).
 - E01-S09: an approved CCR must also regenerate `internal/archtest/testdata/contracts.golden` with `go test ./internal/archtest -run TestContractsUnchanged -update` (coordinator only).
+- E05-S02 note for E05-S03: `New` checks a `WithSchema` override only with `ValidateSpec`; compiling it with `schema.Compile` is `NewSet`'s job. `New` also rejects a nil fn with `ErrInvalidSpec` (accepted, like `NewRaw`).
 - E01-S06 note for E04-S01: the engine stub does not yet recover a panicking `emit` (EC-CONC-05, documented on `core.Emit`, A-10); E04-S01 implements and tests it.
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
