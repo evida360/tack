@@ -1,0 +1,216 @@
+// Package storetest is the conformance suite for session.Store (BLUEPRINT Appendix C.3).
+// A store package, or a host with its own database store, runs it from a test:
+//
+//	storetest.Run(t, func(t *testing.T) session.Store { return mystore.New(t.TempDir()) })
+//
+// newStore is called once per subtest and must return an empty store.
+package storetest
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/evida360/tack/llm"
+	"github.com/evida360/tack/session"
+)
+
+// Run runs the shared cases as subtests: CreateLoad, Errors, Append, Conflict, Segments,
+// Concurrent and RoundTrip.
+func Run(t *testing.T, newStore func(t *testing.T) session.Store) {
+	t.Run("CreateLoad", func(t *testing.T) {
+		// E06-S01 AC-1
+		st, ctx := newStore(t), t.Context()
+		if err := st.Create(ctx, session.Meta{ID: "s1"}); err != nil {
+			t.Fatalf("Create = %v, want nil", err)
+		}
+		snap := mustLoad(t, st, "s1")
+		if snap.Meta.ID != "s1" || snap.NextSeq != 1 || snap.Segment != 0 || len(snap.Entries) != 0 {
+			t.Errorf("Load = id %q next %d segment %d entries %d, want s1 1 0 0",
+				snap.Meta.ID, snap.NextSeq, snap.Segment, len(snap.Entries))
+		}
+	})
+
+	t.Run("Errors", func(t *testing.T) {
+		// E06-S01 AC-2
+		st, ctx := newStore(t), t.Context()
+		if err := st.Create(ctx, session.Meta{ID: "s1"}); err != nil {
+			t.Fatalf("Create = %v, want nil", err)
+		}
+		if err := st.Create(ctx, session.Meta{ID: "s1"}); !errors.Is(err, session.ErrExists) {
+			t.Errorf("second Create = %v, want ErrExists", err)
+		}
+		if _, err := st.Load(ctx, "nope"); !errors.Is(err, session.ErrNotFound) {
+			t.Errorf("Load(nope) = %v, want ErrNotFound", err)
+		}
+		if err := st.Delete(ctx, "nope"); !errors.Is(err, session.ErrNotFound) {
+			t.Errorf("Delete(nope) = %v, want ErrNotFound", err)
+		}
+		if err := st.Delete(ctx, "s1"); err != nil {
+			t.Fatalf("Delete(s1) = %v, want nil", err)
+		}
+		if _, err := st.Load(ctx, "s1"); !errors.Is(err, session.ErrNotFound) {
+			t.Errorf("Load after Delete = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("Append", func(t *testing.T) {
+		// E06-S01 AC-3
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		if err := st.Append(ctx, "s1", 1, []session.Entry{entry(1, 0), entry(2, 0)}); err != nil {
+			t.Fatalf("Append = %v, want nil", err)
+		}
+		snap := mustLoad(t, st, "s1")
+		if diff := cmp.Diff([]session.Entry{entry(1, 0), entry(2, 0)}, snap.Entries); diff != "" {
+			t.Errorf("entries mismatch (-want +got):\n%s", diff)
+		}
+		if snap.NextSeq != 3 {
+			t.Errorf("NextSeq = %d, want 3", snap.NextSeq)
+		}
+	})
+
+	t.Run("Conflict", func(t *testing.T) {
+		// E06-S01 AC-4
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		if err := st.Append(ctx, "s1", 1, []session.Entry{entry(1, 0), entry(2, 0)}); err != nil {
+			t.Fatalf("Append = %v, want nil", err)
+		}
+		before := mustLoad(t, st, "s1")
+		if err := st.Append(ctx, "s1", 2, []session.Entry{entry(2, 0)}); !errors.Is(err, session.ErrConflict) {
+			t.Errorf("Append(expected 2, next 3) = %v, want ErrConflict", err)
+		}
+		if err := st.Append(ctx, "s1", 3, []session.Entry{entry(4, 0)}); !errors.Is(err, session.ErrInvalid) {
+			t.Errorf("Append(expected 3, seq 4) = %v, want ErrInvalid", err)
+		}
+		if diff := cmp.Diff(before, mustLoad(t, st, "s1")); diff != "" {
+			t.Errorf("snapshot changed after failed appends (-before +after):\n%s", diff)
+		}
+	})
+
+	t.Run("Segments", func(t *testing.T) {
+		// E06-S01 AC-5
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		first := []session.Entry{entry(1, 0), entry(2, 0), entry(3, 0)}
+		if err := st.Append(ctx, "s1", 1, first); err != nil {
+			t.Fatalf("Append segment 0 = %v, want nil", err)
+		}
+		second := []session.Entry{entry(4, 1), entry(5, 1)}
+		if err := st.Append(ctx, "s1", 4, second); err != nil {
+			t.Fatalf("Append segment 1 = %v, want nil", err)
+		}
+		snap := mustLoad(t, st, "s1")
+		if snap.Segment != 1 || snap.NextSeq != 6 {
+			t.Errorf("Load = segment %d next %d, want 1 6", snap.Segment, snap.NextSeq)
+		}
+		if diff := cmp.Diff(second, snap.Entries); diff != "" {
+			t.Errorf("entries mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("Concurrent", func(t *testing.T) {
+		// E06-S01 AC-6
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		const writers = 50
+		errs := make([]error, writers)
+		var wg sync.WaitGroup
+		for i := range writers {
+			wg.Go(func() {
+				snap, err := st.Load(ctx, "s1")
+				if err != nil {
+					errs[i] = err
+					return
+				}
+				errs[i] = st.Append(ctx, "s1", snap.NextSeq, []session.Entry{entry(snap.NextSeq, 0)})
+			})
+		}
+		wg.Wait()
+		won := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				won++
+			case !errors.Is(err, session.ErrConflict):
+				t.Errorf("concurrent Append = %v, want nil or ErrConflict", err)
+			}
+		}
+		snap := mustLoad(t, st, "s1")
+		if won < 1 || len(snap.Entries) != won || snap.NextSeq != int64(won)+1 {
+			t.Fatalf("%d appends succeeded; Load has %d entries, NextSeq %d", won, len(snap.Entries), snap.NextSeq)
+		}
+		for i, e := range snap.Entries {
+			if e.Seq != int64(i)+1 {
+				t.Errorf("entries[%d].Seq = %d, want %d", i, e.Seq, i+1)
+			}
+		}
+	})
+
+	t.Run("RoundTrip", func(t *testing.T) {
+		// E06-S01 AC-7
+		st, ctx := newStore(t), t.Context()
+		meta := session.Meta{
+			ID:        "s1",
+			CreatedAt: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC),
+			Labels:    map[string]string{"workspace": "w1"},
+		}
+		if err := st.Create(ctx, meta); err != nil {
+			t.Fatalf("Create = %v, want nil", err)
+		}
+		reply := llm.AssistantMessage(llm.TextBlock("سلام، حالت چطور است؟"))
+		want := []session.Entry{
+			{
+				Seq: 1, Kind: session.KindSegmentStart, Time: stamp(), System: "تو دستیار هستی.",
+				ToolNames: []string{"Read", "Bash"}, Reason: session.ReasonNew,
+			},
+			{
+				Seq: 2, Kind: session.KindMessage, RunID: "r1", Time: stamp(), Message: &reply,
+				Provider: "p1", Model: "m1",
+				Usage: &llm.Usage{InputTokens: 10, OutputTokens: 5, CostUSD: 0.5, CostKnown: true, Calls: 1},
+			},
+			{
+				Seq: 3, Kind: session.KindRunEnd, RunID: "r1", Time: stamp(),
+				Outcome: &session.RunSummary{StopReason: "end_turn", Turns: 1, Usage: llm.Usage{InputTokens: 10, Calls: 1}},
+			},
+		}
+		if err := st.Append(ctx, "s1", 1, want); err != nil {
+			t.Fatalf("Append = %v, want nil", err)
+		}
+		snap := mustLoad(t, st, "s1")
+		if diff := cmp.Diff(want, snap.Entries); diff != "" {
+			t.Errorf("entries mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff(meta, snap.Meta); diff != "" {
+			t.Errorf("meta mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func stamp() time.Time { return time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC) }
+
+func entry(seq int64, segment int) session.Entry {
+	m := llm.UserMessage(llm.TextBlock("hello"))
+	return session.Entry{Seq: seq, Segment: segment, Kind: session.KindMessage, RunID: "r1", Time: stamp(), Message: &m}
+}
+
+func create(t *testing.T, st session.Store, id string) {
+	t.Helper()
+	if err := st.Create(t.Context(), session.Meta{ID: id}); err != nil {
+		t.Fatalf("Create(%s) = %v, want nil", id, err)
+	}
+}
+
+func mustLoad(t *testing.T, st session.Store, id string) session.Snapshot {
+	t.Helper()
+	snap, err := st.Load(context.WithoutCancel(t.Context()), id)
+	if err != nil {
+		t.Fatalf("Load(%s) = %v, want nil", id, err)
+	}
+	return snap
+}
