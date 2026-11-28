@@ -5,8 +5,8 @@
 
 ## Current position
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
-- READY now: **E01-S04** (after E01-S01, E01-S02). Then E01-S06 → (E01-S08 ∥ E01-S09).
-- Running: E01-S04 (builder D).
+- READY now: **E01-S06** (all its dependencies merged). Then E01-S08 ∥ E01-S09.
+- Running: E01-S06 (builder E, Opus max).
 - Last green `make check` on `main`: 2026-11-28 at `feat(tool): add the tool contract package [E01-S02]`; `make demo-e00` ends `check: ok` / `demo e00: ok`.
 - Blockers: none. E00 DONE and pushed (2026-11-28).
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
@@ -47,9 +47,9 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E01-S01 | Package `llm` | medium | E00 | DONE | docs/handoffs/E01-S01.md |
 | E01-S02 | Package `tool` (contract) | medium | E01-S01 | DONE | docs/handoffs/E01-S02.md |
 | E01-S03 | Package `session` (contract) | medium | E01-S01 | DONE | docs/handoffs/E01-S03.md |
-| E01-S04 | Packages `hook`, `permission`, `observe` (contracts) | medium | E01-S01, E01-S02 | IN PROGRESS | — |
+| E01-S04 | Packages `hook`, `permission`, `observe` (contracts) | medium | E01-S01, E01-S02 | DONE | docs/handoffs/E01-S04.md |
 | E01-S05 | Package `models` and seed profiles | medium | E01-S01 | DONE | docs/handoffs/E01-S05.md |
-| E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | NOT STARTED | — |
+| E01-S06 | `core` types, the `tack` facade, clock/ids and `tacktest` | strong | E01-S02, E01-S03, E01-S04, E01-S05 | IN PROGRESS | — |
 | E01-S07 | `internal/cassette`: HTTP record and replay | medium | E00 | DONE | docs/handoffs/E01-S07.md |
 | E01-S08 | `llm/providertest`: provider conformance suite | strong | E01-S06, E01-S07 | NOT STARTED | — |
 | E01-S09 | Contracts golden (FF-09) | medium | E01-S06, E00-S03 | NOT STARTED | — |
@@ -190,6 +190,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E01-S05 AC-4 ✔ models/models_test.go::TestPricing_Cost
 - E01-S05 AC-5 ✔ models/models_test.go::TestWith_ReplacesAndAppends
 - E01-S05 AC-6 ✔ models/models_test.go::TestSeed_ClaudeOpus55
+- E01-S04 AC-1 ✔ hook/hook_test.go::TestRunnerFunc, permission/permission_test.go::TestCheckerFunc
+- E01-S04 AC-2 ✔ hook/hook_test.go::TestOutputZeroValue
+- E01-S04 AC-3 ✔ observe/observe_test.go::TestNop
+- E01-S04 AC-4 ✔ observe/observe_test.go::TestMetricNames
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
