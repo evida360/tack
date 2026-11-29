@@ -35,11 +35,12 @@ func WithMaxDepth(n int) Option {
 	}
 }
 
-// WithParentTools tells NewTool which tools the parent has, so the tool can be marked OpenWorld
+// WithParentTools tells NewTool which tools the parent has, so the tool is marked OpenWorld only
 // when a definition can reach an open-world tool (an empty Tools list inherits all of them except
-// "agent"). Pass the same tools as the Config given to FromConfig. Without it the tool is not marked.
+// "agent"). Pass the same tools as the Config given to FromConfig. Without it the parent's tools are
+// unknown and the tool is always marked OpenWorld, so the loop treats a child's answer as untrusted.
 func WithParentTools(tools ...tool.Tool) Option {
-	return func(a *agentTool) { a.parent = tools }
+	return func(a *agentTool) { a.parent, a.parentKnown = tools, true }
 }
 
 type depthKey struct{}

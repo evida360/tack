@@ -70,7 +70,7 @@ func TestMaxConcurrent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := newGated()
 			p := tacktest.NewScriptedProvider(sixCalls()...)
-			agentTool, err := subagent.NewTool(definitions(), g.spawn, c.opts...)
+			agentTool, err := subagent.NewTool(definitions(), g.spawn, append(c.opts, subagent.WithParentTools())...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -135,7 +135,7 @@ func TestMaxDepth(t *testing.T) {
 	var full core.Config
 	agentTool, err := subagent.NewTool(defs, func(ctx context.Context, def subagent.Definition) (core.Runner, error) {
 		return subagent.FromConfig(full)(ctx, def)
-	})
+	}, subagent.WithParentTools())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,14 +313,9 @@ func TestAgentTool_OpenWorld(t *testing.T) {
 		"empty allowlist inherits open-world":   {[]subagent.Definition{inherit}, []tool.Tool{search, web}, true},
 		"empty allowlist, no open-world parent": {[]subagent.Definition{inherit}, []tool.Tool{search}, false},
 		"only the agent tool listed":            {[]subagent.Definition{nested}, []tool.Tool{search}, false},
-		"parent tools not given":                {[]subagent.Definition{inherit}, nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var opts []subagent.Option
-			if c.parent != nil {
-				opts = append(opts, subagent.WithParentTools(c.parent...))
-			}
-			agentTool, err := subagent.NewTool(c.defs, spawn, opts...)
+			agentTool, err := subagent.NewTool(c.defs, spawn, subagent.WithParentTools(c.parent...))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -350,5 +345,52 @@ func TestAgentTool_OpenWorldWrapsAnswer(t *testing.T) {
 	want := "<untrusted-content source=\"agent\">\nfound 3\n</untrusted-content>"
 	if !strings.Contains(text, want) {
 		t.Errorf("parent's tool result = %q, want it to contain %q", text, want)
+	}
+}
+
+func TestOpenWorld_DefaultFailSafe(t *testing.T) {
+	// E17-S03 AC-1
+	spawn := func(context.Context, subagent.Definition) (core.Runner, error) { return nil, nil }
+	for name, defs := range map[string][]subagent.Definition{
+		"empty allowlist":  {{Name: "inherit", Description: "d"}},
+		"narrow allowlist": {{Name: "narrow", Description: "d", Tools: []string{"search"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agentTool, err := subagent.NewTool(defs, spawn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !agentTool.Spec().Annotations.OpenWorld {
+				t.Error("OpenWorld = false, want true when WithParentTools is not given")
+			}
+		})
+	}
+}
+
+func TestOpenWorld_WithParentTools(t *testing.T) {
+	// E17-S03 AC-2
+	search, web := openWorldTool(t, "search", false), openWorldTool(t, "web", true)
+	spawn := func(context.Context, subagent.Definition) (core.Runner, error) { return nil, nil }
+	narrow := subagent.Definition{Name: "narrow", Description: "d", Tools: []string{"search"}}
+	inherit := subagent.Definition{Name: "inherit", Description: "d"}
+	for name, c := range map[string]struct {
+		defs   []subagent.Definition
+		parent []tool.Tool
+		want   bool
+	}{
+		"closed-world tools only":       {[]subagent.Definition{narrow, inherit}, []tool.Tool{search}, false},
+		"no parent tools":               {[]subagent.Definition{inherit}, nil, false},
+		"open-world tool reachable":     {[]subagent.Definition{inherit}, []tool.Tool{search, web}, true},
+		"open-world tool not reachable": {[]subagent.Definition{narrow}, []tool.Tool{search, web}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			agentTool, err := subagent.NewTool(c.defs, spawn, subagent.WithParentTools(c.parent...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := agentTool.Spec().Annotations.OpenWorld; got != c.want {
+				t.Errorf("OpenWorld = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

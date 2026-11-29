@@ -48,7 +48,7 @@ func parent(t *testing.T, defs []subagent.Definition, steps []tacktest.Step, opt
 	t.Helper()
 	p := tacktest.NewScriptedProvider(steps...)
 	cfg := tack.Config{Provider: p, Model: "parent-model", System: "You are the main agent.", Tools: []tool.Tool{fakeTool(t, "search")}}
-	agentTool, err := subagent.NewTool(defs, subagent.FromConfig(cfg), opts...)
+	agentTool, err := subagent.NewTool(defs, subagent.FromConfig(cfg), append([]subagent.Option{subagent.WithParentTools(cfg.Tools...)}, opts...)...)
 	if err != nil {
 		t.Fatalf("NewTool = %v, want nil", err)
 	}

@@ -53,6 +53,7 @@ type agentTool struct {
 
 	maxConcurrent, maxDepth int
 	parent                  []tool.Tool
+	parentKnown             bool          // set by WithParentTools
 	slots                   chan struct{} // depth-1 calls wait for one
 	nested                  chan struct{} // tokens for nested calls, maxConcurrent × maxDepth
 }
@@ -60,6 +61,10 @@ type agentTool struct {
 // NewTool returns the tool "agent". Its input is {"name": one of the definition names, "task":
 // text}; it runs that definition's child on the task and returns the child's final answer, with the
 // child's usage in Result.Usage so the loop adds it to the parent's usage and budgets.
+//
+// The tool is annotated OpenWorld, so the loop wraps a child's answer as untrusted content, unless
+// WithParentTools says that no definition can reach an open-world tool. Without WithParentTools the
+// parent's tools are unknown and the tool is always OpenWorld.
 func NewTool(defs []Definition, spawn Spawner, opts ...Option) (tool.Tool, error) {
 	switch {
 	case len(defs) == 0:
@@ -103,7 +108,7 @@ func NewTool(defs []Definition, spawn Spawner, opts ...Option) (tool.Tool, error
 		Name:        toolName,
 		Description: fmt.Sprintf(textDescription, strings.Join(lines, "\n")),
 		InputSchema: schema,
-		Annotations: tool.Annotations{ConcurrencySafe: true, OpenWorld: openWorld(defs, a.parent)},
+		Annotations: tool.Annotations{ConcurrencySafe: true, OpenWorld: !a.parentKnown || openWorld(defs, a.parent)},
 	}, a.call)
 }
 
