@@ -2971,7 +2971,7 @@ Context pack: §12.5.3, §15 EC-NET-*, EC-DATA-04, EC-SEC-01, Appendix D.2.
 - **Server results:** returned as ProviderData blocks (E03-S02). Replaying them to the same model keeps the search context.
 - **Cost:** check once whether OpenRouter's Anthropic-compatible usage carries cost `[VERIFY-AT-BUILD]`. If it does, read it (CostKnown true); if not, leave CostKnown false.
 Depends on: E03-S03. Builder: medium.
-Owned paths: `provider/anthropicmsg/endpoints.go`, `provider/anthropicmsg/servertools.go`, `provider/anthropicmsg/endpoints_test.go`.
+Owned paths: `provider/anthropicmsg/endpoints.go`, `provider/anthropicmsg/servertools.go`, `provider/anthropicmsg/endpoints_test.go`, `provider/anthropicmsg/config.go`, `provider/anthropicmsg/request.go` (A-25).
 Context pack: §12.7, Appendix D.2, S-18, S-54.
 **Scope** — In: auth-token mode, version override, beta omission, server tools. Out: Bedrock/Vertex clients (not needed: no access path from the target market; Parking lot).
 **Acceptance Criteria**
@@ -5781,6 +5781,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-22 | 2026-11-29 | E06-S05, E04-S07 | E06-S05 owns the sub-test `TestContextTooLong_CompactsOnce/compactNow compacts, then the call is retried` in `internal/loop/call_test.go` (rewritten by the coordinator from the builder's diff; was the stub-compactNow sub-test) | The E04-S07 sub-test asserted the placeholder `compactNow` | Coordinator (technical) |
 | A-23 | 2026-11-29 | E08-S02, E08-S03, E08-S04, E08-S01, E03-S03 | Coordinator after E03-S02: `builtProvider` in `internal/cli/factory.go` embeds `llm.Provider` (plus `Kind`); the "cannot stream yet" stop-gaps in `doctor.go`/`run.go` removed; `chat`, `doctor` and `run` registered in `commands()` (`internal/cli/cli.go`); `sayWithFA` folded into `sayFA`. E08-S04 landed as three commits (396, 208, 319 own lines). E03-S03 also owns `provider/anthropicmsg/stream.go` (its `callError` seam) | Stories could not edit `factory.go`/`cli.go` before `Stream` existed; E08-S04 exceeded 400 lines; error mapping lives in `Stream` | Coordinator (technical) |
 | A-24 | 2026-11-29 | E08-S05 | Built and committed in three parts in one worktree: S05a scenarios + runner (AC-2, AC-3), S05b report + suite + `eval` command (AC-1, AC-4), S05c `tack models` (AC-5, CCR-03). Conventions: `tack eval --out <dir>` (default `eval-out/`, already in .gitignore) holds `report.json` and `report.md`; `--models` is a comma list of `<provider>/<model>` names from the configuration, and `scripted` selects the scripted provider | Estimated ~670 own lines (over 400); the story did not say where reports go or what `--models` holds | Coordinator (technical) |
+| A-25 | 2026-11-29 | E03-S04 | E03-S04 also owns `provider/anthropicmsg/config.go` (OmitBetas needs `option.WithHeaderDel` where the client is built) and `provider/anthropicmsg/request.go` (server tools are appended to the tools array there). The OpenRouter cost VERIFY-AT-BUILD needs a live call with the owner's key: the builder leaves CostKnown false and records the item as open | The E03-S01 note: neither file was in the owned paths (like A-13); builders make no live calls | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
