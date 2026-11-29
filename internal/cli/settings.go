@@ -43,6 +43,15 @@ type settingsFile struct {
 			Timeout int    `json:"timeout"` // seconds
 		} `json:"hooks"`
 	} `json:"hooks"`
+	Sandbox json.RawMessage `json:"sandbox"` // read from tack's own files only; Claude Code's has another shape
+}
+
+// sandboxSettings is the sandbox section of the settings files (E16-S03, DR-24).
+type sandboxSettings struct {
+	Enabled           bool `json:"enabled"`
+	Network           bool `json:"network"`
+	AutoAllow         bool `json:"autoAllow"`
+	FailIfUnavailable bool `json:"failIfUnavailable"`
 }
 
 // hookEvents maps Claude Code's event names to the hook package's.
@@ -63,8 +72,9 @@ var permissionModes = map[string]permission.Mode{
 // policy is the permission and hook configuration the settings files give. It is a permission.Checker
 // that follows AppendAllow, so a rule the user answers "always" to applies at once.
 type policy struct {
-	Mode  permission.Mode // defaultMode of the highest file that sets one; ModeDefault otherwise
-	Hooks *hook.Registry
+	Mode    permission.Mode // defaultMode of the highest file that sets one; ModeDefault otherwise
+	Hooks   *hook.Registry
+	Sandbox sandboxSettings // each key from the highest file that sets it
 
 	root    string
 	mu      sync.RWMutex
@@ -77,12 +87,8 @@ type policy struct {
 // the checker and the hook registry. A file that does not exist is skipped; one that cannot be read
 // or understood is a *configError naming it. onHookError hears about hooks that fail while running.
 func loadPolicy(env func(string) string, root string, onHookError func(hook.Event, error)) (*policy, error) {
-	configHome := env("XDG_CONFIG_HOME")
-	if configHome == "" && env("HOME") != "" {
-		configHome = filepath.Join(env("HOME"), ".config")
-	}
 	files := []string{filepath.Join(root, claudeSettings), filepath.Join(root, tackSettings), filepath.Join(root, tackLocalSettings)}
-	if configHome != "" {
+	if configHome := userConfigHome(env); configHome != "" {
 		files = slices.Insert(files, 0, filepath.Join(configHome, "tack", "settings.json"))
 	}
 
@@ -90,7 +96,7 @@ func loadPolicy(env func(string) string, root string, onHookError func(hook.Even
 	if onHookError != nil {
 		opts = append(opts, hook.WithOnError(onHookError))
 	}
-	p := &policy{Mode: permission.ModeDefault, Hooks: hook.NewRegistry(opts...), root: root}
+	p := &policy{Mode: permission.ModeDefault, Hooks: hook.NewRegistry(opts...), Sandbox: sandboxSettings{Enabled: true, AutoAllow: true}, root: root}
 	for _, file := range files {
 		if err := p.merge(file); err != nil {
 			return nil, &configError{Detail: file + ": " + err.Error()}
@@ -98,6 +104,17 @@ func loadPolicy(env func(string) string, root string, onHookError func(hook.Even
 	}
 	p.checker = permission.NewChecker(p.rules, root)
 	return p, nil
+}
+
+// userConfigHome is $XDG_CONFIG_HOME, else $HOME/.config, else "".
+func userConfigHome(env func(string) string) string {
+	if v := env("XDG_CONFIG_HOME"); v != "" {
+		return v
+	}
+	if home := env("HOME"); home != "" {
+		return filepath.Join(home, ".config")
+	}
+	return ""
 }
 
 // merge adds the settings file at path to p; a missing file adds nothing.
@@ -125,6 +142,12 @@ func (p *policy) merge(path string) error {
 			if !slices.Contains(*l.dst, r) {
 				*l.dst = append(*l.dst, r)
 			}
+		}
+	}
+	if len(f.Sandbox) > 0 && !strings.HasSuffix(path, claudeSettings) {
+		// Decoding over the current values keeps every key this file does not set.
+		if err := json.Unmarshal(f.Sandbox, &p.Sandbox); err != nil {
+			return fmt.Errorf("sandbox: %w", err)
 		}
 	}
 	if m := f.Permissions.DefaultMode; m != "" {
@@ -173,6 +196,14 @@ func (p *policy) Check(ctx context.Context, req permission.Request) (permission.
 	c := p.checker
 	p.mu.RUnlock()
 	return c.Check(ctx, req)
+}
+
+// setAutoAllowBash turns Rules.AutoAllowBash on or off (on only while a sandbox is active, DR-24).
+func (p *policy) setAutoAllowBash(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rules.AutoAllowBash = on
+	p.checker = permission.NewChecker(p.rules, p.root)
 }
 
 // AppendAllow adds rule to the allow list of .tack/settings.local.json under the project root, creating

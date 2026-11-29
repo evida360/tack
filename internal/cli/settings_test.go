@@ -236,3 +236,38 @@ func TestInvalidFile(t *testing.T) {
 		})
 	}
 }
+
+func TestSandboxSettings(t *testing.T) {
+	// E16-S03 AC-4, AC-5: the sandbox section, its defaults, and the highest file per key
+	dir := t.TempDir()
+	write := func(rel, body string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func() sandboxSettings {
+		p, err := loadPolicy(envMap(nil), dir, nil)
+		if err != nil {
+			t.Fatalf("loadPolicy() error = %v", err)
+		}
+		return p.Sandbox
+	}
+	if got := load(); got != (sandboxSettings{Enabled: true, AutoAllow: true}) {
+		t.Fatalf("defaults = %+v", got)
+	}
+	// Claude Code's own sandbox section has another shape; it is not read.
+	write(".claude/settings.json", `{"sandbox":{"enabled":false,"network":{"allowLocalBinding":true}}}`)
+	write(".tack/settings.json", `{"sandbox":{"network":true,"autoAllow":false}}`)
+	write(".tack/settings.local.json", `{"sandbox":{"autoAllow":true,"failIfUnavailable":true}}`)
+	if got := load(); got != (sandboxSettings{Enabled: true, Network: true, AutoAllow: true, FailIfUnavailable: true}) {
+		t.Fatalf("merged = %+v", got)
+	}
+	write(".tack/settings.json", `{"sandbox":{"network":"yes"}}`)
+	if _, err := loadPolicy(envMap(nil), dir, nil); err == nil || !strings.Contains(err.Error(), "settings.json") {
+		t.Fatalf("a bad sandbox section: error = %v, want one naming the file", err)
+	}
+}
