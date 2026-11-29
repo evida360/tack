@@ -15,6 +15,8 @@ import (
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/internal/clock"
 	"github.com/evida360/tack/llm"
+	"github.com/evida360/tack/permission"
+	"github.com/evida360/tack/tool"
 )
 
 // Config controls a run; the zero value means 3 reps, 2 workers, no cost cap, the real clock.
@@ -26,6 +28,12 @@ type Config struct {
 	// AllReps runs every rep of a case even after one has failed; by default a case stops at its
 	// first failing rep, since the case already failed (worst of N) and more reps only cost tokens.
 	AllReps bool
+
+	// RunCommand runs an expect.commands entry in the workspace copy (the CLI implements it with sh -c,
+	// since os/exec is not allowed here, R6). NewCodingTools builds the coding tools on a workspace copy
+	// and returns a function that releases them; coding scenarios need both (E16-S05).
+	RunCommand     func(ctx context.Context, dir, command string) (exitCode int, output string, err error)
+	NewCodingTools func(ctx context.Context, dir string) (tools []tool.Tool, release func(), err error)
 }
 
 // Target is one model to evaluate; Provider returns a fresh provider for each rep.
@@ -174,9 +182,19 @@ func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
 	if err != nil {
 		return fail("%v", err)
 	}
+	var coding *codingRun
+	var permissions permission.Checker
+	if sc.Pack == "coding" {
+		if coding, err = startCoding(ctx, sc, cfg); err != nil {
+			return fail("%v", err)
+		}
+		defer coding.close()
+		tools, permissions = append(tools, coding.tools...), coding.checker
+	}
 	agent, err := tack.New(tack.Config{
 		Provider: p, Model: tg.Model, Effort: tg.Effort, System: sc.System, Tools: tools, MaxTurns: sc.Expect.MaxTurns,
 		ModelIdleTimeout: tg.IdleTimeout,
+		Permissions: permissions,
 	})
 	if err != nil {
 		return fail("agent: %v", err)
@@ -197,6 +215,9 @@ func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
 		HasSchema: len(req.OutputSchema) > 0, Submitted: len(out.Output) > 0,
 	}
 	r.Reason = grade(sc.Expect, out, calls)
+	if r.Reason == "" && coding != nil {
+		r.Reason = coding.check(ctx, sc.Expect, cfg)
+	}
 	r.Passed = r.Reason == ""
 	if !r.Passed {
 		r.Answer = cutAnswer(out.Text)

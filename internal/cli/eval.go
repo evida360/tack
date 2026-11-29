@@ -5,6 +5,7 @@ import (
 	"flag"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -74,9 +75,15 @@ func runEval(args []string, stdout, stderr io.Writer, env func(string) string, c
 		map[string]string{"cases": itoa(len(scenarios)), "models": itoa(len(targets)), "reps": itoa(*reps), "max": capEN},
 		map[string]string{"cases": Digits(itoa(len(scenarios))), "models": Digits(itoa(len(targets))), "reps": Digits(itoa(*reps)), "max": capFA})
 
-	res, err := eval.Run(context.Background(), scenarios, targets, eval.Config{Reps: *reps, MaxUSD: *maxUSD, AllReps: *allReps})
+	coding := &evalCoding{newSandbox: newOSSandbox, live: slices.ContainsFunc(targets, func(t eval.Target) bool { return t.Model != scriptedModel })}
+	res, err := eval.Run(context.Background(), scenarios, targets, eval.Config{
+		Reps: *reps, MaxUSD: *maxUSD, AllReps: *allReps, RunCommand: runEvalCommand, NewCodingTools: coding.tools,
+	})
 	if err != nil {
 		return configExit(stderr, &configError{Detail: err.Error()})
+	}
+	if reason := coding.unsandboxed(); reason != "" {
+		say(stdout, "CP-SCR07-17", map[string]string{"reason": reason})
 	}
 	for _, c := range res.Cases {
 		if c.Passed {

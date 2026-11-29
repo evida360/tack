@@ -38,7 +38,7 @@ func (s *codeSession) slash(line string) bool {
 	case "/plan":
 		s.setMode(string(permission.ModePlan))
 	case "/tasks":
-		for _, t := range s.tasks.Tasks() {
+		for _, t := range s.tasks.Tasks(s.sessionID) {
 			say(s.stdout, "CP-SCR07-23", map[string]string{"mark": taskMarks[t.Status], "title": t.Title})
 		}
 	case "/rewind":
@@ -67,7 +67,7 @@ func (s *codeSession) setMode(name string) {
 		return
 	}
 	if mode == permission.ModePlan {
-		s.plan.Enter()
+		s.plan.Enter(s.sessionID)
 	} else {
 		s.mu.Lock()
 		s.mode = mode

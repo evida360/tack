@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.0
+
+The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in code; the `v0.3.0` tag waits for the owner's live coding run and approval.
+
+### Added in M3 (branch `m3`, 2026-11-29)
+- `workspace`: a root plus extra directories, with every model-supplied path resolved and checked (symlinks, `..`, dangling links fail closed) (E14).
+- `tools/coding`: `Read`, `Write`, `Edit`, `Glob` and `Grep` with a shared read tracker, `.gitignore` handling, image reading and atomic writes (E14).
+- `tools/coding`: `Bash` with a persistent working directory and bounded output, background commands through `BashOutput` and `KillShell`, and `coding.NewPack` that builds the whole set (E15).
+- `sandbox`: OS sandboxes for commands (`sandbox-exec` on macOS, `bwrap` on Linux) with the network off by default; `ErrUnavailable` when none can start (E15).
+- `checkpoint`: file snapshots before every write, restore and fork (E16).
+- `instructions`: `AGENTS.md` and `CLAUDE.md` loading and rendering for the system prompt (E16).
+- `tack code`: an interactive coding session with permission prompts, plan mode, slash commands, checkpoints with `/rewind`, resume and `--print` (E16).
+- `tack eval` coding scenarios: a fixture workspace copied fresh for every rep, the coding pack on the copy, a permission mode, plan approval, and expectations on commands, files and unchanged paths; `testdata/eval/coding` has 8 scenarios that run offline on scripted steps (E16).
+- `eval.Config.RunCommand` and `eval.Config.NewCodingTools`: the hooks through which a host runs command checks and provides the coding tools, since `eval` may not use `os/exec` (E16).
+
+### Not yet measured
+- A live `tack eval --suite testdata/eval/coding` on two models with `--max-usd 5`, and one real coding task with `tack code` (the owner, before the tag).
+
 ## Unreleased
 
 The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.1.0` tag waits for the owner.

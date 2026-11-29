@@ -161,7 +161,7 @@ func runCode(args []string, stdin io.Reader, stdout, stderr io.Writer, cio codeI
 		info = stderr
 	}
 	shownMode := s.mode
-	if s.plan.Active() {
+	if s.plan.Active(s.sessionID) {
 		shownMode = permission.ModePlan
 	}
 	say(info, "CP-SCR07-1", map[string]string{"model": ae.Model, "mode": string(shownMode)})
@@ -238,7 +238,7 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 	}
 	if s.mode == permission.ModePlan { // plan mode is the PlanMode switch, so exit_plan_mode can leave it
 		s.mode = permission.ModeDefault
-		s.plan.Enter()
+		s.plan.Enter(s.sessionID)
 	}
 
 	var notes []func(io.Writer)

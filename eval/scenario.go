@@ -29,6 +29,17 @@ type Scenario struct {
 	OutputSchema json.RawMessage `json:"outputSchema"` // null or absent: free-form answer
 	Expect       Expect          `json:"expect"`
 	Scripted     []ScriptedStep  `json:"scripted"` // golden answers for the offline run
+
+	// Coding scenarios (E16-S05): Workspace is a fixture directory relative to the suite, copied to a
+	// fresh directory for every rep; Pack "coding" gives the agent the coding tools on that copy; Mode is
+	// the permission mode ("" is accept_edits); PlanApproval answers exit_plan_mode with "approve" (also
+	// ""), or "reject:<feedback>".
+	Workspace    string `json:"workspace"`
+	Pack         string `json:"pack"`
+	Mode         string `json:"mode"`
+	PlanApproval string `json:"planApproval"`
+
+	suiteDir string // directory of the file the scenario was loaded from
 }
 
 // ToolDef is a fake tool: Responses maps a compact JSON input to the text returned, "*" is the default.
@@ -50,6 +61,10 @@ type Expect struct {
 	Submitted     bool           `json:"submitted"`
 	Answered      bool           `json:"answered"` // the final text is not empty (a refusal fails the run before this is checked)
 	Parallel      bool           `json:"parallel"` // some model call made two or more tool calls
+
+	Commands  []ExpectedCommand `json:"commands"`  // run in the workspace copy after the run
+	Files     []ExpectedFile    `json:"files"`     // checked in the workspace copy after the run
+	Unchanged []string          `json:"unchanged"` // paths whose content must equal the fixture's
 }
 
 // UnmarshalJSON reads finalContains entries given as a string or as an array of strings (any-of);
@@ -190,6 +205,7 @@ func Load(path string) ([]Scenario, error) {
 				return nil, fmt.Errorf("%s:%d: duplicate scenario id %q", f, n, s.ID)
 			}
 			seen[s.ID] = true
+			s.suiteDir = filepath.Dir(f)
 			out = append(out, s)
 		}
 		if err := sc.Err(); err != nil {

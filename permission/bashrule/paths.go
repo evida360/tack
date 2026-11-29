@@ -22,7 +22,7 @@ func WritePaths(cmd string) ([]string, error) {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
 			if len(n.Args) > 0 {
-				if name, ok := literal(n.Args[0]); ok && (name == "cd" || name == "pushd") {
+				if name, ok := literalText(n.Args[0], false); ok && (name == "cd" || name == "pushd") {
 					changesDir = true
 				}
 			}
@@ -49,13 +49,13 @@ func redirectTarget(r *syntax.Redirect) (string, bool) {
 	case syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.RdrAll, syntax.AppAll, syntax.RdrAllClob, syntax.AppAllClob:
 	case syntax.DplOut:
 		// 2>&1 and >&2 duplicate a descriptor; >&file writes to a file.
-		if text, ok := literal(r.Word); ok && (text == "-" || isDigits(text)) {
+		if text, ok := literalText(r.Word, false); ok && (text == "-" || isDigits(text)) {
 			return "", false
 		}
 	default:
 		return "", false
 	}
-	text, ok := literal(r.Word)
+	text, ok := literalText(r.Word, false)
 	if !ok || text == "" || strings.HasPrefix(text, "~") {
 		return "?", true
 	}
