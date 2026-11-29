@@ -85,7 +85,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S02 | SSE parser and stream assembly | medium | E01 | DONE | docs/handoffs/E02-S02.md |
 | E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | DONE | docs/handoffs/E02-S03.md |
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | DONE | docs/handoffs/E02-S04.md |
-| E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
+| E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | IN PROGRESS | — |
 | E03-S01 | Client construction and request mapping | strong | E01 | DONE | docs/handoffs/E03-S01.md |
 | E03-S02 | Streaming and response assembly | strong | E03-S01 | DONE | docs/handoffs/E03-S02.md |
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | DONE | docs/handoffs/E03-S03.md |
