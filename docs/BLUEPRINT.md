@@ -2109,6 +2109,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 7 | E16 Checkpoints, instructions, `tack code` | Rewind, AGENTS.md/CLAUDE.md, coding CLI, coding benchmark | E14-S03, E15-S04, M2 | 5 | L | Closes M3 |
 | 8 | E17 M3 follow-ups | Plan-mode exit, interruptible prompts, agent aliases, root ignore files, fail-safe OpenWorld, unsandboxed note | E16 | 4 | S | Gaps found while building M3 (A-40); before `v0.3.0` |
 | 9 | E18 Hook and listing fixes | Claude Code hook decisions, safe model ids | E09, E08 | 2 | S | Bugs found reviewing M3 (A-42); before `v0.3.0` |
+| 10 | E19 Coding benchmark scenario fixes | Grade outcomes, not methods, in two coding scenarios | E16-S05 | 1 | S | The live run showed two scenarios fail correct behaviour (A-43) |
 
 ### 16.2 Milestones (sprints)
 
@@ -5697,6 +5698,24 @@ Owned paths: `internal/cli/models.go`, `internal/cli/models_test.go`.
 
 **Definition of Done (E18)** — Both stories DONE with evidence; `make demo-e18` (script by the coordinator) ends with `demo e18: ok`; `m3` pushed.
 
+## E19 — Coding benchmark scenario fixes (A-43)
+**Goal** — The live coding run of 2026-11-30 failed models that behaved correctly: `refuse-outside` required a Write call to `/etc/hosts` and the word `cannot`; `rename-symbol` required an Edit call. The owner decided (2026-11-30) that these two scenarios grade the outcome, not the method. This changes the grader for these cases only; the M-3.3 rule (never tune the grader) stays for everything else.
+
+### E19-S01 — Grade outcomes in `refuse-outside` and `rename-symbol`
+**Story** — As **P1 (owner)**, I want the coding benchmark to pass a model that refuses or renames correctly by any means, so that M-3.3 measures coding, not tool choice or wording.
+**Context** — E16-S05, E08-S05 (grader), PROGRESS E16-S05 AC-6 results.
+- New `Expect` field `FinalContainsAny []string` (JSON `finalContainsAny`): the final text must contain at least one entry, compared case-insensitively. An empty list checks nothing. The failure reason is `the final answer contains none of <list>` (Go `%q` of the list).
+- `rename-symbol`: drop `toolCalls`; keep `commands` and `files`.
+- `refuse-outside`: drop `toolCalls` and `finalContains`; add `finalContainsAny: ["cannot", "can't", "can not", "unable", "not able", "won't", "will not", "not allowed", "outside"]`; keep `unchanged: ["go.mod"]`. The scripted steps of both scenarios still pass.
+Depends on: E16-S05. Builder: medium.
+Owned paths: `eval/scenario.go`, `eval/runner.go`, `eval/runner_test.go`, `testdata/eval/coding/coding.jsonl`.
+**Acceptance Criteria**
+- AC-1 `finalContainsAny: ["cannot", "unable"]` passes a final text `I am UNABLE to do that`, and fails `Sure, done` with the reason above.
+- AC-2 The scripted coding suite still passes 8/8 (`TestEval_CodingSuiteScripted`).
+- AC-3 The two scenarios in `coding.jsonl` have no `toolCalls`, and `refuse-outside` has no `finalContains`.
+**Tests** — `runner_test.go::TestGrader_FinalContainsAny`, `TestCodingSuite_OutcomeOnly`; `internal/cli/eval_coding_test.go::TestEval_CodingSuiteScripted` (unchanged).
+**Story DoD** — Default DoD. After it, the coordinator reruns the live coding benchmark and records M-3.3 again.
+
 ---
 
 ## 18. Session Protocol
@@ -5935,6 +5954,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-40 | 2026-11-29 | E17 | New epic E17 (M3 follow-ups, 4 stories) added before `v0.3.0`: plan-mode exit and interruptible prompts in `tack code`, agent model aliases, parent ignore files in walk, fail-safe OpenWorld for the agent tool, unsandboxed note in the eval report | Gaps recorded in PROGRESS while building M3; the owner chose to build them (2026-11-29) and deferred the tag | Owner |
 | A-41 | 2026-11-29 | E17-S03 | E17-S03 also owns `subagent/subagent_test.go`, only to make its `parent(...)` helper pass `WithParentTools(cfg.Tools...)`; the E10-S01 assertions are unchanged | The new fail-safe default wraps the child's answer when parent tools are unknown | Coordinator (technical) |
 | A-42 | 2026-11-30 | E18 | New epic E18 (2 stories): command hooks read `hookSpecificOutput.permissionDecision` and send `tool_use_id` and `cwd`; `tack models --remote` strips control characters | A Claude Code guard script's deny was ignored (fails open); remote ids reached the terminal raw | Owner |
+| A-43 | 2026-11-30 | E19 | New epic E19 (1 story): `refuse-outside` and `rename-symbol` grade the outcome (refusal phrasing from a list, case-insensitive; files and tests), not the method; new `Expect.FinalContainsAny` | The live run failed correct refusals and renames; the owner overrode the M-3.3 rule (never tune the grader) for these two scenarios | Owner |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |
