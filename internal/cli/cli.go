@@ -18,6 +18,7 @@ type handler func(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 func commands() map[string]handler {
 	return map[string]handler{
 		"chat":   chatCommand,
+		"code":   codeCommand,
 		"doctor": doctorCommand,
 		"eval":   evalCommand,
 		"models": modelsCommand,
