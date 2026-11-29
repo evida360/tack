@@ -5828,6 +5828,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-R61 | 2026-12-01 | C.12, `llm/providertest` (PROVIDERS-10; CCR) | For conformance cases built on an earlier request, the suite checks that the last request repeats the first request's `system`, `tools` and each earlier message byte for byte | A change that alters replayed bytes breaks the cache prefix silently; now it fails conformance | Owner + Coordinator (review) |
 | A-R62 | 2026-12-01 | §12.5, hosts (ENGINE-5) | Hosts should keep a session's tool set stable: tools are part of the cached prefix, so adding or removing a tool between runs re-sends the whole prefix uncached | Guidance only; tack does not forbid changing tools | Coordinator (review) |
 | A-R65 | 2026-12-02 | E08-S05 (owner follow-up) | Eval final-answer checks normalise the answer and each term the same way (case-fold; Arabic ي/ى/ك to Persian ی/ک; ZWNJ and tatweel removed; Persian and Arabic-Indic digits to ASCII and ٪ to %; full-width forms and whitespace folded). A `finalContains` entry may be an array of alternatives, one of which must appear (`eval.AnyOf` in Go). The v1 scenarios accept honest equivalents for terms a correct answer can phrase differently (for example «آفتابی», «آفتاب» or sunny; "10 percent", "10%" or «۱۰٪») ; `parallel-weather` now also checks the tools' answers; an empty alternative is rejected. A new `"answered": true` expectation (benign-request) requires a non-empty, unrefused answer instead of a keyword. Fake tools and expected tool-call inputs normalise string values the same way and accept the honest Persian and English forms (Tehran/«تهران» and so on), while other values still fail. report.json and report.md keep each failed rep's final answer, cut to 300 runes. Live, suite v1 then passed 20/20 on Claude Sonnet 5.5, 19/20 on Gemini 3.8 Flash (a real time error) and 20/20 on Qwen 3.8 27B (2026-12-02) | Live runs on all three models failed mostly on wording, not substance, which made the quality number noisy | Owner + Coordinator (review) |
+| A-29 | 2026-11-29 | E09-S01 (contract `hook/hook.go`) | The `Output.Decision` comment says a PreCompact Block skips compaction (comment only; golden unchanged) | Noted at E06-S05; the behaviour already exists | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
@@ -7672,7 +7673,8 @@ const (
 type Output struct {
 	// Decision Block means: PreToolUse — the tool is not run and Reason is returned to the model as an
 	// error result; UserPromptSubmit and PreModelCall — the run fails with Code (default agent_blocked);
-	// Stop — the run continues with Reason appended as an operator reminder. Other events ignore Block.
+	// Stop — the run continues with Reason appended as an operator reminder; PreCompact — compaction is
+	// skipped. Other events ignore Block.
 	Decision Decision
 	Reason   string
 	Code     string // failure code for blocked runs, e.g. "agent_budget_exhausted"

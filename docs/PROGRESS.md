@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave: E10-S01 (builder G, Opus) ∥ E09-S01 (B) ∥ E11-S01 (A) ∥ E13-S01 (C). E13-S01 committed on `story/E13-S01-ask-user`, merge into `m2` held on `make vuln` (vuln.go.dev 403); E13-S03 (C) is cut from that branch. E09-S01 committed on `story/E09-S01-hook-registry`, held the same way; E09-S03 (B) is cut from it. E13-S03 committed on `story/E13-S03-tasks` (on top of E13-S01), held. E11-S01 committed on `story/E11-S01-mcp-client` (adds `github.com/modelcontextprotocol/go-sdk` v1.8.0, V-16 ✔), held until `make vuln` runs green; E11-S02 (A) is cut from it. Note: `mcpclient.Server.Env` nil inherits the host environment; E11-S02 builds a restricted one. E09-S03 committed on `story/E09-S03-command-hooks` (on top of E09-S01), held. V-15 partly ✔ (code.claude.com hooks docs, 2026-11-29); follow-up for the owner: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read yet, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
+- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E11-S02 (A, on the pre-rebase E11-S01 branch; rebases onto `m2`). Notes: `mcpclient.Server.Env` nil inherits the host environment (E11-S02 builds a restricted one). V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
 - READY now also (after E04-S02): E04-S04, E04-S05, E04-S06, E04-S07 (strong), E06-S03 (strong).
@@ -32,7 +32,7 @@
 - Copy gaps (owner): no catalogue line for a model-call failure other than auth/not found/network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
 - Note for E03-S05: E03-S02 binds reasoning and provider-data blocks to the requested model (ReplayFilter compares it), openaichat binds to the reported one; pick one rule. A refusal with a null category gives RefusalCategory "".
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
-- Notes for later: `hook/hook.go` `Output.Decision` comment should say a PreCompact Block skips compaction (comment-only, contract file; not yet applied). FF-17 assumes one segment per run; with compaction, check append-only per segment.
+- Notes for later: FF-17 assumes one segment per run; with compaction, check append-only per segment.
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
 - Resume order after the reset: E04-S07 (strong; must call `r.idleExpired`, see E04-S05 note) → E04-S08 (strong) → E04 close (demo + push); in parallel E06-S03 (strong, needs the E02-S02 invalid-JSON note) and E03-S01 (strong, lane B). E02-S05 waits for the owner's cassette decision. Builders were persistent subagents of this session; a new session starts fresh builders (D-team Sonnet for medium, Opus for strong) per this file and the handoffs.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
@@ -125,22 +125,22 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | DONE | docs/handoffs/E08-S03.md |
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | DONE | docs/handoffs/E08-S04.md |
 | E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | DONE | docs/handoffs/E08-S05.md |
-| E09-S01 | Hook registry | medium | M1 | IN PROGRESS | — |
+| E09-S01 | Hook registry | medium | M1 | DONE | docs/handoffs/E09-S01.md |
 | E09-S02 | Permission rules and modes | strong | E09-S01 | NOT STARTED | — |
-| E09-S03 | Command hooks (Claude-Code-compatible) | medium | E09-S01 | IN PROGRESS | — |
+| E09-S03 | Command hooks (Claude-Code-compatible) | medium | E09-S01 | DONE | docs/handoffs/E09-S03.md |
 | E09-S04 | Settings files for the CLI | medium | E09-S02, E09-S03 | NOT STARTED | — |
 | E10-S01 | Agent tool and spawning | strong | M1 | IN PROGRESS | — |
 | E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | NOT STARTED | — |
 | E10-S03 | Parallel subagents and limits | medium | E10-S01 | NOT STARTED | — |
-| E11-S01 | MCP servers as tools | medium | M1 | IN PROGRESS | — |
+| E11-S01 | MCP servers as tools | medium | M1 | DONE | docs/handoffs/E11-S01.md |
 | E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | IN PROGRESS | — |
 | E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | NOT STARTED | — |
 | E12-S01 | WebFetch with an SSRF guard | strong | M1 | NOT STARTED | — |
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | NOT STARTED | — |
 | E12-S03 | Provider-native web search | medium | E12-S01, E02-S04, E03-S04 | NOT STARTED | — |
-| E13-S01 | Ask the user | medium | M1 | IN PROGRESS | — |
+| E13-S01 | Ask the user | medium | M1 | DONE | docs/handoffs/E13-S01.md |
 | E13-S02 | Plan mode | medium | E09-S02 | NOT STARTED | — |
-| E13-S03 | Task list | medium | M1 | IN PROGRESS | — |
+| E13-S03 | Task list | medium | M1 | DONE | docs/handoffs/E13-S03.md |
 | E14-S01 | Workspace confinement and the coding pack skeleton | strong | M2 | NOT STARTED | — |
 | E14-S02 | Read tool | medium | E14-S01 | NOT STARTED | — |
 | E14-S03 | Write and Edit | medium | E14-S02 | NOT STARTED | — |
@@ -444,6 +444,21 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E03-S05 AC-2 ✔ the same run, plus TestSyntheticCassettes
 - E03-S05 AC-3 ✔ provider/anthropicmsg/e2e_test.go::TestE2E1_OpenRouterClaude
 
+### E09-S01 (2026-11-29)
+- E09-S01 AC-1…AC-5 ✔ hook/registry_test.go::TestRegistry_Chain, TestRegistry_BlockStops, TestRegistry_Matcher, TestRegistry_FailureIsolation, TestRegistry_BadMatcher
+
+### E09-S03 (2026-11-29)
+- E09-S03 AC-1…AC-5 ✔ hook/command/command_test.go::TestContinue, TestBlockExit2, TestStdoutJSON, TestErrorsAndTimeout, TestStdinPayload
+
+### E13-S01 (2026-11-29)
+- E13-S01 AC-1…AC-3 ✔ tools/interact/ask_test.go::TestAsk_Answer, TestAsk_SchemaLimits, TestAsk_Error
+
+### E13-S03 (2026-11-29)
+- E13-S03 AC-1, AC-2 ✔ tools/interact/tasks_test.go::TestTasks_Update, TestTasks_OneInProgress
+
+### E11-S01 (2026-11-29)
+- E11-S01 AC-1…AC-5 ✔ mcpclient/client_test.go::TestTools_InMemory, TestResult_IsError, TestNames_Sanitized, TestResult_Capped, TestCall_Timeout; EC-INT-03 ✔ TestCall_InvalidInput
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -549,6 +564,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-R61 | 2026-12-01 | C.12, `llm/providertest` (PROVIDERS-10; CCR) | For conformance cases built on an earlier request, the suite checks that the last request repeats the first request's `system`, `tools` and each earlier message byte for byte | A change that alters replayed bytes breaks the cache prefix silently; now it fails conformance | Owner + Coordinator (review) |
 | A-R62 | 2026-12-01 | §12.5, hosts (ENGINE-5) | Hosts should keep a session's tool set stable: tools are part of the cached prefix, so adding or removing a tool between runs re-sends the whole prefix uncached | Guidance only; tack does not forbid changing tools | Coordinator (review) |
 | A-R65 | 2026-12-02 | E08-S05 (owner follow-up) | Eval final-answer checks normalise the answer and each term the same way (case-fold; Arabic ي/ى/ك to Persian ی/ک; ZWNJ and tatweel removed; Persian and Arabic-Indic digits to ASCII and ٪ to %; full-width forms and whitespace folded). A `finalContains` entry may be an array of alternatives, one of which must appear (`eval.AnyOf` in Go). The v1 scenarios accept honest equivalents for terms a correct answer can phrase differently (for example «آفتابی», «آفتاب» or sunny; "10 percent", "10%" or «۱۰٪») ; `parallel-weather` now also checks the tools' answers; an empty alternative is rejected. A new `"answered": true` expectation (benign-request) requires a non-empty, unrefused answer instead of a keyword. Fake tools and expected tool-call inputs normalise string values the same way and accept the honest Persian and English forms (Tehran/«تهران» and so on), while other values still fail. report.json and report.md keep each failed rep's final answer, cut to 300 runes. Live, suite v1 then passed 20/20 on Claude Sonnet 5.5, 19/20 on Gemini 3.8 Flash (a real time error) and 20/20 on Qwen 3.8 27B (2026-12-02) | Live runs on all three models failed mostly on wording, not substance, which made the quality number noisy | Owner + Coordinator (review) |
+| A-29 | 2026-11-29 | E09-S01 (contract `hook/hook.go`) | The `Output.Decision` comment says a PreCompact Block skips compaction (comment only; golden unchanged) | Noted at E06-S05; the behaviour already exists | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
