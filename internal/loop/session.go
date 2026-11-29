@@ -195,6 +195,14 @@ func (r *run) closeSession(out *core.Outcome) {
 	}
 }
 
+// releaseSession releases the session lock without appending run_end, for a compaction made
+// outside a run (E16-S04); without an open session it does nothing.
+func (r *run) releaseSession() {
+	if r.sess != nil {
+		r.e.locks.release(r.sessionID)
+	}
+}
+
 // persist appends e to the run's current segment; without a session it does nothing.
 func (r *run) persist(e session.Entry) *core.Failure {
 	if r.sess == nil {
