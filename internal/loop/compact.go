@@ -1,13 +1,141 @@
 package loop
 
-import "github.com/evida360/tack/core"
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
 
-// maybeCompact compacts the segment when the next request would exceed the threshold
-// (§12.5.1 step 11c, §12.5.2). Stub until E06-S05.
-func (r *run) maybeCompact() *core.Failure { return nil }
+	"github.com/evida360/tack/compact"
+	"github.com/evida360/tack/core"
+	"github.com/evida360/tack/hook"
+	"github.com/evida360/tack/llm"
+	"github.com/evida360/tack/models"
+	"github.com/evida360/tack/session"
+)
 
-// compactNow compacts immediately, for example after a context_too_long error (§12.5.3).
-// Stub until E06-S05: compaction is unavailable, so the run cannot continue.
+// textSummary is the first user message of a segment opened by compaction, copied exactly from
+// BLUEPRINT §11 SCR-10 (CP-SCR10-14); %s marks {summary}.
+const textSummary = "<summary-of-earlier-conversation>\n%s\n</summary-of-earlier-conversation>\n" +
+	"The earlier part of this conversation was replaced by the summary above to save context. Continue the task from where it stopped."
+
+// maxCompactions is how many compactions one run may make (§12.5.2).
+const maxCompactions = 2
+
+// maybeCompact compacts the segment when the next request is estimated above Threshold ×
+// ContextWindow, and fails with agent_context_overflow when it is still above the window
+// (§12.5.1 step 11c, §12.5.2); with compaction disabled only the window is checked. The estimate is
+// anchored to the input tokens the last call reported (compact.Calibrated), and r.lastEstimate
+// keeps the plain estimate of the request about to be sent. A profile without a context window
+// checks nothing. In the first turn it first announces a compaction made while the session was
+// opened, which happened before started (§12.5.1).
+func (r *run) maybeCompact() *core.Failure {
+	if r.turns == 1 && r.compactions > 0 { // only openSession compacts before the first turn
+		if f := r.announceCompaction(session.ReasonSystemChanged); f != nil {
+			return f
+		}
+	}
+	window := r.profile.Caps.ContextWindow
+	if window <= 0 {
+		return nil
+	}
+	req := r.request()
+	est := compact.Calibrated(req, r.lastInputTokens, r.lastEstimate)
+	if !r.cfg.Compaction.Disabled && float64(est) > r.cfg.Compaction.Threshold*float64(window) {
+		if f := r.compactNow("threshold"); f != nil {
+			return f
+		}
+		req = r.request()
+		est = compact.Calibrated(req, r.lastInputTokens, r.lastEstimate)
+	}
+	r.lastEstimate = compact.Estimate(req)
+	if est > window {
+		return contextOverflow()
+	}
+	return nil
+}
+
+// compactNow summarises the current segment and continues in a new one (§12.5.2). A PreCompact
+// Block skips it and returns nil: the caller's own check decides. The summary call goes straight to
+// the provider, so no event reaches the host, and its usage counts toward the run. With a Store the
+// new segment is persisted; without one the Outcome becomes the new conversation. compacted and
+// the PostCompact hook follow, except while the session is opened, before started (§12.5.1):
+// maybeCompact announces that one in the first turn. A third compaction in a run, or one whose own
+// call does not fit the summarizer's window (EC-INPUT-03), fails with agent_context_overflow.
+//
+//nolint:contextcheck // the summary call's context derives from r.ctx, Run's ctx [E06-S05]
 func (r *run) compactNow(reason string) *core.Failure {
+	if r.compactions >= maxCompactions {
+		return contextOverflow()
+	}
+	out, f := r.runHook(hook.Input{Event: hook.PreCompact})
+	if f != nil || out.Decision == hook.Block {
+		return f
+	}
+	model := cmp.Or(r.cfg.Compaction.Model, r.model)
+	profile := r.e.profiles.Lookup(llm.KindOf(r.provider), model)
+	req := compact.SummaryRequest(model, compact.RenderTranscript(r.history), r.cfg.Compaction.MaxSummaryTokens)
+	req.Metadata = r.req.Metadata
+	if window := profile.Caps.ContextWindow; window > 0 && compact.Estimate(req) > window {
+		return contextOverflow()
+	}
+	summary, f := r.summarize(req, profile)
+	if f != nil {
+		return f
+	}
+	r.compactions++
+	msg := llm.UserMessage(llm.TextBlock(fmt.Sprintf(textSummary, summary)))
+	if r.sess != nil {
+		segment := session.ReasonCompaction
+		if reason == session.ReasonSystemChanged {
+			segment = session.ReasonSystemChanged
+		}
+		if f := r.persistSegment(segment, summary); f != nil {
+			return f
+		}
+		if f := r.persistMessage(msg, "", "", nil); f != nil {
+			return f
+		}
+	} else {
+		r.compacted, r.appended = true, []llm.Message{msg}
+	}
+	r.history = []llm.Message{msg}
+	r.lastInputTokens, r.lastEstimate = 0, compact.Estimate(r.request())
+	r.cfg.Logger.Info("tack.compaction", "run_id", r.id, "session_id", r.sessionID, "reason", reason, "count", r.compactions)
+	if r.turns == 0 {
+		return nil
+	}
+	return r.announceCompaction(reason)
+}
+
+// summarize makes the summary call under callContext and adds its usage to the run, priced from
+// profile when the provider reported no cost. Its errors map as a model call's do (§12.5.3): a stop
+// by the idle watchdog or the call timeout is a timeout.
+func (r *run) summarize(req llm.Request, profile models.Profile) (string, *core.Failure) {
+	ctx, touch, stop := r.callContext()
+	defer stop()
+	resp, err := r.provider.Stream(ctx, req, func(llm.StreamEvent) { touch() })
+	if err != nil {
+		if r.idleExpired(ctx) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = &llm.Error{Code: llm.ErrTimeout, Provider: r.provider.Name(), Err: err}
+		}
+		return "", r.failureFor(err)
+	}
+	u := resp.Usage
+	if !u.CostKnown && profile.Pricing != nil && u.TotalInputTokens()+u.OutputTokens > 0 {
+		u.CostUSD, u.CostKnown = profile.Pricing.Cost(u), true
+	}
+	r.usage = r.usage.Add(u)
+	return resp.Message.Text(), nil
+}
+
+// announceCompaction emits compacted{reason}, then runs the PostCompact hook (§12.5.2 step 5).
+func (r *run) announceCompaction(reason string) *core.Failure {
+	r.em.send(coreEvent(core.EventCompacted, r.turns, func(ev *core.Event) { ev.Reason = reason }))
+	_, f := r.runHook(hook.Input{Event: hook.PostCompact})
+	return f
+}
+
+func contextOverflow() *core.Failure {
 	return &core.Failure{Code: core.FailContextOverflow, Message: MsgContextOverflow}
 }

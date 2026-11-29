@@ -323,12 +323,11 @@ func TestContextTooLong_CompactsOnce(t *testing.T) {
 			t.Errorf("call failure %v, compactions %v, requests %d; want agent_context_overflow after one compaction", f, reasons, n)
 		}
 	})
-	t.Run("the stub compactNow fails the run", func(t *testing.T) {
-		p := tacktest.NewScriptedProvider(tooLong, tacktest.TextStep("ok"))
-		_, _, _, err := retryRun(t, config(p), userText("go"))
-		wantFailure(t, err, core.FailContextOverflow, MsgContextOverflow)
-		if len(p.Requests()) != 1 {
-			t.Errorf("requests = %d, want 1", len(p.Requests()))
+	t.Run("compactNow compacts, then the call is retried", func(t *testing.T) {
+		p := tacktest.NewScriptedProvider(tooLong, tacktest.TextStep("summary"), tacktest.TextStep("ok"))
+		out, events, _, err := retryRun(t, config(p), userText("go"))
+		if err != nil || out.Text != "ok" || len(p.Requests()) != 3 || !slices.Contains(eventTypes(events), core.EventCompacted) {
+			t.Errorf("Run() = %q, %v; requests %d; want ok after a compaction and 3 requests", out.Text, err, len(p.Requests()))
 		}
 	})
 }
