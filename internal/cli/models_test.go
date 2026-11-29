@@ -114,3 +114,23 @@ func TestModels_Usage(t *testing.T) {
 		t.Errorf("usage errors made requests: %v", urls)
 	}
 }
+
+func TestModels_RemoteStripsControl(t *testing.T) {
+	// E18-S02 AC-1
+	var urls []string
+	body := `{"data":[{"id":"a\u001b[31mb"},{"id":"c\nd"},{"id":"\u0007"},{"id":"e\tf\u007fg"}]}`
+	code, stdout, stderr := runModelsCapture(t, fakeRemote(200, body, &urls), "--provider", "openrouter", "--remote")
+	if code != 0 || stdout != "a[31mb\ncd\nefg\n" || stderr != "" {
+		t.Errorf("exit %d stdout %q stderr %q, want 0, %q and empty stderr", code, stdout, stderr, "a[31mb\ncd\nefg\n")
+	}
+}
+
+func TestModels_RemotePlainUnchanged(t *testing.T) {
+	// E18-S02 AC-2
+	var urls []string
+	body := `{"data":[{"id":"google/gemini-3.8-flash"},{"id":"مدل/نمونه"}]}`
+	code, stdout, _ := runModelsCapture(t, fakeRemote(200, body, &urls), "--provider", "openrouter", "--remote")
+	if code != 0 || stdout != "google/gemini-3.8-flash\nمدل/نمونه\n" {
+		t.Errorf("exit %d stdout %q, want both ids unchanged", code, stdout)
+	}
+}

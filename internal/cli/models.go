@@ -12,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/evida360/tack/models"
 )
@@ -111,11 +112,21 @@ func fetchModelIDs(client *http.Client) ([]string, error) {
 	}
 	ids := make([]string, 0, len(body.Data))
 	for _, m := range body.Data {
-		if m.ID != "" {
-			ids = append(ids, m.ID)
+		if id := stripControl(m.ID); id != "" {
+			ids = append(ids, id)
 		}
 	}
 	return ids, nil
+}
+
+// stripControl drops every control rune (ESC, tab, newline included) so a listing cannot drive the terminal.
+func stripControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 func yesNo(b bool) string {
