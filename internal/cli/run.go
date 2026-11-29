@@ -34,20 +34,15 @@ type agentEnv struct {
 type envLoader func(configPath string) (agentEnv, error)
 
 // loadAgentEnv is the production envLoader: configuration file, environment, provider factory.
-// Until *anthropicmsg.Provider streams (E03-S02) an anthropic-messages provider is refused.
 func loadAgentEnv(env func(string) string, cwd string) envLoader {
 	return func(configPath string) (agentEnv, error) {
 		s, err := loadSettings(configPath, env, cwd)
 		if err != nil {
 			return agentEnv{}, err
 		}
-		built, err := newProvider(s)
+		p, err := newProvider(s)
 		if err != nil {
 			return agentEnv{}, &configError{Detail: err.Error()}
-		}
-		p, ok := built.(llm.Provider)
-		if !ok {
-			return agentEnv{}, &configError{Detail: "provider " + s.Provider + " cannot stream yet"}
 		}
 		return agentEnv{Provider: p, ProviderName: s.Provider, Model: s.Model, Effort: s.Effort}, nil
 	}
@@ -75,9 +70,6 @@ func (ae agentEnv) agent(store session.Store) (*tack.Agent, error) {
 	}
 	return tack.New(tack.Config{Provider: ae.Provider, Model: ae.Model, Effort: ae.Effort, Tools: tools, Store: store})
 }
-
-// The `tack run` handler; commands() in cli.go registers it once the coordinator adds the entry.
-var _ handler = runCommand
 
 // runCommand is the `tack run` handler.
 func runCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(string) string) int {
@@ -199,11 +191,5 @@ func footer(w io.Writer, id string, out core.Outcome) {
 		en["cost"] = strconv.FormatFloat(out.Usage.CostUSD, 'f', 4, 64)
 		fa["cost"] = Number(out.Usage.CostUSD, 4)
 	}
-	sayWithFA(w, id, en, fa)
-}
-
-// sayWithFA is say with separate placeholder values for the Persian line, so that numbers use Persian digits.
-func sayWithFA(w io.Writer, id string, en, fa map[string]string) {
-	e := catalogue()[id]
-	_, _ = fmt.Fprintf(w, "%s\n  %s\n", render(e.FA, fa), render(e.EN, en))
+	sayFA(w, id, en, fa)
 }

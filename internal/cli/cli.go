@@ -17,7 +17,10 @@ type handler func(args []string, stdin io.Reader, stdout, stderr io.Writer, env 
 // commands is the dispatch table. Later stories add doctor, chat, run, eval and models.
 func commands() map[string]handler {
 	return map[string]handler{
-		"help": func(_ []string, _ io.Reader, stdout, _ io.Writer, _ func(string) string) int { return help(stdout) },
+		"chat":   chatCommand,
+		"doctor": doctorCommand,
+		"run":    runCommand,
+		"help":   func(_ []string, _ io.Reader, stdout, _ io.Writer, _ func(string) string) int { return help(stdout) },
 		"version": func(_ []string, _ io.Reader, stdout, _ io.Writer, _ func(string) string) int {
 			return showVersion(stdout)
 		},

@@ -3,14 +3,14 @@ package cli
 import (
 	"fmt"
 
+	"github.com/evida360/tack/llm"
 	"github.com/evida360/tack/provider/anthropicmsg"
 	"github.com/evida360/tack/provider/openaichat"
 )
 
-// builtProvider is what the factory returns until *anthropicmsg.Provider gets Stream (E03-S02);
-// after that the factory returns llm.Provider.
+// builtProvider is what the factory returns: a provider that streams, and names its wire kind.
 type builtProvider interface {
-	Name() string
+	llm.Provider
 	Kind() string
 }
 

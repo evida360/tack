@@ -29,9 +29,6 @@ type chatIO struct {
 	exit       func(int)
 }
 
-// The `tack chat` handler; commands() in cli.go registers it once the coordinator adds the entry.
-var _ handler = chatCommand
-
 // chatCommand is the `tack chat` handler.
 func chatCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, env func(string) string) int {
 	cwd, err := os.Getwd()

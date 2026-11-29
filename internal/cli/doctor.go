@@ -40,9 +40,6 @@ const (
 	redactedKeyText = "[redacted]"
 )
 
-// The `tack doctor` handler. commands() in cli.go registers it once the coordinator adds the entry.
-var _ handler = doctorCommand
-
 // doctorCommand is the `tack doctor` handler.
 func doctorCommand(args []string, _ io.Reader, stdout, stderr io.Writer, env func(string) string) int {
 	cwd, err := os.Getwd()
@@ -81,13 +78,9 @@ func runDoctor(args []string, stdout, stderr io.Writer, env func(string) string,
 	if err != nil {
 		return configExit(stderr, err)
 	}
-	built, err := newProvider(s)
+	provider, err := newProvider(s)
 	if err != nil {
 		return configExit(stderr, &configError{Detail: err.Error()})
-	}
-	provider, ok := built.(llm.Provider)
-	if !ok {
-		return configExit(stderr, &configError{Detail: "provider " + s.Provider + " cannot stream yet"})
 	}
 
 	d := &doctor{out: stdout, s: s, provider: provider}
