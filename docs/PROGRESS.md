@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **M3 STARTED (2026-11-29, owner):** all M3 work happens on branch `m3` (cut from `m2` at 691ab14, checked out in `../tack-m3`); stories branch from `m3` and fast-forward into it (`ownedpaths -base m3`); `m3` is pushed at each epic close (owner: the coordinator commits at its discretion in this session). Sonnet builders while weekly ≥ 80%; hard park at 98%. First wave merged (2026-11-29, `make check` green on `m3`): E16-S02 and E14-S01 (A-35). READY next: E14-S02, E14-S04, E15-S01 (strong). Notes: `instructions.Render` shows paths under Root relative to Root before the `~/…` form (the story text lists `~/` first; AC-1 passes either way); `workspace.New` treats a failed `os.UserHomeDir` as "no `~` expansion"; a dangling symlink resolves as outside (fails closed); the coding copy constants are unexported (`msg*`, `desc*`) for later E14/E15 stories in the same package.
+- **M3 STARTED (2026-11-29, owner):** all M3 work happens on branch `m3` (cut from `m2` at 691ab14, checked out in `../tack-m3`); stories branch from `m3` and fast-forward into it (`ownedpaths -base m3`); `m3` is pushed at each epic close (owner: the coordinator commits at its discretion in this session). Sonnet builders while weekly ≥ 80%; hard park at 98%. First wave merged (2026-11-29, `make check` green on `m3`): E16-S02 and E14-S01 (A-35). Then E14-S02, E14-S04 (doublestar v4.10.7, V-19 ✔), E15-S01, E14-S03, E14-S05: **E14 DONE** (demo e14, `m3` pushed). READY next: E15-S02, E15-S03 (strong), E16-S01. Follow-ups: walk reads `.gitignore` only in walked directories, so Glob/Grep with `path=sub` ignore the root `.gitignore` (amend to load ignore files from Root down); hosts must share one `ReadTracker` across Read/Write/Edit (a nil Tracker gives each tool its own, and Edit then refuses every file) — E16-S03 wires one; `mcpclient/TestReconnectOnce` flaked once under parallel load (seen again; likely the M2 flake). Notes: `instructions.Render` shows paths under Root relative to Root before the `~/…` form (the story text lists `~/` first; AC-1 passes either way); `workspace.New` treats a failed `os.UserHomeDir` as "no `~` expansion"; a dangling symlink resolves as outside (fails closed); the coding copy constants are unexported (`msg*`, `desc*`) for later E14/E15 stories in the same package.
 - RESUMED (2026-11-29 ~14:15 UTC, 5-hour window reset; weekly 80%): E09-S02 merged (mvdan.cc/sh/v3 v3.13.1, V-20 ✔). Notes: path rules with `~/` call `os.UserHomeDir` (reads HOME in the library); rules for `Agent` will not match the subagent tool, which is named `agent` (lowercase) — settle the name in E09-S04 or E10-S03. E13-S02 merged; **E13 DONE** (demo e13, `m2` pushed); for E16-S04: wrap the rule checker in `PlanMode.Checker` and pass the CLI prompt as `approve`. E09-S04 merged; **E09 DONE** (demo e09, `m2` pushed). Its `.claude/settings.json` fixture first missed the commit because the coordinator's local `.git/info/exclude` had `.claude/` (now `/.claude/`); added in a follow-up commit. Decision to confirm (owner): an unknown hook event (e.g. Claude Code's `Notification`) or hook type (`prompt`) in a settings file is an error naming the file, so a real `.claude/settings.json` with those fails to load; skipping them is the compatible alternative. E10-S03 merged; **E10 DONE** (demo e10, `m2` pushed). A-33 needed `subagent.WithParentTools(...)` (not named by the story): without it an empty allowlist is not seen as open-world, so hosts must pass the same tools they give `FromConfig` — follow-up: make the default fail-safe (OpenWorld when parent tools are unknown). MaxConcurrent bounds direct children only (nested calls taking slots could deadlock). M2 left: E12. Owner (2026-11-29): weekly may go to 95% and a little beyond; hard park at 98%. E12-S01 and E12-S02 merged (V-17 ✔ html-to-markdown v2.5.2; V-18 Exa shape open, needs one live call). Open copy gaps (owner): §11 texts for a failed fetch (HTTP status, timeout, network, redirects; the model sees CP-SCR10-5 now); `WithExtractor` unbuilt (no `prompt` input). HTML is read as UTF-8 only. E12-S03 merged (its two SSE fixtures are synthetic, V-08). **E12 DONE. M2 COMPLETE (2026-11-29):** E09–E13 all DONE on `m2` with green demos; CHANGELOG `Unreleased` has the M2 section; `m2` pushed. Not done (owner): merge `m2` into `main`, tag `v0.2.0`, and the follow-ups listed above. Sonnet only while weekly ≥ 80%.
 - **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E09-S02 (E, Opus), E11-S02 merged (servers from `.mcp.json` get only PATH plus the variables their entry names; A-30 bumps x/sys) E10-S01 merged (children have no session store; Effort "" means the parent's). **E11 DONE** (demo e11, `m2` pushed). Security follow-up: the agent tool has no annotations, so a child's answer reaches the parent without the untrusted-content wrapper (CP-SCR10-26) even after open-world tools — mark it OpenWorld when any definition allows an open-world tool (E10-S03 or E12). A `make test` run on `m2` failed once under load and passed four times after; watch for a flaky test (likely process or timeout based).. V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
@@ -66,8 +66,8 @@
 | E11 | MCP client | M2 | DONE | `make demo-e11` ✔ 2026-11-29 | |
 | E12 | Web tools | M2 | DONE | `make demo-e12` ✔ 2026-11-29 | |
 | E13 | Interaction tools | M2 | DONE | `make demo-e13` ✔ 2026-11-29 | |
-| E14 | Coding workspace tools | M3 | IN PROGRESS | — | |
-| E15 | Shell and sandbox | M3 | NOT STARTED | — | |
+| E14 | Coding workspace tools | M3 | DONE | `make demo-e14` ✔ 2026-11-29 | |
+| E15 | Shell and sandbox | M3 | IN PROGRESS | — | |
 | E16 | Checkpoints, instructions and `tack code` | M3 | IN PROGRESS | — | |
 
 ## Story status
@@ -144,11 +144,11 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E13-S02 | Plan mode | medium | E09-S02 | DONE | docs/handoffs/E13-S02.md |
 | E13-S03 | Task list | medium | M1 | DONE | docs/handoffs/E13-S03.md |
 | E14-S01 | Workspace confinement and the coding pack skeleton | strong | M2 | DONE | docs/handoffs/E14-S01.md |
-| E14-S02 | Read tool | medium | E14-S01 | NOT STARTED | — |
-| E14-S03 | Write and Edit | medium | E14-S02 | NOT STARTED | — |
-| E14-S04 | Ignore-aware walker and Glob | medium | E14-S01 | NOT STARTED | — |
-| E14-S05 | Grep | medium | E14-S04 | NOT STARTED | — |
-| E15-S01 | Bash tool (foreground) | strong | E14-S01 | NOT STARTED | — |
+| E14-S02 | Read tool | medium | E14-S01 | DONE | docs/handoffs/E14-S02.md |
+| E14-S03 | Write and Edit | medium | E14-S02 | DONE | docs/handoffs/E14-S03.md |
+| E14-S04 | Ignore-aware walker and Glob | medium | E14-S01 | DONE | docs/handoffs/E14-S04.md |
+| E14-S05 | Grep | medium | E14-S04 | DONE | docs/handoffs/E14-S05.md |
+| E15-S01 | Bash tool (foreground) | strong | E14-S01 | DONE | docs/handoffs/E15-S01.md |
 | E15-S02 | Background shells | strong | E15-S01 | NOT STARTED | — |
 | E15-S03 | OS sandbox | strong | E15-S01 | NOT STARTED | — |
 | E15-S04 | The coding pack and shell permission refinements | strong | E14-S03, E14-S05, E15-S02 | NOT STARTED | — |
@@ -507,6 +507,21 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E14-S01 AC-1…AC-6 ✔ workspace/workspace_test.go::TestResolve_Relative, TestResolve_Outside, TestResolve_Symlinks, TestResolve_NonExistent, TestExtraDirsAndRel, TestNew_Validation, TestResolve_Home; invariant ✔ FuzzResolve (10 s, 1.28M execs)
 - E14-S01 AC-7…AC-9 ✔ tools/coding/options_test.go::TestOptions_Defaults; tracker_test.go::TestTracker_RecordLookup, TestTracker_EvictsSessions, TestTracker_PathCap, TestTrackerKey, TestTracker_Concurrent; copy_test.go::TestCopy_Placeholders
 
+### E14-S02 (2026-11-29)
+- E14-S02 AC-1…AC-10 ✔ tools/coding/read_test.go::TestRead_Basic, TestRead_OffsetLimit, TestRead_OffsetPastEnd, TestRead_LongLine, TestRead_Errors, TestRead_Empty, TestRead_Image, TestRead_RecordsStamp, TestRead_CRLFAndInvalidUTF8, TestRead_Spec
+
+### E15-S01 (2026-11-29)
+- E15-S01 AC-1…AC-10 ✔ tools/coding/bash_test.go::TestBash_Echo, TestBash_ExitCode, TestBash_WorkingDirectory, TestBash_TimeoutKillsGroup, TestBash_Stdin, TestBash_SandboxWrapAndHint, TestBash_Cancel, TestBash_Spec; capture_test.go::TestCapture_HeadTail, TestCapture_RuneBoundaries; env_test.go::TestSafeEnv (R-02)
+
+### E14-S04 (2026-11-29)
+- E14-S04 AC-1…AC-9 ✔ tools/coding/glob_test.go::TestGlob_SortedByMtime, TestGlob_Ignore, TestGlob_Truncated, TestGlob_Errors, TestGlob_AbsolutePattern, TestGlob_Spec; walk_test.go::TestWalk_SkipsGitAndIgnored, TestWalk_Symlinks, TestWalk_Cancel; ignore_test.go::TestIgnore_Rules
+
+### E14-S03 (2026-11-29)
+- E14-S03 AC-1…AC-11 ✔ tools/coding/write_test.go::TestWrite_New, TestWrite_RequiresRead, TestWrite_KeepsMode, TestWrite_Stale, TestWrite_Spec; edit_test.go::TestEdit_Unique, TestEdit_Errors, TestEdit_ReplaceAll, TestEdit_CRLF, TestEdit_Consecutive, TestEdit_BeforeWrite, TestEdit_Spec; atomic_test.go::TestAtomic_NoTempLeft, TestAtomic_RenameFailure; epic test agent_test.go::TestAgent_GlobReadEdit
+
+### E14-S05 (2026-11-29)
+- E14-S05 AC-1…AC-9 ✔ tools/coding/grep_test.go::TestGrep_FilesMode, TestGrep_ContentContext, TestGrep_CountAndFilters, TestGrep_Skips, TestGrep_Multiline, TestGrep_Errors, TestGrep_Deterministic, TestGrep_Cancel, TestGrep_Spec; BenchmarkGrep_10kFiles 188 ms/op (no threshold)
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -588,6 +603,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | # | Story | Edge case or test | Reason | Owner | Revisit when |
 |---|---|---|---|---|---|
 | R-01 | E07-S03 | Symlinks inside a skill folder: `read_skill_file` confines paths lexically (EC-SEC-04), so `os.DirFS` follows a symlink out of the folder | Skill folders are host-supplied; EC-SEC-04 specifies lexical confinement | Coordinator | Before skills from untrusted sources are supported, or a `fs.ReadLinkFS` check is wanted |
+| R-02 | E15-S01 | `TestBash_TimeoutKillsGroup` and its `gone(pid)` helper use the wall clock (a bounded 1 s poll with 5 ms sleeps) | AC-4 asks for a real process group to be gone "within 1 s"; a killed grandchild is reaped asynchronously | Coordinator | If the test flakes on CI, or a process-exit notification becomes available |
 
 ## Demo log (M-6.2)
 | Date | Epic | Command | Matched the expected output? | Notes |
@@ -597,6 +613,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | 2026-11-29 | E02 | `make demo-e02` | yes — `check: ok`, conformance on 5 families and E2E-1 PASS, `demo e02: ok` | Coordinator on `main`; `scripts/demo/e02.sh` written at epic close |
 | 2026-11-29 | E03 | `make demo-e03` | yes — `check: ok`, conformance on 3 families and E2E-1 PASS, `demo e03: ok` | Coordinator on `main`; `scripts/demo/e03.sh` written at epic close |
 | 2026-11-29 | E11 | `make demo-e11` | yes — `check: ok`, MCP stdio E2E (call, crash/reconnect, cancel) and .mcp.json PASS, `demo e11: ok` | Coordinator on `m2`; `scripts/demo/e11.sh` written at epic close; `m2` pushed |
+| 2026-11-29 | E14 | `make demo-e14` | yes — `check: ok`, Read/Write/Edit/Glob/Grep and TestAgent_GlobReadEdit PASS, `demo e14: ok` | Coordinator on `m3`; script by E14-S05, made strict on the agent test by the coordinator; `m3` pushed |
 | 2026-11-29 | E13 | `make demo-e13` | yes — `check: ok`, ask_user, tasks and plan-mode tests PASS, `demo e13: ok` | Coordinator on `m2`; `scripts/demo/e13.sh` written at epic close; `m2` pushed |
 | 2026-11-29 | E09 | `make demo-e09` | yes — `check: ok`, hook registry, command hooks, permission rules and settings tests PASS, `demo e09: ok` | Coordinator on `m2`; `scripts/demo/e09.sh` written at epic close; `m2` pushed |
 | 2026-11-29 | E10 | `make demo-e10` | yes — `check: ok`, agent tool, Markdown definitions and limits PASS, `demo e10: ok` | Coordinator on `m2`; `scripts/demo/e10.sh` written at epic close; `m2` pushed |
