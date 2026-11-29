@@ -194,7 +194,7 @@ func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
 	agent, err := tack.New(tack.Config{
 		Provider: p, Model: tg.Model, Effort: tg.Effort, System: sc.System, Tools: tools, MaxTurns: sc.Expect.MaxTurns,
 		ModelIdleTimeout: tg.IdleTimeout,
-		Permissions: permissions,
+		Permissions:      permissions,
 	})
 	if err != nil {
 		return fail("agent: %v", err)

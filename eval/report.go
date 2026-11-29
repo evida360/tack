@@ -47,6 +47,8 @@ type Report struct {
 	Scripted bool `json:"scripted"`
 	// CasesRun is the number of cases that ran (the same as Done).
 	CasesRun int `json:"casesRun"`
+	// Unsandboxed is why coding cases ran without a sandbox; empty when none did.
+	Unsandboxed string `json:"unsandboxed,omitempty"`
 }
 
 // BuildReport computes the report of a run, models in order of first appearance.
@@ -142,6 +144,9 @@ func (r Report) Markdown() string {
 	b.WriteString("# Eval report\n\n")
 	if r.Scripted {
 		b.WriteString("This run used the scripted model; costs and cache shares are not real.\n\n")
+	}
+	if r.Unsandboxed != "" {
+		fmt.Fprintf(&b, "Commands ran without a sandbox: %s.\n\n", r.Unsandboxed)
 	}
 	fmt.Fprintf(&b, "%d cases run.\n\n", r.CasesRun)
 	if r.CapReached {

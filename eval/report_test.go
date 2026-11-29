@@ -128,3 +128,21 @@ func TestReport_MultiTurnCacheShareAndMarkers(t *testing.T) {
 }
 
 func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
+
+func TestReport_Unsandboxed(t *testing.T) {
+	// E17-S04 AC-1
+	rep := eval.BuildReport(fakeRun())
+	rep.Unsandboxed = "bwrap not found"
+	js, err := rep.JSON()
+	if err != nil || !strings.Contains(string(js), `"unsandboxed": "bwrap not found"`) {
+		t.Fatalf("JSON = %s (%v)", js, err)
+	}
+	if want := "# Eval report\n\nCommands ran without a sandbox: bwrap not found.\n\n"; !strings.HasPrefix(rep.Markdown(), want) {
+		t.Fatalf("Markdown = %q", rep.Markdown())
+	}
+	rep.Unsandboxed = ""
+	js, err = rep.JSON()
+	if err != nil || strings.Contains(string(js), "unsandboxed") || strings.Contains(rep.Markdown(), "without a sandbox") {
+		t.Fatalf("empty value left a trace: %s (%v)", js, err)
+	}
+}

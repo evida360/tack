@@ -11,6 +11,8 @@ import (
 
 	"github.com/evida360/tack/eval"
 	"github.com/evida360/tack/llm"
+	"github.com/evida360/tack/sandbox"
+	"github.com/evida360/tack/tools/coding"
 )
 
 const scriptedModel = "scripted"
@@ -28,6 +30,11 @@ func evalCommand(args []string, _ io.Reader, stdout, stderr io.Writer, env func(
 // Without TACK_LIVE=1 every model runs on the scripted provider (CP-SCR05-7); with it, a model is
 // "scripted" or "<provider>/<model>" from the configuration.
 func runEval(args []string, stdout, stderr io.Writer, env func(string) string, cwd string) int {
+	return runEvalWith(newOSSandbox, args, stdout, stderr, env, cwd)
+}
+
+// runEvalWith is runEval with the sandbox factory of the coding cases supplied by the caller.
+func runEvalWith(newSandbox func(context.Context, sandbox.Config) (coding.Sandbox, error), args []string, stdout, stderr io.Writer, env func(string) string, cwd string) int {
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	suite := fs.String("suite", "testdata/eval/v1", "scenario file or directory")
@@ -75,15 +82,16 @@ func runEval(args []string, stdout, stderr io.Writer, env func(string) string, c
 		map[string]string{"cases": itoa(len(scenarios)), "models": itoa(len(targets)), "reps": itoa(*reps), "max": capEN},
 		map[string]string{"cases": Digits(itoa(len(scenarios))), "models": Digits(itoa(len(targets))), "reps": Digits(itoa(*reps)), "max": capFA})
 
-	coding := &evalCoding{newSandbox: newOSSandbox, live: slices.ContainsFunc(targets, func(t eval.Target) bool { return t.Model != scriptedModel })}
+	coding := &evalCoding{newSandbox: newSandbox, live: slices.ContainsFunc(targets, func(t eval.Target) bool { return t.Model != scriptedModel })}
 	res, err := eval.Run(context.Background(), scenarios, targets, eval.Config{
 		Reps: *reps, MaxUSD: *maxUSD, AllReps: *allReps, RunCommand: runEvalCommand, NewCodingTools: coding.tools,
 	})
 	if err != nil {
 		return configExit(stderr, &configError{Detail: err.Error()})
 	}
-	if reason := coding.unsandboxed(); reason != "" {
-		say(stdout, "CP-SCR07-17", map[string]string{"reason": reason})
+	unsandboxed := coding.unsandboxed()
+	if unsandboxed != "" {
+		say(stdout, "CP-SCR07-17", map[string]string{"reason": unsandboxed})
 	}
 	for _, c := range res.Cases {
 		if c.Passed {
@@ -96,6 +104,7 @@ func runEval(args []string, stdout, stderr io.Writer, env func(string) string, c
 		sayFA(stdout, "CP-SCR05-4", map[string]string{"done": itoa(res.Done)}, map[string]string{"done": Digits(itoa(res.Done))})
 	}
 	report := eval.BuildReport(res)
+	report.Unsandboxed = unsandboxed
 	for _, m := range report.Models {
 		costEN, costFA := "?", "?" // an unknown cost is not $0
 		if m.CostKnown {

@@ -115,3 +115,32 @@ func TestEval_RunCommand(t *testing.T) {
 		t.Fatal("a cancelled context gave no error")
 	}
 }
+
+func TestEval_ReportUnsandboxed(t *testing.T) {
+	// E17-S04 AC-2
+	out := filepath.Join(t.TempDir(), "reports")
+	var stdout, stderr strings.Builder
+	factory := func(context.Context, sandbox.Config) (coding.Sandbox, error) {
+		return nil, fmt.Errorf("%w: bwrap not found", sandbox.ErrUnavailable)
+	}
+	code := runEvalWith(factory, []string{"--suite", "../../testdata/eval/coding", "--models", "scripted", "--reps", "1", "--out", out},
+		&stdout, &stderr, envMap(nil), t.TempDir())
+	if code != 0 || stderr.String() != "" {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "Sandbox unavailable: bwrap not found.") {
+		t.Fatalf("CP-SCR07-17 not printed\n%s", stdout.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep struct{ Unsandboxed string }
+	if err := json.Unmarshal(raw, &rep); err != nil || rep.Unsandboxed != "bwrap not found" {
+		t.Fatalf("unsandboxed = %q (%v)\n%s", rep.Unsandboxed, err, raw)
+	}
+	md, err := os.ReadFile(filepath.Join(out, "report.md"))
+	if err != nil || !strings.Contains(string(md), "Commands ran without a sandbox: bwrap not found.") {
+		t.Fatalf("report.md = %s (%v)", md, err)
+	}
+}
