@@ -12,7 +12,9 @@
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
 - E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
 - E03-S01 and E06-S05 DONE (2026-11-29). E06 DONE: `make demo-e06` green, `main` pushed at epic close.
-- Running: E03-S02 (builder G, Opus max), E08-S02 (builder A, Sonnet). Next: E08-S03 after E08-S02; E03-S03 after E03-S02.
+- E08-S02 DONE (2026-11-29). Notes for E08-S03: `newProvider` returns a local `builtProvider{Name; Kind}` until E03-S02 gives `*anthropicmsg.Provider` a `Stream`; then change its return type to `llm.Provider` (one edit in `internal/cli/factory.go`, E08-S02's file — the coordinator extends E08-S03's owned paths or applies it). `settings.IdleTimeout` is parsed but no provider Config takes it; the loop's `ModelIdleTimeout` is the likely consumer. Error mapping for doctor: `errNoConfig` → CP-SCR02-3; `*missingKeyError` → CP-SCR02-7; others → `configExit` (exit 2). Load order follows §12.8 (`$XDG_CONFIG_HOME` before `~/.config`); a missing key is reported to the caller (AC-4), only for the chosen provider.
+- PARKED (2026-11-29 ~01:20 UTC, 5-hour window 87%, resets 03:40 UTC; weekly 47%): E03-S02 (builder G) stopped mid-work in `../tack-E03-S02`, branch `story/E03-S02-stream`, resumable from its handoff. Nothing else in flight.
+- Resume order: E03-S02 (G) ∥ E08-S03 (Sonnet A, needs E08-S02 and E04-S02, both DONE).
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
 - Notes for later: `hook/hook.go` `Output.Decision` comment should say a PreCompact Block skips compaction (comment-only, contract file; not yet applied). FF-17 assumes one segment per run; with compaction, check append-only per segment.
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
@@ -103,7 +105,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E07-S03 | Skill tools | medium | E07-S02, E05-S02 | DONE | docs/handoffs/E07-S03.md |
 | E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | DONE | docs/handoffs/E07-S04.md |
 | E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | DONE | docs/handoffs/E08-S01.md |
-| E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | IN PROGRESS | — |
+| E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | DONE | docs/handoffs/E08-S02.md |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | NOT STARTED | — |
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | NOT STARTED | — |
 | E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | NOT STARTED | — |
@@ -368,6 +370,13 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E06-S05 AC-5 ✔ internal/loop/compact_test.go::TestCompaction_InputTooLarge
 - E06-S05 AC-6 ✔ internal/loop/compact_test.go::TestCompaction_Limit
 - E06-S05 AC-7 ✔ internal/loop/session_systemchange_test.go::TestSession_SystemChangeCompacts
+
+### E08-S02 (2026-11-29)
+- E08-S02 AC-1 ✔ internal/cli/config_test.go::TestLoad_Example, internal/cli/factory_test.go::TestFactory_BothWires
+- E08-S02 AC-2 ✔ internal/cli/config_test.go::TestLoad_Precedence
+- E08-S02 AC-3 ✔ internal/cli/config_test.go::TestLoad_Invalid (+ TestLoad_InvalidMore)
+- E08-S02 AC-4 ✔ internal/cli/config_test.go::TestLoad_MissingKey
+- E08-S02 AC-5 ✔ internal/cli/config_test.go::TestInit
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
