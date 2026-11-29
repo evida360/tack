@@ -14,7 +14,7 @@
 - E03-S01 and E06-S05 DONE (2026-11-29). E06 DONE: `make demo-e06` green, `main` pushed at epic close.
 - E08-S02 DONE (2026-11-29). Notes for E08-S03: `newProvider` returns a local `builtProvider{Name; Kind}` until E03-S02 gives `*anthropicmsg.Provider` a `Stream`; then change its return type to `llm.Provider` (one edit in `internal/cli/factory.go`, E08-S02's file — the coordinator extends E08-S03's owned paths or applies it). `settings.IdleTimeout` is parsed but no provider Config takes it; the loop's `ModelIdleTimeout` is the likely consumer. Error mapping for doctor: `errNoConfig` → CP-SCR02-3; `*missingKeyError` → CP-SCR02-7; others → `configExit` (exit 2). Load order follows §12.8 (`$XDG_CONFIG_HOME` before `~/.config`); a missing key is reported to the caller (AC-4), only for the chosen provider.
 - E03-S02, E08-S03 and E08-S04 DONE (2026-11-29, ~04:10 UTC): `make vuln` passed once the owner fixed the network; merged in that order, then A-23. `tack doctor`, `tack run` and `tack chat` work on both wires.
-- IN PROGRESS: E03-S03 (builder B, `../tack-E03-S03`, branch `story/E03-S03-errors`) ∥ E08-S05 (builder A, `../tack-E08-S05`, branch `story/E08-S05-eval`). M1 then needs E03-S04, E03-S05 and E02-S05 (owner's cassette decision).
+- E03-S03 DONE (2026-11-29): the SDK error is not kept as the cause (its text holds the raw body); 402 and other unlisted 4xx stay `unknown`. IN PROGRESS: E08-S05 in parts (A-24, builder A, `../tack-E08-S05`). Next: E03-S04 (owned paths need `config.go` and `request.go`, see the E03-S04 note below). M1 then needs E03-S04, E03-S05 and E02-S05 (owner's cassette decision).
 - Copy gaps (owner): no catalogue line for a model-call failure other than auth/not found/network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
 - Note for E03-S05: E03-S02 binds reasoning and provider-data blocks to the requested model (ReplayFilter compares it), openaichat binds to the reported one; pick one rule. A refusal with a null category gives RefusalCategory "".
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
@@ -81,7 +81,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
 | E03-S01 | Client construction and request mapping | strong | E01 | DONE | docs/handoffs/E03-S01.md |
 | E03-S02 | Streaming and response assembly | strong | E03-S01 | DONE | docs/handoffs/E03-S02.md |
-| E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | IN PROGRESS | — |
+| E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | DONE | docs/handoffs/E03-S03.md |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
 | E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | NOT STARTED | — |
 | E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | DONE | docs/handoffs/E04-S01.md |
@@ -400,6 +400,12 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E08-S04 AC-5 ✔ examples/runner-seam/main_test.go::TestRunnerSeam, examples/callback-seam/main_test.go::TestCallbackSeam
 - E08-S04 AC-6 ✔ internal/cli/run_test.go::TestRun_NoInput
 - EC-CONC-02 ✔ internal/cli/chat_test.go::TestChat_Interrupt
+
+### E03-S03 (2026-11-29)
+- E03-S03 AC-1 ✔ provider/anthropicmsg/errors_test.go::TestStatusMapping
+- E03-S03 AC-2 ✔ provider/anthropicmsg/errors_test.go::TestMidStreamOverloaded
+- E03-S03 AC-3 ✔ provider/anthropicmsg/errors_test.go::TestRedaction
+- E03-S03 AC-4 ✔ provider/anthropicmsg/errors_test.go::TestEditedHistoryHint
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
