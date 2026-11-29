@@ -1,0 +1,16 @@
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-ws1","model":"google/gemini-3.8-flash","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"gen-ws1","model":"google/gemini-3.8-flash","choices":[{"index":0,"delta":{"annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com/a","title":"Tabriz weather"}}]},"finish_reason":null}]}
+
+data: {"id":"gen-ws1","model":"google/gemini-3.8-flash","choices":[{"index":0,"delta":{"content":"It is sunny in Tabriz. "},"finish_reason":null}]}
+
+data: {"id":"gen-ws1","model":"google/gemini-3.8-flash","choices":[{"index":0,"delta":{"content":"Source: https://example.com/a"},"finish_reason":null}]}
+
+data: {"id":"gen-ws1","model":"google/gemini-3.8-flash","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"gen-ws1","model":"google/gemini-3.8-flash","choices":[],"usage":{"prompt_tokens":30,"completion_tokens":14,"total_tokens":44}}
+
+data: [DONE]
+
