@@ -13,11 +13,8 @@
 - E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
 - E03-S01 and E06-S05 DONE (2026-11-29). E06 DONE: `make demo-e06` green, `main` pushed at epic close.
 - E08-S02 DONE (2026-11-29). Notes for E08-S03: `newProvider` returns a local `builtProvider{Name; Kind}` until E03-S02 gives `*anthropicmsg.Provider` a `Stream`; then change its return type to `llm.Provider` (one edit in `internal/cli/factory.go`, E08-S02's file — the coordinator extends E08-S03's owned paths or applies it). `settings.IdleTimeout` is parsed but no provider Config takes it; the loop's `ModelIdleTimeout` is the likely consumer. Error mapping for doctor: `errNoConfig` → CP-SCR02-3; `*missingKeyError` → CP-SCR02-7; others → `configExit` (exit 2). Load order follows §12.8 (`$XDG_CONFIG_HOME` before `~/.config`); a missing key is reported to the caller (AC-4), only for the chosen provider.
-- HELD ON `make vuln` (2026-11-29 ~04:00 UTC): vuln.go.dev answers 403 from this network (proxy.golang.org works); no story changes go.mod. Reviewed and committed on their branches, every other gate step green, merge once `make vuln` passes, in this order:
-  1. E03-S02 `story/E03-S02-stream` 22a1658.
-  2. E08-S03 `story/E08-S03-doctor` 6c3aa82 (the first commit's test sentinel looked like an API key to gitleaks; amended to `doctor-sentinel-key`).
-  3. E08-S04 `story/E08-S04-chat-run` d2f0669, ec135e6, 1a74713 (923 own lines, over the 400 limit; split by the coordinator into three commits of 396, 208 and 319 lines, each reviewed in full).
-- Coordinator edits after those merges (amendment): `newProvider` in `internal/cli/factory.go` returns `llm.Provider`; drop the `builtProvider` assertions and the "cannot stream yet" stop-gap in `doctor.go` and `run.go`; register `doctor`, `run` and `chat` in `commands()` in `internal/cli/cli.go`; merge `sayWithFA` into `sayFA`. Add `provider/anthropicmsg/stream.go` to E03-S03's owned paths (its `callError` seam).
+- E03-S02, E08-S03 and E08-S04 DONE (2026-11-29, ~04:10 UTC): `make vuln` passed once the owner fixed the network; merged in that order, then A-23. `tack doctor`, `tack run` and `tack chat` work on both wires.
+- Next: E03-S03 (needs E03-S02; owned paths extended by A-23) ∥ E08-S05 (needs E08-S04). M1 then needs E03-S04, E03-S05 and E02-S05 (owner's cassette decision).
 - Copy gaps (owner): no catalogue line for a model-call failure other than auth/not found/network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
 - Note for E03-S05: E03-S02 binds reasoning and provider-data blocks to the requested model (ReplayFilter compares it), openaichat binds to the reported one; pick one rule. A refusal with a null category gives RefusalCategory "".
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
@@ -83,7 +80,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | DONE | docs/handoffs/E02-S04.md |
 | E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
 | E03-S01 | Client construction and request mapping | strong | E01 | DONE | docs/handoffs/E03-S01.md |
-| E03-S02 | Streaming and response assembly | strong | E03-S01 | IN PROGRESS | — |
+| E03-S02 | Streaming and response assembly | strong | E03-S01 | DONE | docs/handoffs/E03-S02.md |
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | NOT STARTED | — |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
 | E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | NOT STARTED | — |
@@ -111,8 +108,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | DONE | docs/handoffs/E07-S04.md |
 | E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | DONE | docs/handoffs/E08-S01.md |
 | E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | DONE | docs/handoffs/E08-S02.md |
-| E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | IN PROGRESS | — |
-| E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | IN PROGRESS | — |
+| E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | DONE | docs/handoffs/E08-S03.md |
+| E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | DONE | docs/handoffs/E08-S04.md |
 | E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | NOT STARTED | — |
 | E09-S01 | Hook registry | medium | M1 | NOT STARTED | — |
 | E09-S02 | Permission rules and modes | strong | E09-S01 | NOT STARTED | — |
@@ -383,6 +380,27 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E08-S02 AC-4 ✔ internal/cli/config_test.go::TestLoad_MissingKey
 - E08-S02 AC-5 ✔ internal/cli/config_test.go::TestInit
 
+### E03-S02 (2026-11-29)
+- E03-S02 AC-1 ✔ provider/anthropicmsg/stream_test.go::TestStream_Text
+- E03-S02 AC-2 ✔ provider/anthropicmsg/stream_test.go::TestStream_ThinkingAndTool
+- E03-S02 AC-3 ✔ provider/anthropicmsg/stream_test.go::TestStream_ThinkingRoundTrip (byte for byte)
+- E03-S02 AC-4 ✔ provider/anthropicmsg/stream_test.go::TestStream_Refusal
+- E03-S02 AC-5 ✔ provider/anthropicmsg/stream_test.go::TestStream_CostFromProfile
+
+### E08-S03 (2026-11-29)
+- E08-S03 AC-1…AC-5 ✔ internal/cli/e2e_doctor_test.go::TestE2E5_Doctor/{ok,bad_key,unknown_model,no_tools,unreachable}
+- E08-S03 AC-6 ✔ internal/cli/doctor_test.go::TestDoctor_CostLines
+- E08-S03 AC-7 ✔ internal/cli/doctor_test.go::TestDoctor_NoKeyLeak
+
+### E08-S04 (2026-11-29)
+- E08-S04 AC-1 ✔ internal/cli/run_test.go::TestRun_JSON
+- E08-S04 AC-2 ✔ internal/cli/chat_test.go::TestChat_ToolAndFooter
+- E08-S04 AC-3 ✔ internal/cli/demotools_test.go::TestCalculator, TestClock
+- E08-S04 AC-4 ✔ internal/cli/chat_test.go::TestChat_Resume
+- E08-S04 AC-5 ✔ examples/runner-seam/main_test.go::TestRunnerSeam, examples/callback-seam/main_test.go::TestCallbackSeam
+- E08-S04 AC-6 ✔ internal/cli/run_test.go::TestRun_NoInput
+- EC-CONC-02 ✔ internal/cli/chat_test.go::TestChat_Interrupt
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -441,6 +459,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-20 | 2026-11-29 | E03-S01 | Reasoning/provider-data replay and tool input schemas are sent byte-for-byte with `param.Override` instead of `ToParam`/`ExtraFields`; the `Config.APIKey` comment says SDK v2 sends `Authorization: Bearer`; `New` passes `option.WithoutEnvironmentDefaults()` and `option.WithoutOpenTelemetry()` (§12.8; security, owner-approved) | `ToParam` reorders keys (breaks C.1 byte-for-byte and AD-2); `ExtraFields` writes keys in random map order (unstable cache prefix); without the env opt-out the SDK sent the host's `ANTHROPIC_API_KEY` to a configured base URL | Owner (security) + Coordinator |
 | A-21 | 2026-11-29 | E03-S01 | OpenTelemetry accepted as a transitive SDK dependency; indirect otel modules raised to v1.47.0 (DR-25) | AD-4 forbade otel; GO-2026-6975 in v1.33.0 | Owner |
 | A-22 | 2026-11-29 | E06-S05, E04-S07 | E06-S05 owns the sub-test `TestContextTooLong_CompactsOnce/compactNow compacts, then the call is retried` in `internal/loop/call_test.go` (rewritten by the coordinator from the builder's diff; was the stub-compactNow sub-test) | The E04-S07 sub-test asserted the placeholder `compactNow` | Coordinator (technical) |
+| A-23 | 2026-11-29 | E08-S02, E08-S03, E08-S04, E08-S01, E03-S03 | Coordinator after E03-S02: `builtProvider` in `internal/cli/factory.go` embeds `llm.Provider` (plus `Kind`); the "cannot stream yet" stop-gaps in `doctor.go`/`run.go` removed; `chat`, `doctor` and `run` registered in `commands()` (`internal/cli/cli.go`); `sayWithFA` folded into `sayFA`. E08-S04 landed as three commits (396, 208, 319 own lines). E03-S03 also owns `provider/anthropicmsg/stream.go` (its `callError` seam) | Stories could not edit `factory.go`/`cli.go` before `Stream` existed; E08-S04 exceeded 400 lines; error mapping lives in `Stream` | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |

@@ -2946,7 +2946,7 @@ Context pack: Appendix D.2, S-54, this epic's header.
 - **Network and context errors:** as in E02-S03.
 - **Redaction:** both APIKey and AuthToken are redacted.
 Depends on: E03-S02. Builder: medium.
-Owned paths: `provider/anthropicmsg/errors.go`, `provider/anthropicmsg/errors_test.go`.
+Owned paths: `provider/anthropicmsg/errors.go`, `provider/anthropicmsg/errors_test.go`, `provider/anthropicmsg/stream.go` (A-23).
 Context pack: §12.5.3, §15 EC-NET-*, EC-DATA-04, EC-SEC-01, Appendix D.2.
 **Scope** — In: error mapping and its tests. Out: retries (loop).
 **Acceptance Criteria**
@@ -5779,6 +5779,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-20 | 2026-11-29 | E03-S01 | Reasoning/provider-data replay and tool input schemas are sent byte-for-byte with `param.Override` instead of `ToParam`/`ExtraFields`; the `Config.APIKey` comment says SDK v2 sends `Authorization: Bearer`; `New` passes `option.WithoutEnvironmentDefaults()` and `option.WithoutOpenTelemetry()` (§12.8; security, owner-approved) | `ToParam` reorders keys (breaks C.1 byte-for-byte and AD-2); `ExtraFields` writes keys in random map order (unstable cache prefix); without the env opt-out the SDK sent the host's `ANTHROPIC_API_KEY` to a configured base URL | Owner (security) + Coordinator |
 | A-21 | 2026-11-29 | E03-S01 | OpenTelemetry accepted as a transitive SDK dependency; indirect otel modules raised to v1.47.0 (DR-25) | AD-4 forbade otel; GO-2026-6975 in v1.33.0 | Owner |
 | A-22 | 2026-11-29 | E06-S05, E04-S07 | E06-S05 owns the sub-test `TestContextTooLong_CompactsOnce/compactNow compacts, then the call is retried` in `internal/loop/call_test.go` (rewritten by the coordinator from the builder's diff; was the stub-compactNow sub-test) | The E04-S07 sub-test asserted the placeholder `compactNow` | Coordinator (technical) |
+| A-23 | 2026-11-29 | E08-S02, E08-S03, E08-S04, E08-S01, E03-S03 | Coordinator after E03-S02: `builtProvider` in `internal/cli/factory.go` embeds `llm.Provider` (plus `Kind`); the "cannot stream yet" stop-gaps in `doctor.go`/`run.go` removed; `chat`, `doctor` and `run` registered in `commands()` (`internal/cli/cli.go`); `sayWithFA` folded into `sayFA`. E08-S04 landed as three commits (396, 208, 319 own lines). E03-S03 also owns `provider/anthropicmsg/stream.go` (its `callError` seam) | Stories could not edit `factory.go`/`cli.go` before `Stream` existed; E08-S04 exceeded 400 lines; error mapping lives in `Stream` | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
