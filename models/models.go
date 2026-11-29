@@ -95,6 +95,9 @@ func (r *Registry) With(profiles ...Profile) (*Registry, error) {
 	return NewRegistry(out...)
 }
 
+// Profiles returns a copy of the registry's profiles in registration order (CCR-03).
+func (r *Registry) Profiles() []Profile { return append([]Profile(nil), r.profiles...) }
+
 // Lookup returns the most specific profile for a wire kind (llm.KindOf(provider)) and a model id:
 // an exact Match beats a pattern, a longer literal prefix beats a shorter one, and a named wire beats "*".
 // Without a match it returns Generic().

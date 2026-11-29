@@ -222,3 +222,21 @@ func TestSeed_ClaudeOpus55(t *testing.T) {
 		t.Fatalf("effort map (-want +got):\n%s", diff)
 	}
 }
+
+func TestRegistry_Profiles(t *testing.T) {
+	// CCR-03
+	a := models.Profile{ID: "a", Wire: "openaichat", Match: "a-*"}
+	b := models.Profile{ID: "b", Wire: "*", Match: "b"}
+	r, err := models.NewRegistry(a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.Profiles()
+	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "b" {
+		t.Fatalf("Profiles() = %+v, want a then b", got)
+	}
+	got[0].ID = "changed"
+	if r.Profiles()[0].ID != "a" {
+		t.Fatal("Profiles() must return a copy")
+	}
+}

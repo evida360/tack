@@ -432,6 +432,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 |---|---|---|---|---|---|
 | CCR-01 | 2026-11-28 | E04-S01 | C.13 `run.go` `finish`: a panic in `closeSession` or `recordMetrics` is recovered inside `finish`, so the terminal event is still emitted (FailInternal if none) | Accepted (coordinator): §12.5.1 guarantees exactly one terminal event | 9a05d31 (BLUEPRINT C.13 amended in the same commit) |
 | CCR-02 | 2026-11-28 | E04-S01 | C.13 request validation: negative `Budget.PerTool` values are rejected like the scalar budget fields (V7) | Accepted (coordinator): V7 already says budget fields are non-negative | 9a05d31 (BLUEPRINT C.13 amended in the same commit) |
+| CCR-03 | 2026-11-29 | E08-S05 | C.7 `models.Registry` gains `Profiles() []Profile` (a copy, registration order) | Accepted (coordinator): AC-5 `tack models` lists every profile and the registry had no accessor; additive, no golden change (models.go is not in the FF-09 golden) | this commit (BLUEPRINT C.7 amended) |
 
 ## Deviations and amendments (mirrors BLUEPRINT §18.6)
 | A-nn | Date | Story | What changed | Why | Approved by |
@@ -460,6 +461,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-21 | 2026-11-29 | E03-S01 | OpenTelemetry accepted as a transitive SDK dependency; indirect otel modules raised to v1.47.0 (DR-25) | AD-4 forbade otel; GO-2026-6975 in v1.33.0 | Owner |
 | A-22 | 2026-11-29 | E06-S05, E04-S07 | E06-S05 owns the sub-test `TestContextTooLong_CompactsOnce/compactNow compacts, then the call is retried` in `internal/loop/call_test.go` (rewritten by the coordinator from the builder's diff; was the stub-compactNow sub-test) | The E04-S07 sub-test asserted the placeholder `compactNow` | Coordinator (technical) |
 | A-23 | 2026-11-29 | E08-S02, E08-S03, E08-S04, E08-S01, E03-S03 | Coordinator after E03-S02: `builtProvider` in `internal/cli/factory.go` embeds `llm.Provider` (plus `Kind`); the "cannot stream yet" stop-gaps in `doctor.go`/`run.go` removed; `chat`, `doctor` and `run` registered in `commands()` (`internal/cli/cli.go`); `sayWithFA` folded into `sayFA`. E08-S04 landed as three commits (396, 208, 319 own lines). E03-S03 also owns `provider/anthropicmsg/stream.go` (its `callError` seam) | Stories could not edit `factory.go`/`cli.go` before `Stream` existed; E08-S04 exceeded 400 lines; error mapping lives in `Stream` | Coordinator (technical) |
+| A-24 | 2026-11-29 | E08-S05 | Built and committed in three parts in one worktree: S05a scenarios + runner (AC-2, AC-3), S05b report + suite + `eval` command (AC-1, AC-4), S05c `tack models` (AC-5, CCR-03). Conventions: `tack eval --out <dir>` (default `eval-out/`, already in .gitignore) holds `report.json` and `report.md`; `--models` is a comma list of `<provider>/<model>` names from the configuration, and `scripted` selects the scripted provider | Estimated ~670 own lines (over 400); the story did not say where reports go or what `--models` holds | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
