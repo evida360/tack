@@ -90,7 +90,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E03-S02 | Streaming and response assembly | strong | E03-S01 | DONE | docs/handoffs/E03-S02.md |
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | DONE | docs/handoffs/E03-S03.md |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | DONE | docs/handoffs/E03-S04.md |
-| E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | NOT STARTED | — |
+| E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | IN PROGRESS | — |
 | E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | DONE | docs/handoffs/E04-S01.md |
 | E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | DONE | docs/handoffs/E04-S02.md |
 | E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | DONE | docs/handoffs/E04-S03.md |
