@@ -2108,6 +2108,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 6 | E15 Shell and sandbox | Bash, background processes, sandbox, the coding pack | E14-S01; E14-S03 and E14-S05 for S04 | 4 | L | Running commands safely |
 | 7 | E16 Checkpoints, instructions, `tack code` | Rewind, AGENTS.md/CLAUDE.md, coding CLI, coding benchmark | E14-S03, E15-S04, M2 | 5 | L | Closes M3 |
 | 8 | E17 M3 follow-ups | Plan-mode exit, interruptible prompts, agent aliases, root ignore files, fail-safe OpenWorld, unsandboxed note | E16 | 4 | S | Gaps found while building M3 (A-40); before `v0.3.0` |
+| 9 | E18 Hook and listing fixes | Claude Code hook decisions, safe model ids | E09, E08 | 2 | S | Bugs found reviewing M3 (A-42); before `v0.3.0` |
 
 ### 16.2 Milestones (sprints)
 
@@ -5663,6 +5664,39 @@ Owned paths: `eval/report.go`, `eval/report_test.go`, `internal/cli/eval.go`, `i
 
 **Definition of Done (E17)** — All four stories DONE with evidence; `make demo-e17` (script by the coordinator) runs the E17 tests and ends with `demo e17: ok`; `m3` pushed.
 
+## E18 — Hook and listing fixes (A-42)
+**Goal** — Fix two bugs found while reviewing M3, before `v0.3.0`. Added by the coordinator with the owner's approval (2026-11-30). No new catalogue lines.
+
+### E18-S01 — Command hooks read Claude Code's permission decisions
+**Story** — As **P4**, I want my existing Claude Code PreToolUse guard scripts to block tools in tack, so that a guard never fails open.
+**Context** — E09-S03 (`hook/command`), PROGRESS follow-up "current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision`". The contract `hook/hook.go` is unchanged.
+- stdout JSON `{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "<r>"}}` → `Output{Decision: Block, Reason: <r>}`. When both the legacy `"decision": "block"` and `permissionDecision` are present, either one blocks; the reason is `permissionDecisionReason`, else `reason`. `"allow"` and `"ask"` leave the decision to tack's own permission rules (Continue).
+- The stdin payload adds `tool_use_id` (from `Input.ToolCallID`, tool events only) and `cwd` (the directory the command runs in). `transcript_path` and `permission_mode` are not sent (tack has no transcript file, and `hook.Input` carries no mode).
+- Update the `New` doc comment.
+Depends on: E09. Builder: medium.
+Owned paths: `hook/command/command.go`, `hook/command/command_test.go`.
+**Acceptance Criteria**
+- AC-1 A command printing `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no rm"}}` and exiting 0 → Block with reason `no rm`.
+- AC-2 `permissionDecision` `allow` or `ask` → Continue (zero Decision); legacy `"decision":"block"` still blocks.
+- AC-3 A PreToolUse payload has `tool_use_id` equal to `Input.ToolCallID` and a non-empty `cwd`; a UserPromptSubmit payload has no `tool_use_id`.
+- AC-4 Integration: a PreToolUse command hook that denies through `permissionDecision` stops a scripted Bash call through `tack.Agent`; the model receives the reason.
+**Tests** — `command_test.go::TestCommand_PermissionDecisionDeny`, `TestCommand_PermissionDecisionAllowAsk`, `TestCommand_PayloadToolUseIDAndCwd`, `TestCommand_AgentDeny`.
+**Story DoD** — Default DoD.
+
+### E18-S02 — `tack models` prints only safe characters
+**Story** — As **P1**, I want `tack models --remote` to strip control characters from model ids and names a server returns, so that a hostile or broken listing cannot drive my terminal.
+**Context** — E08-S05 (`tack models`, CCR-03), PROGRESS follow-up "`tack models --remote` prints ids unsanitised".
+- Every remote string printed (ids, and any other field shown) drops runes for which `unicode.IsControl` is true and the escape-sequence introducer ESC (U+001B) with it; tabs and newlines are dropped too, so one id stays one line. An id that becomes empty is skipped.
+Depends on: E08-S05. Builder: medium.
+Owned paths: `internal/cli/models.go`, `internal/cli/models_test.go`.
+**Acceptance Criteria**
+- AC-1 A remote listing (httptest) with ids `"a\x1b[31mb"`, `"c\nd"` and `"\x07"` prints `a[31mb` and `cd` on their own lines and nothing for the third.
+- AC-2 Ordinary ids (`google/gemini-3.8-flash`, Persian text) print unchanged.
+**Tests** — `models_test.go::TestModels_RemoteStripsControl`, `TestModels_RemotePlainUnchanged`.
+**Story DoD** — Default DoD.
+
+**Definition of Done (E18)** — Both stories DONE with evidence; `make demo-e18` (script by the coordinator) ends with `demo e18: ok`; `m3` pushed.
+
 ---
 
 ## 18. Session Protocol
@@ -5900,6 +5934,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-39 | 2026-11-29 | E16-S05 | E16-S05 also owns `eval/scenario.go`, `eval/runner.go` and `eval/scenario_test.go`. The story's `eval.Options` is `eval.Config` (A-24): `RunCommand` goes there, with one more field `NewCodingTools func(ctx context.Context, dir string, mode permission.Mode) ([]tool.Tool, func() error, error)` (exact shape the builder's choice) supplied by `internal/cli/eval_coding.go`, so `eval` stays free of `os/exec`, the sandbox and the CLI's pack wiring | The scenario types and the runner live in files the story did not list; `eval` is confined from `internal/cli` (R5) | Coordinator (technical) |
 | A-40 | 2026-11-29 | E17 | New epic E17 (M3 follow-ups, 4 stories) added before `v0.3.0`: plan-mode exit and interruptible prompts in `tack code`, agent model aliases, parent ignore files in walk, fail-safe OpenWorld for the agent tool, unsandboxed note in the eval report | Gaps recorded in PROGRESS while building M3; the owner chose to build them (2026-11-29) and deferred the tag | Owner |
 | A-41 | 2026-11-29 | E17-S03 | E17-S03 also owns `subagent/subagent_test.go`, only to make its `parent(...)` helper pass `WithParentTools(cfg.Tools...)`; the E10-S01 assertions are unchanged | The new fail-safe default wraps the child's answer when parent tools are unknown | Coordinator (technical) |
+| A-42 | 2026-11-30 | E18 | New epic E18 (2 stories): command hooks read `hookSpecificOutput.permissionDecision` and send `tool_use_id` and `cwd`; `tack models --remote` strips control characters | A Claude Code guard script's deny was ignored (fails open); remote ids reached the terminal raw | Owner |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |

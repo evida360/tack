@@ -70,6 +70,7 @@
 | E15 | Shell and sandbox | M3 | DONE | `make demo-e15` ✔ 2026-11-29 | |
 | E16 | Checkpoints, instructions and `tack code` | M3 | DONE | `make demo-e16` ✔ 2026-11-29 | |
 | E17 | M3 follow-ups (A-40) | M3 | DONE | `make demo-e17` ✔ 2026-11-29 | Demo script by the coordinator |
+| E18 | Hook and listing fixes (A-42) | M3 | IN PROGRESS | — | |
 
 ## Story status
 One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from the handoff) go under the epic heading below when a story is DONE.
@@ -162,6 +163,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E17-S02 | Glob and Grep honour ignore files above the search path | medium | E14 | DONE | docs/handoffs/E17-S02.md |
 | E17-S03 | The agent tool is OpenWorld unless the parent's tools are known | medium | E10 | DONE | docs/handoffs/E17-S03.md |
 | E17-S04 | The eval report says when commands ran without a sandbox | medium | E16-S05 | DONE | docs/handoffs/E17-S04.md |
+| E18-S01 | Command hooks read Claude Code's permission decisions | medium | E09 | IN PROGRESS | — |
+| E18-S02 | `tack models` prints only safe characters | medium | E08-S05 | IN PROGRESS | — |
 
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.
@@ -641,6 +644,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-39 | 2026-11-29 | E16-S05 | E16-S05 also owns `eval/scenario.go`, `eval/runner.go` and `eval/scenario_test.go`. The story's `eval.Options` is `eval.Config` (A-24): `RunCommand` goes there, with one more field `NewCodingTools func(ctx context.Context, dir string, mode permission.Mode) ([]tool.Tool, func() error, error)` (exact shape the builder's choice) supplied by `internal/cli/eval_coding.go`, so `eval` stays free of `os/exec`, the sandbox and the CLI's pack wiring | The scenario types and the runner live in files the story did not list; `eval` is confined from `internal/cli` (R5) | Coordinator (technical) |
 | A-40 | 2026-11-29 | E17 | New epic E17 (M3 follow-ups, 4 stories) added before `v0.3.0`: plan-mode exit and interruptible prompts in `tack code`, agent model aliases, parent ignore files in walk, fail-safe OpenWorld for the agent tool, unsandboxed note in the eval report | Gaps recorded in PROGRESS while building M3; the owner chose to build them (2026-11-29) and deferred the tag | Owner |
 | A-41 | 2026-11-29 | E17-S03 | E17-S03 also owns `subagent/subagent_test.go`, only to make its `parent(...)` helper pass `WithParentTools(cfg.Tools...)`; the E10-S01 assertions are unchanged | The new fail-safe default wraps the child's answer when parent tools are unknown | Coordinator (technical) |
+| A-42 | 2026-11-30 | E18 | New epic E18 (2 stories): command hooks read `hookSpecificOutput.permissionDecision` and send `tool_use_id` and `cwd`; `tack models --remote` strips control characters | A Claude Code guard script's deny was ignored (fails open); remote ids reached the terminal raw | Owner |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
