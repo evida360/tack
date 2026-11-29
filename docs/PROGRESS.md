@@ -4,34 +4,39 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **M1 is done on `main`** (E00-E08; the last M1 commit is 7090849, 2026-11-29). The review's first round is committed as dac5e20 (2026-12-01). The epic table below shows E09-E16 as NOT STARTED because their work is on the branches `m2` (E09-E13) and `m3` (E14-E16, plus fix epics E17-E29), not on `main` (docs/review/BRIEF.md).
-- The `v0.1.0` tag is not created: the owner deferred it on 2026-11-29. M1's live runs are recorded below.
-- **The post-implementation review is in progress.** Report: `docs/review/main.md` (findings, round tasks, live-check ledger). Approved behaviour changes are the A-R amendments A-R01...A-R31 in BLUEPRINT §18.6 (mirrored in the amendments table below; A-R10...A-R31 cover rounds 2 and 3). Review rounds 2 and 3 are not committed yet.
-- Gate before the review (2026-11-30, base 7090849): `make check` green in 26 s, coverage 90.1%, no vulnerabilities, no leaks (docs/review/main.md).
-- Cassettes: five families are fully synthetic and three are partly recorded; the list is under "Synthetic cassettes still to record". Three `openrouter-gemini` cases fail C.12 on live answers and stay synthetic.
-- Blockers: none recorded. What waits on the owner is under "Owner items".
+- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave: E10-S01 (builder G, Opus) ∥ E09-S01 (B) ∥ E11-S01 (A) ∥ E13-S01 (C).
+- Milestone: none reached. Next: M1 (v0.1.0) after E08.
+- E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
+- READY now also (after E04-S02): E04-S04, E04-S05, E04-S06, E04-S07 (strong), E06-S03 (strong).
+- READY now (wave 2, §16.3): E02-S01, E02-S02, E03-S01, E04-S01, E05-S01, E06-S01, E06-S04, E07-S01, and E08-S01 (wave 3, after E01). Critical path first: E05-S01 → E05-S03 and E04-S01 → E04-S02.
+- E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
-
-### M1 live runs (2026-11-29)
+- E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
+- E03-S01 and E06-S05 DONE (2026-11-29). E06 DONE: `make demo-e06` green, `main` pushed at epic close.
+- E08-S02 DONE (2026-11-29). Notes for E08-S03: `newProvider` returns a local `builtProvider{Name; Kind}` until E03-S02 gives `*anthropicmsg.Provider` a `Stream`; then change its return type to `llm.Provider` (one edit in `internal/cli/factory.go`, E08-S02's file — the coordinator extends E08-S03's owned paths or applies it). `settings.IdleTimeout` is parsed but no provider Config takes it; the loop's `ModelIdleTimeout` is the likely consumer. Error mapping for doctor: `errNoConfig` → CP-SCR02-3; `*missingKeyError` → CP-SCR02-7; others → `configExit` (exit 2). Load order follows §12.8 (`$XDG_CONFIG_HOME` before `~/.config`); a missing key is reported to the caller (AC-4), only for the chosen provider.
+- E03-S02, E08-S03 and E08-S04 DONE (2026-11-29, ~04:10 UTC): `make vuln` passed once the owner fixed the network; merged in that order, then A-23. `tack doctor`, `tack run` and `tack chat` work on both wires.
+- E03-S03 DONE (2026-11-29): the SDK error is not kept as the cause (its text holds the raw body); 402 and other unlisted 4xx stay `unknown`.  E03-S04 DONE (2026-11-29): server tools a profile does not list are dropped silently; `llm.ServerTool.Options` is not mapped; V-10 (OpenRouter cost) open, for the owner's live recording. E03 now needs only E03-S05 (cassettes, same owner decision as E02-S05, OQ-07).
+- E08 DONE (2026-11-29): E08-S05 merged (A-24, A-26), `make demo-e08` green, `main` pushed at epic close. **M1 still needs:** E02-S05 and E03-S05 (cassettes, OQ-07), the owner's live `tack doctor` and one live `tack eval` on three models with `--max-usd 5` (report path and costs recorded here), V-10 and V-14 checked live, then CHANGELOG and tag `v0.1.0`. Follow-ups: `tack models --remote` prints ids unsanitised (strip control characters); the offline suite cannot exercise compaction or real skills. M1 then needs E03-S04, E03-S05 and E02-S05 (owner's cassette decision).
 - M1 live runs, self-hosted model (2026-11-29, coordinator on the owner's endpoint; run from the helper VM `evida-desk`, not the owner's Mac): Qwen 3.8 27B Q4_K_M on llama.cpp (`n_ctx` 65536), provider `qwen`, wire openai-chat, dialect `llamacpp`.
   - `tack doctor`: all ✔ (configuration, network 9 ms, credentials, model, tool calling); cost not reported (CP-SCR02-14).
   - `tack eval` suite v1, reps 3, live: **15/20 = 75.0%** (M-3.1 target for local Qwen ≥ 70% ✔); median turns 2.0; p95 latency 4618 ms; cache-read share 77.2%; structured output 66.7% (M-3.2 target applies to Claude/Gemini). Report on the VM: `~/tack-run/eval-qwen/report.{json,md}`.
   - Failures: 4 × final answer missing an expected word (the model answered in the other language or paraphrased the tool result: benign-request, parallel-weather, parallel-mixed-tools, single-tool-weather); 1 × `structured-recursive-tree` → `agent_unavailable` after retries — likely llama.cpp rejecting the recursive `$ref` grammar; the `selfhosted/qwen` profile may need `noSchemaRefCycles: true` (check the server error before changing it).
   - Profile note: `selfhosted/qwen` assumes contextWindow 32768; this server runs 65536 (hosts override with `Registry.With`).
+  - Still needed for M1: live `tack eval` on two more models (Claude, Gemini via OpenRouter, `--max-usd 5`) with the owner's keys.
+- E02 and E03 DONE (2026-11-29): E02-S05 and E03-S05 merged (A-27 fixed a rate_limit_error event that C.12 caught), `llamacpp-qwen` (9 cases) and `llamacpp-messages` (6 cases) recorded live from the self-hosted Qwen, demos e02/e03 green, `main` pushed. **M1 left (owner):** record `openrouter-gemini` with an OpenRouter key ($1; same `TACK_RECORD` procedure, see docs/handoffs/E02-S05.md), live `tack eval` on Claude and Gemini via OpenRouter (`--max-usd 5`), check V-10 and V-14, then CHANGELOG and tag `v0.1.0`.
 - M1 live runs, OpenRouter (2026-11-29, coordinator from the owner's Mac with the owner's key; OpenRouter answers 403 to the helper VM's IP):
   - `tack doctor`: all ✔ on `openrouter/google/gemini-3.8-flash` (cost $0.000436) and on `openrouter-claude/anthropic/claude-sonnet-5-5` (cost not read, see V-10).
   - `openrouter-gemini` recorded live: 11 cases (text_simple, text_persian, tool_call_single, tool_call_parallel, tool_result_roundtrip, tool_no_args, usage_cache, usage_cost_reported, reasoning_stream, reasoning_replay, image_input). Three live answers failed C.12 and stay synthetic (raw recordings kept in the ignored `eval-out/m1/openrouter-gemini-failed-recordings/`): `max_tokens_stop` (Gemini spends the whole budget on reasoning, no text), `reasoning_tool_interleaved` (a tool call with no reasoning first), `server_web_search` (reasoning and text arrive before `server_tool_use`). Each needs a C.12 decision (CCR to `llm/providertest`): allow reasoning-only output on max_tokens, make the interleaved case tolerate no reasoning, and accept text before server_tool_use.
   - `tack eval` suite v1, reps 3, `--max-usd 5`: **Gemini 3.8 Flash 17/20 = 85.0%** (target ≥ 80% ✔, $0.0702, p95 14.4 s, structured 100%); **Claude Sonnet 5.5 19/20 = 95.0%** (target ≥ 90% ✔, cost unknown (V-10), p95 6.1 s, structured 100%, M-3.2 ✔); with Qwen 75% (target ≥ 70% ✔). All failures are a missing expected word in the final answer. Reports in the ignored `eval-out/m1/{openrouter,qwen}/report.{json,md}`.
   - M1 DONE (2026-11-29): A-28 reads the reported cost; CHANGELOG `Unreleased` lists the M1 scope; `main` pushed. The owner deferred the `v0.1.0` tag.
-
-### Notes carried forward
 - Copy gaps (owner): no catalogue line for a model-call failure other than auth/not found/network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
 - Note for E03-S05: E03-S02 binds reasoning and provider-data blocks to the requested model (ReplayFilter compares it), openaichat binds to the reported one; pick one rule. A refusal with a null category gives RefusalCategory "".
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
 - Notes for later: `hook/hook.go` `Output.Decision` comment should say a PreCompact Block skips compaction (comment-only, contract file; not yet applied). FF-17 assumes one segment per run; with compaction, check append-only per segment.
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
-
-### Process
+- Resume order after the reset: E04-S07 (strong; must call `r.idleExpired`, see E04-S05 note) → E04-S08 (strong) → E04 close (demo + push); in parallel E06-S03 (strong, needs the E02-S02 invalid-JSON note) and E03-S01 (strong, lane B). E02-S05 waits for the owner's cassette decision. Builders were persistent subagents of this session; a new session starts fresh builders (D-team Sonnet for medium, Opus for strong) per this file and the handoffs.
+- Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
+- Blockers: none. `origin/main` is at 7129a79 (E00 close); later E01 commits are local until E01 closes.
 - Process note: no `gh` CLI on the owner's machine; the coordinator merges stories locally (fast-forward of a single squashed commit onto `main`) and pushes `main` after the owner's approval. The owner allowed the coordinator to commit at its discretion and to push at the close of each epic (2026-11-28).
 - Process note (owner, 2026-11-28): no pull requests; story commits go straight to `main` (local fast-forward), pushed at each epic close. A leftover remote branch `story/E00-S04-ci` (one handoff-only commit, no PR) awaits the owner's deletion.
 - Owner rules for coordinator sessions (2026-11-28; a new session must have the owner restate the commit permission, because the owner's global rules otherwise require approval per commit):
@@ -47,13 +52,13 @@
 |---|---|---|---|---|---|
 | E00 | Foundation | — | DONE | `make demo-e00` ✔ 2026-11-28 (coordinator) | Pushed at epic close; E00-S04 AC-1/AC-2 checked on GitHub |
 | E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
-| E02 | OpenAI-compatible provider | M1 | DONE | `make demo-e02` ✔ 2026-11-29 | llamacpp-qwen and 11 openrouter-gemini cases recorded live; other families synthetic (V-08) |
-| E03 | Anthropic Messages provider | M1 | DONE | `make demo-e03` ✔ 2026-11-29 | llamacpp-messages recorded live; OpenRouter Claude and Ollama families synthetic (V-08) |
+| E02 | OpenAI-compatible provider | M1 | DONE (openrouter-gemini recording pending, V-08) | `make demo-e02` ✔ 2026-11-29 | llamacpp-qwen recorded live |
+| E03 | Anthropic Messages provider | M1 | DONE (OpenRouter Claude recording pending, V-08) | `make demo-e03` ✔ 2026-11-29 | llamacpp-messages recorded live |
 | E04 | Agent loop | M1 | DONE | `make demo-e04` ✔ 2026-11-29 | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E06 | Sessions and context | M1 | DONE | `make demo-e06` ✔ 2026-11-29 | |
 | E07 | Skills and prompt profiles | M1 | DONE | `make demo-e07` ✔ 2026-11-28 (coordinator) | Epic-level test `skill/agent_test.go::TestAgent_LoadSkill`; demo script by the coordinator (§17.0) |
-| E08 | CLI, doctor, eval and examples | M1 | DONE | `make demo-e08` ✔ 2026-11-29 | M1 live runs on Qwen, Gemini and Claude recorded in Current position |
+| E08 | CLI, doctor, eval and examples | M1 | DONE (owner's live M1 runs pending) | `make demo-e08` ✔ 2026-11-29 | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
 | E10 | Subagents | M2 | NOT STARTED | — | |
 | E11 | MCP client | M2 | NOT STARTED | — | |
@@ -120,20 +125,20 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | DONE | docs/handoffs/E08-S03.md |
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | DONE | docs/handoffs/E08-S04.md |
 | E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | DONE | docs/handoffs/E08-S05.md |
-| E09-S01 | Hook registry | medium | M1 | NOT STARTED | — |
+| E09-S01 | Hook registry | medium | M1 | IN PROGRESS | — |
 | E09-S02 | Permission rules and modes | strong | E09-S01 | NOT STARTED | — |
 | E09-S03 | Command hooks (Claude-Code-compatible) | medium | E09-S01 | NOT STARTED | — |
 | E09-S04 | Settings files for the CLI | medium | E09-S02, E09-S03 | NOT STARTED | — |
-| E10-S01 | Agent tool and spawning | strong | M1 | NOT STARTED | — |
+| E10-S01 | Agent tool and spawning | strong | M1 | IN PROGRESS | — |
 | E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | NOT STARTED | — |
 | E10-S03 | Parallel subagents and limits | medium | E10-S01 | NOT STARTED | — |
-| E11-S01 | MCP servers as tools | medium | M1 | NOT STARTED | — |
+| E11-S01 | MCP servers as tools | medium | M1 | IN PROGRESS | — |
 | E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | NOT STARTED | — |
 | E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | NOT STARTED | — |
 | E12-S01 | WebFetch with an SSRF guard | strong | M1 | NOT STARTED | — |
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | NOT STARTED | — |
 | E12-S03 | Provider-native web search | medium | E12-S01, E02-S04, E03-S04 | NOT STARTED | — |
-| E13-S01 | Ask the user | medium | M1 | NOT STARTED | — |
+| E13-S01 | Ask the user | medium | M1 | IN PROGRESS | — |
 | E13-S02 | Plan mode | medium | E09-S02 | NOT STARTED | — |
 | E13-S03 | Task list | medium | M1 | NOT STARTED | — |
 | E14-S01 | Workspace confinement and the coding pack skeleton | strong | M2 | NOT STARTED | — |
@@ -448,11 +453,11 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | V-04 | `actions/setup-go@v7`, `golangci/golangci-lint-action@v9` current; Free-plan minutes for the org (A-8) | E00-S04 | 2026-11-28 | ✔ (actions) | setup-go v7.1.0, golangci-lint-action v9.3.0, checkout v5 valid (v7 latest); Free-plan minutes: owner |
 | V-05 | GitHub, proxy.golang.org and OpenRouter reachable from the owner's network; `GOPROXY` fallback works (EC-IR-01) | E00-S01 | 2026-11-28 | ✔ | GitHub, proxy.golang.org, goproxy.io and openrouter.ai reachable without VPN; the VPN case was not tested |
 | V-06 | `go-cmp` latest tag | E01 | 2026-11-28 | ✔ | v0.7.0 (added test-only by E01-S01) |
-| V-07 | OpenRouter field names: `reasoning`, `reasoning_details`, `usage.cost`, `cache_control`, error bodies | E02 | 2026-11-29 | partial ✔ | Seen live: `reasoning_details` and `usage.cost` in the 11 recorded `openrouter-gemini` cases (reasoning_stream, reasoning_replay, usage_cost_reported); `cache_control` content parts accepted (HTTP 200) and Claude's cache reads grew per tool turn (docs/review/main.md live ledger, 2026-12-01). Not verified live: OpenRouter's own error bodies (`openrouter-claude` and the error cases are synthetic) and `provider` / `openrouter:web_search` (`server_web_search` failed C.12 and stays synthetic) |
+| V-07 | OpenRouter field names: `reasoning`, `reasoning_details`, `usage.cost`, `cache_control`, error bodies | E02 | | | |
 | V-08 | Synthetic cassettes replaced by recorded ones (each listed in PROGRESS) | E02-S05, E03-S05 | 2026-11-29 | partial | Recorded live from the owner's self-hosted Qwen 3.8 27B (llama.cpp behind Caddy, from the helper VM): `provider/openaichat/testdata/cassettes/llamacpp-qwen/` 9 cases (text_simple, text_persian, max_tokens_stop, tool_call_single, tool_result_roundtrip, tool_no_args, reasoning_stream, reasoning_replay, reasoning_tool_interleaved) and `provider/anthropicmsg/testdata/cassettes/llamacpp-messages/` 6 cases (text_simple, text_persian, max_tokens_stop, tool_call_single, tool_result_roundtrip, tool_no_args); no key or host in the files. Still synthetic: openaichat `openrouter-gemini/*` (27), `openrouter-claude/*` (27), `vllm-qwen/*` (22), `ollama-qwen/*` (22), `e2e-openrouter-gemini/run.json`; anthropicmsg `openrouter-anthropic-sonnet55/*` (26 incl. `e2e1`), `ollama-messages/*` (19). 13 fault cases per family stay synthetic by design (tool_id_missing, tool_args_invalid_json, usage_missing, refusal, error_auth … reset_before_bytes). M1 needs `openrouter-gemini` recorded (owner's OpenRouter key, $1) |
-| V-09 | anthropic-sdk-go v2 version and the Appendix D.2 symbols | E03 | 2026-11-28 | ✔ | v2.0.0 pinned (there is no v2.0.1; v2.15.0 exists); every D.2 symbol exists; differences and SDK environment behaviour in docs/handoffs/E03-S01.md; re-checked for the stream symbols on 2026-11-29 (E03-S02) |
+| V-09 | anthropic-sdk-go v2 version and the Appendix D.2 symbols | E03 | | | |
 | V-10 | Whether OpenRouter's Anthropic-compatible endpoint reports cost in usage | E03-S04 | 2026-11-29 | ✔ yes | `/api/v1/messages` usage carries `cost` (USD) and `cost_details`; read since A-28 (live doctor on Claude: $0.002022) |
-| V-11 | Anthropic direct API availability for the owner's accounts; gateway endpoints (INT-anthropic, INT-gateway) | E03-S05 | not run | — | Needs the owner's provider dashboards and a live call. No Anthropic direct key or gateway endpoint was used: M1's live runs went through OpenRouter and the self-hosted server. BLUEPRINT INT-anthropic records the direct API as not available to Iranian accounts (S-08, 2026-11-28) |
+| V-11 | Anthropic direct API availability for the owner's accounts; gateway endpoints (INT-anthropic, INT-gateway) | E03-S05 | | | |
 | V-12 | jsonschema-go `For`, `Resolve`, `Validate` signatures (Appendix D.3) | E05-S01 | 2026-11-28 | ✔ | v0.4.3 pinned; signatures as in D.3; options types `*jsonschema.ForOptions`, `*jsonschema.ResolveOptions` |
 | V-13 | yaml v4 `Unmarshal` (Appendix D.4) | E07-S01 | 2026-11-28 | ✔ | `go.yaml.in/yaml/v4` v4.0.0; `Unmarshal(in []byte, out any) error` |
 | V-14 | OpenRouter `GET /models` shape | E08-S05 | 2026-11-29 | ✔ | `{"data":[{"id":…, "context_length":…, …}]}`, 475 models; matches `tack models --remote` |
@@ -546,34 +551,13 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-R65 | 2026-12-02 | E08-S05 (owner follow-up) | Eval final-answer checks normalise the answer and each term the same way (case-fold; Arabic ي/ى/ك to Persian ی/ک; ZWNJ and tatweel removed; Persian and Arabic-Indic digits to ASCII and ٪ to %; full-width forms and whitespace folded). A `finalContains` entry may be an array of alternatives, one of which must appear (`eval.AnyOf` in Go). The v1 scenarios accept honest equivalents for terms a correct answer can phrase differently (for example «آفتابی», «آفتاب» or sunny; "10 percent", "10%" or «۱۰٪») ; `parallel-weather` now also checks the tools' answers; an empty alternative is rejected. A new `"answered": true` expectation (benign-request) requires a non-empty, unrefused answer instead of a keyword. Fake tools and expected tool-call inputs normalise string values the same way and accept the honest Persian and English forms (Tehran/«تهران» and so on), while other values still fail. report.json and report.md keep each failed rep's final answer, cut to 300 runes. Live, suite v1 then passed 20/20 on Claude Sonnet 5.5, 19/20 on Gemini 3.8 Flash (a real time error) and 20/20 on Qwen 3.8 27B (2026-12-02) | Live runs on all three models failed mostly on wording, not substance, which made the quality number noisy | Owner + Coordinator (review) |
 
 ## Synthetic cassettes still to record (V-08)
-Counts are files with `"synthetic": true` out of the files in the family directory (checked 2026-12-01). The conformance run logs `synthetic cassette: <family>/<case>` for each.
-
-| Family | Wire | Synthetic / files | State | Recorded by | Date |
-|---|---|---|---|---|---|
-| `vllm-qwen` | openaichat | 22 / 22 | fully synthetic | not recorded | — |
-| `ollama-qwen` | openaichat | 22 / 22 | fully synthetic | not recorded | — |
-| `openrouter-claude` | openaichat | 27 / 27 | fully synthetic | not recorded | — |
-| `e2e-openrouter-gemini` | openaichat | 1 / 1 | synthetic E2E-1 run | not recorded | — |
-| `ollama-messages` | anthropicmsg | 19 / 19 | fully synthetic | not recorded | — |
-| `openrouter-anthropic-sonnet55` | anthropicmsg | 26 / 26 | fully synthetic | not recorded | — |
-| `openrouter-gemini` | openaichat | 16 / 28 | 11 cases recorded live; 3 live answers failed C.12 and stay synthetic (`max_tokens_stop`, `reasoning_tool_interleaved`, `server_web_search`, decision under Owner items); the rest are fault cases | coordinator, owner's OpenRouter key | 2026-11-29 |
-| `llamacpp-qwen` | openaichat | 13 / 23 | 9 cases recorded live; the rest are fault cases | coordinator, owner's llama.cpp server | 2026-11-29 |
-| `llamacpp-messages` | anthropicmsg | 13 / 19 | 6 cases recorded live; the rest are fault cases | coordinator, owner's llama.cpp server | 2026-11-29 |
-
-Fault cases stay synthetic by design in every family (tool_id_missing, tool_args_invalid_json, usage_missing, refusal, error_auth ... reset_before_bytes), because a cassette cannot express them from a live run (V-08).
+| Family | Cases | Recorded by | Date |
+|---|---|---|---|
 
 ## Accepted risks (skipped edge cases or tests) — each needs an owner and a revisit trigger
-This is the one list of accepted risks. Story-level notes under "Preconditions for the next stories" repeat some of them.
 | # | Story | Edge case or test | Reason | Owner | Revisit when |
 |---|---|---|---|---|---|
 | R-01 | E07-S03 | Symlinks inside a skill folder: `read_skill_file` confines paths lexically (EC-SEC-04), so `os.DirFS` follows a symlink out of the folder | Skill folders are host-supplied; EC-SEC-04 specifies lexical confinement | Coordinator | Before skills from untrusted sources are supported, or a `fs.ReadLinkFS` check is wanted |
-| R-02 | E00-S06 | Confinement checks are type-free: R7 counts HTTP clients only (not `http.Transport` values) and misses `new(http.Client)` and zero-value clients; R8 detects `Append` by its four-argument call shape | Accepted limits of the checks | Coordinator | A real violation slips through |
-| R-03 | E04-S02 | An empty assistant message is appended per spec, and some providers reject it if the run continues; the Stop-hook Block appends an empty user message too | Kept as the spec says | Coordinator | none recorded |
-| R-04 | E04-S03 | The barrier tests keep a real 1 s `time.After` as a failure-path guard only | Accepted in the story notes | Coordinator | none recorded |
-| R-05 | E06-S02 | Red phase: three tests were recorded without exact failure lines | Accepted once | Coordinator | none recorded |
-| R-06 | E02-S04 | The request-side red phase used neutralised hooks | Accepted once | Coordinator | none recorded |
-| R-07 | E02-S05, E03-S05 | Fault cases (tool_id_missing, tool_args_invalid_json, usage_missing, refusal, error_auth ... reset_before_bytes) stay synthetic in every cassette family; `reset_before_bytes` is approximated by a 200 with an empty body | A cassette cannot express a transport error or these faults from a live run | Coordinator | A recording method for faults exists |
-| R-08 | E00-S04 | The `owned-paths` CI job (pull requests only) is not exercised: the owner decided on no pull requests, so the coordinator runs `ownedpaths` locally before every merge | Owner decision 2026-11-28 | Owner | Pull requests are adopted |
 
 ## Demo log (M-6.2)
 | Date | Epic | Command | Matched the expected output? | Notes |
@@ -616,7 +600,7 @@ This is the one list of accepted risks. Story-level notes under "Preconditions f
 - E06-S01 notes: `memstore` keeps entries as JSON (no shared pointers); `Append` checks Seq (`ErrInvalid`), then existence (`ErrNotFound`), then NextSeq (`ErrConflict`); it does not check that segments only increase, and `Create` does not validate IDs. `storetest.Run` calls the factory once per subtest and expects an empty store.
 - E06-S02 notes: filestore is unix-only (`New` returns an `errors.ErrUnsupported`-wrapped error elsewhere); NextSeq comes from the line count, so `Load`/`Append` read the whole `entries.jsonl` (cost grows with session length); invalid ids give `ErrInvalid` in every method; `meta.json` is written last, so a directory without it is a half-created session that E06-S06 listing should skip. Red-phase gap accepted once: three tests recorded without exact failure lines.
 - E07-S01 notes: `frontmatter.Parse` YAML line numbers count from the first line after the opening `---`; a YAML list or scalar as front matter is an error; an unterminated oversized block reports `missing closing ---`.
-- E06-S06 notes for E16-S03/E16-S04: `session.Fork` keeps the source's Meta (new ID, cloned Labels), and since review task M-P25 its `CreatedAt` is the time of the fork (`internal/clock`). `List` with limit < 1 returns none; equal times order by ID; filestore `List` skips half-created sessions and is unix-only.
+- E06-S06 notes for E16-S03/E16-S04: `session.Fork` keeps the source's Meta (new ID, cloned Labels), so a fork's `CreatedAt` equals its source's (no clock in library code); a caller that wants a fresh time sets it itself. `List` with limit < 1 returns none; equal times order by ID; filestore `List` skips half-created sessions and is unix-only.
 - E06-S04 notes for E06-S05: `Estimate` counts tool-use `Input` bytes only (not the name); blocks inside a tool result count 3 each and a nested image 1,600; reasoning, provider data, server tools and image bytes add only the 3 per block.
 - E07-S02 notes for E07-S03: `Skill.Fields` keeps every front-matter field (name and description included); a plugin without `skills/` loads none; a folder without `SKILL.md` is skipped; a missing non-plugin root is an error; the CP-SCR10-27 overflow line counts toward `maxChars`.
 - E04-S01 note for E04-S02: `TestRun_StartedThenFailed`, `TestRun_HostEmitPanics` and `TestRun_TerminalEventSurvivesMetricsPanic` assert the stub `turn` error text and need scripted steps once `turn` is real.
@@ -637,34 +621,9 @@ This is the one list of accepted risks. Story-level notes under "Preconditions f
 - Known R1 conflicts to settle before those stories start: E09-S02 (`permission` → `permission/bashrule` is L1 → L2) and E15 (`tools/coding` → `sandbox` is L2 → L2).
 - No API keys are needed until E08 (doctor) and the live cassette recordings (OQ-07).
 
-## Owner items
-One list of everything that waits for the owner. Sources: docs/review/main.md ("Waiting for the owner"), BLUEPRINT §20 and this file.
-
-**From the review (docs/review/main.md)**
-- GATE-4: add live provider smoke tests to the nightly job (each run spends a little).
-- GATE-6: raise the coverage floor from 60% to about 85% (an amendment to §13.4).
-- ENGINE-5: tool-list changes between runs. Proposed: document it, and keep tool sets stable per session.
-- ENGINE-9: have the summary reuse the conversation's cached prefix (a design change to §12.5.2).
-- ENGINE-10: enforce the cost budget as a lower bound when some costs are unknown (CCR on the C.8 comment).
-- PROVIDERS-10: byte-level replay check in C.12 (CCR).
-
-**From M1**
-- The `v0.1.0` tag (deferred by the owner, 2026-11-29); CHANGELOG `Unreleased` lists the M1 scope.
-- Three C.12 decisions for the `openrouter-gemini` cases that failed on live answers (CCR to `llm/providertest`): allow reasoning-only output on `max_tokens_stop`, let `reasoning_tool_interleaved` tolerate a first tool call without reasoning, accept text before `server_tool_use` in `server_web_search`.
-- Copy gaps: no catalogue line for a model-call failure other than auth, not found and network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
-- A leftover remote branch `story/E00-S04-ci` awaits the owner's deletion.
-- Free-plan CI minutes for the organisation (V-04, A-8).
-- Recordings still synthetic (V-08): `openrouter-claude`, `openrouter-anthropic-sonnet55`, `vllm-qwen`, `ollama-qwen`, `ollama-messages` need the owner's keys or servers (OQ-07).
-
-**Open questions (BLUEPRINT §20)**: none is recorded as answered, and each has a default the work proceeds with.
-- OQ-01 license and visibility (a LICENSE file is needed before a release).
-- OQ-02 legal: data to foreign APIs.
-- OQ-03 benchmark models and live budget (the review's own budget is $6 on OpenRouter, counted from 2026-12-01).
-- OQ-04 GitHub plan and branch protection.
-- OQ-05 network setup.
-- OQ-06 self-hosted server: M1 ran against an owner-provided llama.cpp server with Qwen 3.8 27B (Current position), so the default is in use; the owner has not restated the answer.
-- OQ-07 who records cassettes: the coordinator recorded `llamacpp-qwen`, `llamacpp-messages` and part of `openrouter-gemini` with the owner's endpoint and key (V-08); the rest is open.
-- OQ-08 web search backend.
+## Open questions waiting for the owner (BLUEPRINT §20)
+OQ-01 license and visibility · OQ-02 legal: data to foreign APIs · OQ-03 benchmark models and live budget · OQ-04 GitHub plan and branch protection · OQ-05 network setup · OQ-06 self-hosted server · OQ-07 who records cassettes · OQ-08 web search backend. Each has a default the work proceeds with.
+- OQ-07 follow-up (2026-11-28, waiting for the owner): E02-S05 needs about 135 cassettes. Either the owner records `openrouter-gemini` and one self-hosted family with keys (`TACK_RECORD=1`, $1 per family), or the builder hand-writes synthetic cassettes (`"synthetic": true`, to be replaced before M1).
 
 ## Session log (one line per session)
 | Date | Role | Stories | Outcome | Final commit |
@@ -672,10 +631,3 @@ One list of everything that waits for the owner. Sources: docs/review/main.md ("
 | 2026-11-28 | blueprint | — | BLUEPRINT, PROGRESS, DECISIONS, REVIEW-CHECKLIST, AGENTS/CLAUDE, owner guide and research notes written | — |
 | 2026-11-28 | coordinator | E00-S01…S06, E01-S01…S07 | E00-S01…S05 built by subagents, reviewed, merged; A-01…A-08 recorded; E00-S06 split out; E01 started | da74c29 |
 | 2026-11-28 | coordinator | E01-S08, E01-S09 | Resumed after the usage limit; E01-S09 lint fix and merge; E01-S08 built by a persistent Opus builder, A-11; E01 closed with `make demo-e01` | (this commit) |
-| 2026-11-29 | coordinator | E04-S08, E06-S05, E03-S01, E08-S02 | Merged (02f39b7, 717e487, c8a6fbc, 8950f51); A-20...A-22 recorded; E04 and E06 closed with demos | a0210ce |
-| 2026-11-29 | coordinator | E03-S02, E03-S03, E08-S03, E08-S04, E03-S04, E08-S05 | Merged after `make vuln` was restored; A-23...A-26 and CCR-03 recorded; E08 closed with `make demo-e08` | 7258415 |
-| 2026-11-29 | coordinator | E02-S05, E03-S05 | Conformance cassettes and E2E-1 runs; `llamacpp-qwen` and `llamacpp-messages` recorded live; A-27; E02 and E03 closed | 859126c |
-| 2026-11-29 | coordinator | M1 | Live doctor and eval on Qwen, Gemini and Claude; 11 `openrouter-gemini` cases recorded; V-10 and V-14 checked; A-28; M1 closed, `v0.1.0` tag deferred by the owner | 7090849 |
-| 2026-11-30 | coordinator, review agents | review | Post-implementation review of `main`: findings and round-1 tasks in docs/review/main.md; A-R01...A-R09 | — |
-| 2026-12-01 | coordinator, fix agents | review round 1 | Round 1 fixes committed (cache, compaction, providers, CLI) | dac5e20 |
-| 2026-12-01 | coordinator, fix agents | review rounds 2 and 3 | Fixes applied in worktrees and staged; not committed yet. Live checks recorded in docs/review/main.md ($0.39 of the $6 budget at the last entry) | — |
