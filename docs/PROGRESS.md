@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave: E10-S01 (builder G, Opus) ∥ E09-S01 (B) ∥ E11-S01 (A) ∥ E13-S01 (C). E13-S01 committed on `story/E13-S01-ask-user`, merge into `m2` held on `make vuln` (vuln.go.dev 403); E13-S03 (C) is cut from that branch. E09-S01 committed on `story/E09-S01-hook-registry`, held the same way; E09-S03 (B) is cut from it. E13-S03 committed on `story/E13-S03-tasks` (on top of E13-S01), held.
+- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave: E10-S01 (builder G, Opus) ∥ E09-S01 (B) ∥ E11-S01 (A) ∥ E13-S01 (C). E13-S01 committed on `story/E13-S01-ask-user`, merge into `m2` held on `make vuln` (vuln.go.dev 403); E13-S03 (C) is cut from that branch. E09-S01 committed on `story/E09-S01-hook-registry`, held the same way; E09-S03 (B) is cut from it. E13-S03 committed on `story/E13-S03-tasks` (on top of E13-S01), held. E11-S01 committed on `story/E11-S01-mcp-client` (adds `github.com/modelcontextprotocol/go-sdk` v1.8.0, V-16 ✔), held until `make vuln` runs green; E11-S02 (A) is cut from it. Note: `mcpclient.Server.Env` nil inherits the host environment; E11-S02 builds a restricted one.
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
 - READY now also (after E04-S02): E04-S04, E04-S05, E04-S06, E04-S07 (strong), E06-S03 (strong).
@@ -133,7 +133,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | NOT STARTED | — |
 | E10-S03 | Parallel subagents and limits | medium | E10-S01 | NOT STARTED | — |
 | E11-S01 | MCP servers as tools | medium | M1 | IN PROGRESS | — |
-| E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | NOT STARTED | — |
+| E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | IN PROGRESS | — |
 | E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | NOT STARTED | — |
 | E12-S01 | WebFetch with an SSRF guard | strong | M1 | NOT STARTED | — |
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | NOT STARTED | — |
