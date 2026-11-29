@@ -1,0 +1,89 @@
+package interact_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/evida360/tack/tool"
+	"github.com/evida360/tack/tools/interact"
+)
+
+func callTasks(t *testing.T, l *interact.TaskList, input string) tool.Result {
+	t.Helper()
+	res, err := l.Tool().Call(context.Background(), tool.Call{ID: "c1", Name: "tasks", Input: json.RawMessage(input)})
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	return res
+}
+
+func TestTasks_Update(t *testing.T) {
+	// E13-S03 AC-1
+	var got []interact.Task
+	calls := 0
+	l := interact.NewTaskList(func(ts []interact.Task) { got, calls = ts, calls+1 })
+	res := callTasks(t, l, `{"tasks":[{"id":"1","title":"design","status":"done"},{"id":"2","title":"build","status":"in_progress"},{"id":"3","title":"ship","status":"pending"}]}`)
+	if res.IsError || res.Text != "Task list updated: 3 tasks, 1 done." {
+		t.Fatalf("result = %q (error %v)", res.Text, res.IsError)
+	}
+	want := []interact.Task{
+		{ID: "1", Title: "design", Status: "done"},
+		{ID: "2", Title: "build", Status: "in_progress"},
+		{ID: "3", Title: "ship", Status: "pending"},
+	}
+	if calls != 1 {
+		t.Fatalf("onChange calls = %d, want 1", calls)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("onChange tasks (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(want, l.Tasks()); diff != "" {
+		t.Fatalf("Tasks() (-want +got):\n%s", diff)
+	}
+	// Tasks returns a copy.
+	l.Tasks()[0].Title = "changed"
+	if l.Tasks()[0].Title != "design" {
+		t.Fatal("Tasks() exposes the internal slice")
+	}
+}
+
+func TestTasks_Schema(t *testing.T) {
+	// E13-S03 AC-1: the status enum is enforced by the schema.
+	l := interact.NewTaskList(nil)
+	set, err := tool.NewSet(l.Tool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := `{"tasks":[{"id":"1","title":"a","status":"pending"}]}`
+	bad := `{"tasks":[{"id":"1","title":"a","status":"blocked"}]}`
+	if err := set.Validate("tasks", json.RawMessage(ok)); err != nil {
+		t.Errorf("valid input: %v", err)
+	}
+	if err := set.Validate("tasks", json.RawMessage(bad)); err == nil {
+		t.Error("status blocked accepted, want a schema error")
+	}
+	if res := callTasks(t, l, `{"tasks":[]}`); res.Text != "Task list updated: 0 tasks, 0 done." {
+		t.Errorf("empty list result = %q", res.Text)
+	}
+}
+
+func TestTasks_OneInProgress(t *testing.T) {
+	// E13-S03 AC-2
+	calls := 0
+	l := interact.NewTaskList(func([]interact.Task) { calls++ })
+	callTasks(t, l, `{"tasks":[{"id":"1","title":"a","status":"in_progress"}]}`)
+	res := callTasks(t, l, `{"tasks":[{"id":"1","title":"a","status":"in_progress"},{"id":"2","title":"b","status":"in_progress"}]}`)
+	if !res.IsError || res.Text != "Error: only one task can be in progress." {
+		t.Fatalf("result = %q (error %v)", res.Text, res.IsError)
+	}
+	want := []interact.Task{{ID: "1", Title: "a", Status: "in_progress"}}
+	if diff := cmp.Diff(want, l.Tasks()); diff != "" {
+		t.Fatalf("list changed (-want +got):\n%s", diff)
+	}
+	if calls != 1 {
+		t.Fatalf("onChange calls = %d, want 1 (none for the rejected update)", calls)
+	}
+}
