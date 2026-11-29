@@ -36,8 +36,11 @@ func (p *Provider) callError(ctx context.Context, err error, partial bool) *llm.
 	msg := errorMessage(apiErr)
 	if apiErr.StatusCode >= 200 && apiErr.StatusCode < 300 { // an error event inside a successful stream
 		code := llm.ErrServer
-		if apiErr.Type() == shared.ErrorTypeOverloadedError {
+		switch apiErr.Type() {
+		case shared.ErrorTypeOverloadedError:
 			code = llm.ErrOverloaded
+		case shared.ErrorTypeRateLimitError: // C.12 error_in_200_body (EC-NET-05)
+			code = llm.ErrRateLimited
 		}
 		return p.newError(code, msg, partial, nil)
 	}

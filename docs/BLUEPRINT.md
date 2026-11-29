@@ -2942,7 +2942,7 @@ Context pack: Appendix D.2, S-54, this epic's header.
 - **Status mapping:**
   - 400 → invalid_request; but context_too_long when the message contains `prompt is too long` or `context`, and invalid_request with detail EC-DATA-04 when the message mentions thinking blocks or the history.
   - 401/403 → auth; 404 → not_found; 413 → context_too_long; 429 → rate_limited (Retry-After from the response header); 500 → server; 529 → overloaded; other ≥ 500 → server.
-- **Mid-stream `error` events:** `overloaded_error` → overloaded; others → server; Partial when events were delivered.
+- **Mid-stream `error` events:** `overloaded_error` → overloaded; `rate_limit_error` → rate_limited (A-27); others → server; Partial when events were delivered.
 - **Network and context errors:** as in E02-S03.
 - **Redaction:** both APIKey and AuthToken are redacted.
 Depends on: E03-S02. Builder: medium.
@@ -5783,6 +5783,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-24 | 2026-11-29 | E08-S05 | Built and committed in three parts in one worktree: S05a scenarios + runner (AC-2, AC-3), S05b report + suite + `eval` command (AC-1, AC-4), S05c `tack models` (AC-5, CCR-03). Conventions: `tack eval --out <dir>` (default `eval-out/`, already in .gitignore) holds `report.json` and `report.md`; `--models` is a comma list of `<provider>/<model>` names from the configuration, and `scripted` selects the scripted provider | Estimated ~670 own lines (over 400); the story did not say where reports go or what `--models` holds | Coordinator (technical) |
 | A-25 | 2026-11-29 | E03-S04 | E03-S04 also owns `provider/anthropicmsg/config.go` (OmitBetas needs `option.WithHeaderDel` where the client is built) and `provider/anthropicmsg/request.go` (server tools are appended to the tools array there). The OpenRouter cost VERIFY-AT-BUILD needs a live call with the owner's key: the builder leaves CostKnown false and records the item as open | The E03-S01 note: neither file was in the owned paths (like A-13); builders make no live calls | Coordinator (technical) |
 | A-26 | 2026-11-29 | E08-S05, E08-S01 | Coordinator: `eval` and `models` registered in `commands()` (`internal/cli/cli.go`); part S05c was built in a second worktree and cherry-picked onto the story branch, its handoff appended to `docs/handoffs/E08-S05.md`. `tack eval` exits 0 when cases fail (2 stays for usage/configuration); `tack models --remote` accepts only `--provider openrouter` with a constant URL | The story is silent on the exit code and the remote URL | Coordinator (technical) |
+| A-27 | 2026-11-29 | E03-S03, E03-S05 | A mid-stream `event: error` of type `rate_limit_error` maps to rate_limited (was server); `errors.go` and the `TestMidStreamOverloaded` row changed by the coordinator. E03-S03's Context line now reads "`overloaded_error` → overloaded; `rate_limit_error` → rate_limited; others → server" | C.12 case 24 `error_in_200_body` (EC-NET-05), found by the E03-S05 conformance run, contradicted the E03-S03 story text; the contract case wins | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 

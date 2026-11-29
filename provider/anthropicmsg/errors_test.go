@@ -110,7 +110,7 @@ func TestMidStreamOverloaded(t *testing.T) {
 	}{
 		{"overloaded_error", llm.ErrOverloaded},
 		{"api_error", llm.ErrServer},
-		{"rate_limit_error", llm.ErrServer},
+		{"rate_limit_error", llm.ErrRateLimited}, // C.12 error_in_200_body (A-27)
 	} {
 		p, _ := serve(t, Config{}, midStream(c.typ))
 		le := streamError(t, p)
