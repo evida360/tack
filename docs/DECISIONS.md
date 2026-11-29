@@ -239,3 +239,11 @@
 - Harder: commands that need the network (module downloads, package installs) fail until the user enables it. The CP-SCR10-97 hint tells the model why.
 **Compliance** E15-S03 AC-1…AC-4 prove the confinement on each OS; E16-S03 AC-4/AC-5 prove the fallback and auto-allow behaviour.
 **Reversibility** Cheap. A proxy can be added behind the same `sandbox.Config`.
+
+## DR-25 — Accept OpenTelemetry as a transitive dependency of the Anthropic SDK (amends DR-04, AD-4)
+**Date** 2026-11-29 · **Status** Accepted (owner) · **Story** E03-S01
+**Context** `github.com/anthropics/anthropic-sdk-go/v2` v2.0.0 imports `go.opentelemetry.io/otel` (v1.33.0) transitively, which AD-4 ("0 imports of … otel") and §13.2 rule out. FF-03 and FF-11 check only tack's own imports and direct requires, so the gate does not catch it. govulncheck reported GO-2026-6975 in otel v1.33.0 (not reached by tack's code).
+**Decision** Keep the SDK (DR-04). tack never imports otel itself, and `anthropicmsg.New` passes `option.WithoutOpenTelemetry()`. `go.mod` raises the indirect otel modules to v1.47.0, which fixes GO-2026-6975 (`go get go.opentelemetry.io/otel@v1.47.0`, then `go mod tidy`).
+**Consequences** Hosts that import `provider/anthropicmsg` compile otel in. AD-4's otel rule now reads "no otel import in tack's code"; R3/FF-03 still forbid a direct import.
+**Reversibility** Moderate: replacing the SDK means re-doing E03 on our own client.
+

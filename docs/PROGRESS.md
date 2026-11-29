@@ -11,7 +11,10 @@
 - E02-S05 is READY but deferred (2026-11-28): it needs about 135 cassettes (5 families × 27 C.12 cases), recorded with keys by the owner (OQ-07, $1 per family) or hand-written as synthetic, and its E2E-1 test (AC-3) runs through `tack.Agent`, so it cannot pass before the loop works end to end (E04-S02 at least; realistically E04-S08). Suggested order: record `openrouter-gemini` and one self-hosted family first, then build E02-S05 on them.
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
 - E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
-- Running: E03-S01 (builder G, Opus max) from its parked handoff; E06-S05 (builder F, Opus max). Next candidates: E06-S05 (strong; see the E06-S03 notes), E03-S02 after E03-S01, E08-S02 (needs E03-S01). At most two Opus builders at once (≈80% of the 5-hour window in 25 minutes with three).
+- E03-S01 and E06-S05 DONE (2026-11-29). E06 is complete (E2E-1, E2E-4 green); its demo script and push are pending (no `scripts/demo/e06.sh` yet).
+- Running: none. READY: E03-S02 (strong, builder G), E08-S02 (medium, needs E08-S01, E02-S01, E03-S01), E08-S03 after E08-S02.
+- Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
+- Notes for later: `hook/hook.go` `Output.Decision` comment should say a PreCompact Block skips compaction (comment-only, contract file; not yet applied). FF-17 assumes one segment per run; with compaction, check append-only per segment.
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
 - Resume order after the reset: E04-S07 (strong; must call `r.idleExpired`, see E04-S05 note) → E04-S08 (strong) → E04 close (demo + push); in parallel E06-S03 (strong, needs the E02-S02 invalid-JSON note) and E03-S01 (strong, lane B). E02-S05 waits for the owner's cassette decision. Builders were persistent subagents of this session; a new session starts fresh builders (D-team Sonnet for medium, Opus for strong) per this file and the handoffs.
 - Last green `make check` on `main`: 2026-11-28 at `test(skill): run skill tools through tack.Agent [E07-S03]`; `make demo-e07` ends `check: ok` / `demo e07: ok`.
@@ -35,7 +38,7 @@
 | E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
 | E04 | Agent loop | M1 | DONE | `make demo-e04` ✔ 2026-11-29 | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
-| E06 | Sessions and context | M1 | IN PROGRESS | — | |
+| E06 | Sessions and context | M1 | DONE | — (E2E-1, E2E-4 green; demo at next coordinator pass) | |
 | E07 | Skills and prompt profiles | M1 | DONE | `make demo-e07` ✔ 2026-11-28 (coordinator) | Epic-level test `skill/agent_test.go::TestAgent_LoadSkill`; demo script by the coordinator (§17.0) |
 | E08 | CLI, doctor, eval and examples | M1 | IN PROGRESS | — | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
@@ -72,7 +75,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | DONE | docs/handoffs/E02-S03.md |
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | DONE | docs/handoffs/E02-S04.md |
 | E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
-| E03-S01 | Client construction and request mapping | strong | E01 | IN PROGRESS | — |
+| E03-S01 | Client construction and request mapping | strong | E01 | DONE | docs/handoffs/E03-S01.md |
 | E03-S02 | Streaming and response assembly | strong | E03-S01 | NOT STARTED | — |
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | NOT STARTED | — |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
@@ -93,7 +96,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E06-S02 | File store | medium | E06-S01 | DONE | docs/handoffs/E06-S02.md |
 | E06-S03 | Sessions in the loop | strong | E04-S02, E06-S01, E06-S02 | DONE | docs/handoffs/E06-S03.md |
 | E06-S04 | Token estimation | medium | E01 | DONE | docs/handoffs/E06-S04.md |
-| E06-S05 | Compaction | strong | E06-S03, E06-S04 | IN PROGRESS | — |
+| E06-S05 | Compaction | strong | E06-S03, E06-S04 | DONE | docs/handoffs/E06-S05.md |
 | E06-S06 | Fork and list sessions | medium | E06-S02 | DONE | docs/handoffs/E06-S06.md |
 | E07-S01 | Front matter parser | medium | E01 | DONE | docs/handoffs/E07-S01.md |
 | E07-S02 | Skill registry | medium | E07-S01 | DONE | docs/handoffs/E07-S02.md |
@@ -349,6 +352,23 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E04-S08 AC-7 ✔ internal/loop/e2e_cancel_test.go::TestE2E3_CancelAndTimeout (synctest)
 - E04-S08 AC-8 ✔ internal/loop/bench_test.go::BenchmarkTurnOverhead ≈ 5.6 µs/op (budget 20 ms, M-4.2), BenchmarkTimeToFirstEvent ≈ 1.2 µs (budget 50 ms, M-4.3), owner's Mac, 2026-11-29
 
+### E03-S01 (2026-11-29)
+- E03-S01 AC-1 ✔ provider/anthropicmsg/request_test.go::TestBuildParams_Basic
+- E03-S01 AC-2 ✔ provider/anthropicmsg/request_test.go::TestBuildParams_ReasoningReplay
+- E03-S01 AC-3 ✔ provider/anthropicmsg/request_test.go::TestBuildParams_MergesSameRole
+- E03-S01 AC-4 ✔ provider/anthropicmsg/request_test.go::TestBuildParams_SchemaExtraFields
+- E03-S01 AC-5 ✔ provider/anthropicmsg/request_test.go::TestNew_Validation
+- E03-S01 AC-6 ✔ provider/anthropicmsg/request_test.go::TestBuildParams_GenericProfile
+
+### E06-S05 (2026-11-29)
+- E06-S05 AC-1 ✔ TestE2E4_ThresholdCompaction, compact/summary_test.go::TestSummaryRequest
+- E06-S05 AC-2 ✔ compact/summary_test.go::TestRenderTranscript
+- E06-S05 AC-3 ✔ internal/loop/compact_test.go::TestCompaction_StoreSegment
+- E06-S05 AC-4 ✔ internal/loop/compact_test.go::TestCompaction_NoStoreOutcome
+- E06-S05 AC-5 ✔ internal/loop/compact_test.go::TestCompaction_InputTooLarge
+- E06-S05 AC-6 ✔ internal/loop/compact_test.go::TestCompaction_Limit
+- E06-S05 AC-7 ✔ internal/loop/session_systemchange_test.go::TestSession_SystemChangeCompacts
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -404,6 +424,9 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-17 | 2026-11-28 | E04-S01, E04-S02 | E04-S02 owns three E04-S01 tests in `internal/loop/run_test.go` (`TestRun_StartedThenFailed`, `TestRun_HostEmitPanics`, `TestRun_TerminalEventSurvivesMetricsPanic`), rewritten with scripted steps; EC-INT-03's quoted input is appended to CP-SCR10-2's `{problems}` as `; input: <first 500 characters>` | The tests asserted the stub `turn` error text; §15 asks for the quote but §11 gives no separator | Coordinator (technical) |
 | A-18 | 2026-11-28 | E04-S06 | E04-S06 adds one field `costUnknownLogged bool` to `run` in `internal/loop/run.go` for the once-per-run `tack.budget.cost_unknown` log | The builder had stored the flag in the `perTool` count map to avoid an unowned file; a field is the honest home | Coordinator (technical, applied by the coordinator) |
 | A-19 | 2026-11-28 | E06-S03 | A tool use whose input is not valid JSON is stored with input `{}`; the run's in-memory message and the stored error result keep the raw input | An entry must encode as JSON and `{}` replays on every wire (E02-S02 invalid-JSON note) | Coordinator (technical) |
+| A-20 | 2026-11-29 | E03-S01 | Reasoning/provider-data replay and tool input schemas are sent byte-for-byte with `param.Override` instead of `ToParam`/`ExtraFields`; the `Config.APIKey` comment says SDK v2 sends `Authorization: Bearer`; `New` passes `option.WithoutEnvironmentDefaults()` and `option.WithoutOpenTelemetry()` (§12.8; security, owner-approved) | `ToParam` reorders keys (breaks C.1 byte-for-byte and AD-2); `ExtraFields` writes keys in random map order (unstable cache prefix); without the env opt-out the SDK sent the host's `ANTHROPIC_API_KEY` to a configured base URL | Owner (security) + Coordinator |
+| A-21 | 2026-11-29 | E03-S01 | OpenTelemetry accepted as a transitive SDK dependency; indirect otel modules raised to v1.47.0 (DR-25) | AD-4 forbade otel; GO-2026-6975 in v1.33.0 | Owner |
+| A-22 | 2026-11-29 | E06-S05, E04-S07 | E06-S05 owns the sub-test `TestContextTooLong_CompactsOnce/compactNow compacts, then the call is retried` in `internal/loop/call_test.go` (rewritten by the coordinator from the builder's diff; was the stub-compactNow sub-test) | The E04-S07 sub-test asserted the placeholder `compactNow` | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
