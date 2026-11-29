@@ -12,7 +12,7 @@
 - Usage ceiling (owner, 2026-11-28): park all work at 95% of the 5-hour window or 98% of the weekly all-models window.
 - E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
 - E03-S01 and E06-S05 DONE (2026-11-29). E06 DONE: `make demo-e06` green, `main` pushed at epic close.
-- Running: none. READY: E03-S02 (strong, builder G), E08-S02 (medium, needs E08-S01, E02-S01, E03-S01), E08-S03 after E08-S02.
+- Running: E03-S02 (builder G, Opus max), E08-S02 (builder A, Sonnet). Next: E08-S03 after E08-S02; E03-S03 after E03-S02.
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
 - Notes for later: `hook/hook.go` `Output.Decision` comment should say a PreCompact Block skips compaction (comment-only, contract file; not yet applied). FF-17 assumes one segment per run; with compaction, check append-only per segment.
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
@@ -76,7 +76,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | DONE | docs/handoffs/E02-S04.md |
 | E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | NOT STARTED | — |
 | E03-S01 | Client construction and request mapping | strong | E01 | DONE | docs/handoffs/E03-S01.md |
-| E03-S02 | Streaming and response assembly | strong | E03-S01 | NOT STARTED | — |
+| E03-S02 | Streaming and response assembly | strong | E03-S01 | IN PROGRESS | — |
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | NOT STARTED | — |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | NOT STARTED | — |
 | E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | NOT STARTED | — |
@@ -103,7 +103,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E07-S03 | Skill tools | medium | E07-S02, E05-S02 | DONE | docs/handoffs/E07-S03.md |
 | E07-S04 | Prompt profiles and strict templates | medium | E07-S01 | DONE | docs/handoffs/E07-S04.md |
 | E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | DONE | docs/handoffs/E08-S01.md |
-| E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | NOT STARTED | — |
+| E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | IN PROGRESS | — |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | NOT STARTED | — |
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | NOT STARTED | — |
 | E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | NOT STARTED | — |
