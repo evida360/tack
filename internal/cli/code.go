@@ -49,6 +49,7 @@ type codeIO struct {
 	env        func(string) string
 	load       func(env func(string) string) envLoader
 	newSandbox func(ctx context.Context, cfg sandbox.Config) (coding.Sandbox, error)
+	noticed    func() // called after a background notice is queued; tests only
 }
 
 // codeCommand is the `tack code` handler.
@@ -120,9 +121,14 @@ type codeSession struct {
 	pol         *policy
 	plan        *interact.PlanMode
 	tasks       *interact.TaskList
-	mode        permission.Mode   // the permission mode; under mu
-	checkpoints *checkpoint.Store // the current session's; under mu
-	fresh       bool              // the next run is the first of a new session
+	full        *tack.Agent         // the agent behind chat.agent, for /compact
+	in          *bufio.Scanner      // the input lines, shared by the REPL and the prompts
+	inMu        sync.Mutex          // one prompt at a time
+	mode        permission.Mode     // the permission mode; under mu
+	checkpoints *checkpoint.Store   // the current session's; under mu
+	notices     []map[string]string // queued CP-SCR07-10 values; under mu
+	noticed     func()              // codeIO.noticed
+	fresh       bool                // the next run is the first of a new session
 }
 
 // runCode runs `tack code`. It returns the exit code.
@@ -144,7 +150,7 @@ func runCode(args []string, stdin io.Reader, stdout, stderr io.Writer, cio codeI
 	if err != nil {
 		return reportLoadError(stderr, err)
 	}
-	s, pack, notes, err := setupCode(f, env, ae, cio, stdout)
+	s, pack, notes, err := setupCode(f, env, ae, cio, stdin, stdout)
 	if err != nil {
 		return configExit(stderr, err)
 	}
@@ -178,23 +184,20 @@ func runCode(args []string, stdin io.Reader, stdout, stderr io.Writer, cio codeI
 	}
 	if f.print {
 		out, err := s.run(f.prompt, func(core.Event) {})
-		if fl := core.FailureOf(err); fl != nil {
-			say(stderr, "CP-SCR04-2", map[string]string{"code": string(fl.Code), "message": fl.Message})
-			return 1
-		} else if err != nil {
-			say(stderr, "CP-SCR04-2", map[string]string{"code": string(core.FailInternal), "message": err.Error()})
+		if err != nil {
+			sayFailure(stderr, err)
 			return 1
 		}
 		_, _ = fmt.Fprintln(stdout, out.Text)
 		return 0
 	}
-	return s.repl(f.prompt, stdin)
+	return s.repl(f.prompt)
 }
 
 // setupCode builds the session: workspace, settings, mode, session store, sandbox, instructions,
 // tools, system prompt and agent. notes are the start lines (sandbox, instructions, resume) to print
 // after the banner.
-func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, stdout io.Writer) (*codeSession, *coding.Pack, []func(io.Writer), error) {
+func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, stdin io.Reader, stdout io.Writer) (*codeSession, *coding.Pack, []func(io.Writer), error) {
 	ctx := context.Background()
 	ws, err := workspace.New(cio.cwd, f.addDirs...)
 	if err != nil {
@@ -217,7 +220,12 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 	}
 	s := &codeSession{
 		chat: chat{stdout: stdout}, sessions: sessions, projectDir: projectDir, ws: ws, pol: pol, mode: pol.Mode,
-		now: ae.Now, plan: interact.NewPlanMode(noPlanApproval), tasks: interact.NewTaskList(nil),
+		now: ae.Now, tasks: interact.NewTaskList(nil), in: bufio.NewScanner(stdin), noticed: cio.noticed,
+	}
+	s.in.Buffer(make([]byte, 0, 64*1024), maxChatLine)
+	s.plan = interact.NewPlanMode(nil) // --print prompts no one: exit_plan_mode reports an error
+	if !f.print {
+		s.plan = interact.NewPlanMode(s.approvePlan)
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -225,7 +233,7 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 	if f.mode != "" {
 		var ok bool
 		if s.mode, ok = permissionModes[f.mode]; !ok {
-			return nil, nil, nil, fmt.Errorf("--mode %s is not one of default, accept_edits, plan, dont_ask, bypass", f.mode)
+			return nil, nil, nil, fmt.Errorf("--mode %s is not one of %s", f.mode, modeNames)
 		}
 	}
 	if s.mode == permission.ModePlan { // plan mode is the PlanMode switch, so exit_plan_mode can leave it
@@ -289,24 +297,29 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 	pack, err := coding.NewPack(coding.Options{
 		Workspace: ws, ReadImages: profiles.Lookup(llm.KindOf(ae.Provider), ae.Model).Caps.Vision,
 		BeforeWrite: s.beforeWrite, Sandbox: sb, Now: s.now,
-	}, nil)
+	}, s.backgroundDone)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	agent, err := s.newAgent(env, ae, pack, instructions.Render(instr.Sources, home, root))
+	agent, err := s.newAgent(env, ae, pack, instructions.Render(instr.Sources, home, root), !f.print)
 	if err != nil {
 		_ = pack.Close()
 		return nil, nil, nil, err
 	}
-	s.agent = agent
+	s.agent, s.full = agent, agent
 	return s, pack, notes, nil
 }
 
 // newAgent builds the agent: the coding pack, the interaction, web and skill tools, the subagents,
-// and the CP-SCR10-100 system prompt.
-func (s *codeSession) newAgent(env func(string) string, ae agentEnv, pack *coding.Pack, instr string) (*tack.Agent, error) {
+// and the CP-SCR10-100 system prompt. prompts turns on the permission prompt (off in --print, where
+// Ask means Deny).
+func (s *codeSession) newAgent(env func(string) string, ae agentEnv, pack *coding.Pack, instr string, prompts bool) (*tack.Agent, error) {
 	root := s.ws.Root()
-	ask, err := interact.NewAsk(noAsker)
+	asker := interact.Asker(s.askUser)
+	if !prompts { // ask_user reports CP-SCR10-54
+		asker = func(context.Context, []interact.Question) ([]interact.Answer, error) { return nil, io.EOF }
+	}
+	ask, err := interact.NewAsk(asker)
 	if err != nil {
 		return nil, err
 	}
@@ -347,6 +360,9 @@ func (s *codeSession) newAgent(env func(string) string, ae agentEnv, pack *codin
 		Provider: ae.Provider, Model: ae.Model, Effort: ae.Effort, System: systemPrompt(root, runtime.GOOS, instr, listing),
 		Tools: tools, Store: s.sessions, Hooks: s.pol.Hooks, Permissions: s.plan.Checker(permission.CheckerFunc(s.check)), Now: s.now,
 	}
+	if prompts {
+		cfg.Ask = s.askPermission
+	}
 	defs, err := subagent.Load(fsys, nil, ".claude/agents", ".tack/agents")
 	if err != nil {
 		return nil, err
@@ -359,16 +375,6 @@ func (s *codeSession) newAgent(env func(string) string, ae agentEnv, pack *codin
 		cfg.Tools = append(cfg.Tools, agentTool)
 	}
 	return tack.New(cfg)
-}
-
-// noAsker stands in for the ask_user prompt until E16-S04.
-func noAsker(context.Context, []interact.Question) ([]interact.Answer, error) {
-	return nil, errors.New("asking the user is not available yet")
-}
-
-// noPlanApproval stands in for plan approval until E16-S04.
-func noPlanApproval(context.Context, string) (bool, string, error) {
-	return false, "plan approval is not available yet", nil
 }
 
 // check applies the settings rules in the session's current permission mode.
@@ -406,16 +412,9 @@ func (s *codeSession) begin(ctx context.Context, line string) (core.RunRequest, 
 	if err != nil {
 		return req, err
 	}
-	s.mu.Lock()
-	cp := s.checkpoints
-	s.mu.Unlock()
-	if cp == nil {
-		if cp, err = checkpoint.Open(filepath.Join(s.projectDir, "checkpoints", s.sessionID), s.ws, s.now); err != nil {
-			return req, err
-		}
-		s.mu.Lock()
-		s.checkpoints = cp
-		s.mu.Unlock()
+	cp, err := s.openCheckpoints()
+	if err != nil {
+		return req, err
 	}
 	if _, err := cp.Begin(line, map[string]string{"seq": strconv.FormatInt(snap.NextSeq-1, 10)}); err != nil {
 		return req, err
@@ -427,46 +426,72 @@ func (s *codeSession) begin(ctx context.Context, line string) (core.RunRequest, 
 	return req, nil
 }
 
+// openCheckpoints returns the current session's checkpoint store, opened at the first use; nil
+// while there is no session.
+func (s *codeSession) openCheckpoints() (*checkpoint.Store, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checkpoints == nil && s.sessionID != "" {
+		cp, err := checkpoint.Open(filepath.Join(s.projectDir, "checkpoints", s.sessionID), s.ws, s.now)
+		if err != nil {
+			return nil, err
+		}
+		s.checkpoints = cp
+	}
+	return s.checkpoints, nil
+}
+
+// cancellable returns a context that Ctrl+C cancels until done is called.
+func (s *codeSession) cancellable() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.cancel = cancel
+	s.mu.Unlock()
+	return ctx, func() {
+		s.mu.Lock()
+		s.cancel = nil
+		s.mu.Unlock()
+		cancel()
+	}
+}
+
 // run runs one prompt; Ctrl+C cancels it.
 func (s *codeSession) run(line string, emit core.Emit) (core.Outcome, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, done := s.cancellable()
+	defer done()
 	req, err := s.begin(ctx, line)
 	if err != nil {
 		return core.Outcome{}, err
 	}
-	s.mu.Lock()
-	s.cancel = cancel
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		s.cancel = nil
-		s.mu.Unlock()
-	}()
 	return s.agent.Run(ctx, req, emit)
 }
 
-// repl runs prompt (when given), then reads lines until /exit or the end of input.
-func (s *codeSession) repl(prompt string, stdin io.Reader) int {
+// repl runs prompt (when given), then reads lines until /exit or the end of input. Background
+// notices print before each prompt, and during a run whenever a line has ended.
+func (s *codeSession) repl(prompt string) int {
 	p := &eventPrinter{w: s.stdout}
-	if prompt != "" {
-		p.finish(s.run(prompt, p.emit))
-	}
-	sc := bufio.NewScanner(stdin)
-	sc.Buffer(make([]byte, 0, 64*1024), maxChatLine)
-	for {
-		_, _ = io.WriteString(s.stdout, catalogue()["CP-SCR03-2"].EN+" ")
-		if !sc.Scan() {
-			return 0
+	emit := func(ev core.Event) {
+		p.emit(ev)
+		if !p.midLine {
+			s.printNotices()
 		}
-		switch line := strings.TrimSpace(sc.Text()); {
+	}
+	if prompt != "" {
+		p.finish(s.run(prompt, emit))
+	}
+	for {
+		s.printNotices()
+		_, _ = io.WriteString(s.stdout, catalogue()["CP-SCR03-2"].EN+" ")
+		switch line, ok := s.readLine(); {
+		case !ok:
+			return 0
 		case line == "":
 		case strings.HasPrefix(line, "/"):
 			if s.slash(line) {
 				return 0
 			}
 		default:
-			p.finish(s.run(line, p.emit))
+			p.finish(s.run(line, emit))
 		}
 	}
 }
