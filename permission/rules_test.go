@@ -230,3 +230,75 @@ func TestChecker_OtherSpecifiers(t *testing.T) {
 		}
 	}
 }
+
+func TestChecker_BashWritesOutside(t *testing.T) {
+	// E15-S04 AC-4 (EC-SEC-06)
+	const reason = "the command writes outside the workspace"
+	c := permission.NewChecker(rules(t, []string{"Bash(echo *)"}, nil, nil), "/r")
+	bash := func(mode permission.Mode, cmd string) permission.Decision {
+		in, _ := json.Marshal(map[string]string{"command": cmd})
+		return decide(t, c, mode, "Bash", false, string(in))
+	}
+	for _, tc := range []struct {
+		mode permission.Mode
+		cmd  string
+		want permission.Behavior
+		why  string
+	}{
+		{permission.ModeDefault, "echo a > /tmp/x", permission.Ask, reason},
+		{permission.ModeDefault, "echo a > out.txt", permission.Allow, ""},
+		{permission.ModeDefault, "echo a > /r/sub/out.txt", permission.Allow, ""},
+		{permission.ModeDefault, "echo a > ../x", permission.Ask, reason},
+		{permission.ModeDefault, "echo a > $F", permission.Ask, reason},
+		{permission.ModeDefault, "echo a > /r/../etc/x", permission.Ask, reason},
+		{permission.ModeDefault, "echo a > /rx/y", permission.Ask, reason},
+		{permission.ModePlan, "echo a > /tmp/x", permission.Deny, reason},
+		{permission.ModeDontAsk, "echo a > /tmp/x", permission.Deny, reason},
+		{permission.ModeBypass, "echo a > /tmp/x", permission.Allow, ""},
+		{permission.ModeDefault, `echo "unterminated`, permission.Ask, ""},
+	} {
+		d := bash(tc.mode, tc.cmd)
+		if d.Behavior != tc.want || (tc.why != "" && d.Reason != tc.why) {
+			t.Errorf("%s %q = %+v, want %s %q", tc.mode, tc.cmd, d, tc.want, tc.why)
+		}
+	}
+	// A deny rule still wins over everything.
+	cd := permission.NewChecker(rules(t, []string{"Bash(echo *)"}, nil, []string{"Bash(echo *)"}), "/r")
+	if d := decide(t, cd, permission.ModeDefault, "Bash", false, `{"command":"echo a > /tmp/x"}`); d.Behavior != permission.Deny {
+		t.Errorf("deny rule = %+v", d)
+	}
+}
+
+func TestChecker_AutoAllowBash(t *testing.T) {
+	// E15-S04 AC-5
+	r := rules(t, nil, []string{"Bash(make *)"}, []string{"Bash(rm *)"})
+	r.AutoAllowBash = true
+	c := permission.NewChecker(r, "/r")
+	for _, tc := range []struct {
+		mode permission.Mode
+		cmd  string
+		want permission.Behavior
+	}{
+		{permission.ModeDefault, "go test ./...", permission.Allow},
+		{permission.ModeAcceptEdits, "go test ./...", permission.Allow},
+		{permission.ModeDefault, "make test", permission.Ask},
+		{permission.ModeDefault, "rm x", permission.Deny},
+		{permission.ModeDontAsk, "go test ./...", permission.Deny},
+		{permission.ModePlan, "go test ./...", permission.Deny},
+		{permission.ModeDefault, "go test ./... > /tmp/x", permission.Ask},
+	} {
+		in, _ := json.Marshal(map[string]string{"command": tc.cmd})
+		if d := decide(t, c, tc.mode, "Bash", false, string(in)); d.Behavior != tc.want {
+			t.Errorf("%s %q = %+v, want %s", tc.mode, tc.cmd, d, tc.want)
+		}
+	}
+	// Without the flag the same command asks.
+	plain := permission.NewChecker(rules(t, nil, nil, nil), "/r")
+	if d := decide(t, plain, permission.ModeDefault, "Bash", false, `{"command":"go test"}`); d.Behavior != permission.Ask {
+		t.Errorf("without AutoAllowBash = %+v", d)
+	}
+	// The flag does not touch other tools.
+	if d := decide(t, c, permission.ModeDefault, "Write", false, `{"file_path":"a"}`); d.Behavior != permission.Ask {
+		t.Errorf("Write = %+v", d)
+	}
+}

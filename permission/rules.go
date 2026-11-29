@@ -40,12 +40,19 @@ func ParseRule(s string) (Rule, error) {
 }
 
 // Rules are the three rule lists. Deny is checked first, then ask, then allow; the first match wins.
-type Rules struct{ Allow, Ask, Deny []Rule }
+// AutoAllowBash allows a Bash call that no rule matched in default and accept_edits modes; it is for
+// hosts that run commands in a sandbox (DR-24). Deny and ask rules and the write-outside check still apply.
+type Rules struct {
+	Allow, Ask, Deny []Rule
+	AutoAllowBash    bool
+}
 
 // Reasons the modes give (BLUEPRINT E09-S02, EC-PERM-03).
 const (
 	reasonPlan    = "plan mode allows read-only tools only"
 	reasonDontAsk = "not allowed without asking"
+	// reasonWritesOutside is the reason for a Bash command that redirects output outside the workspace.
+	reasonWritesOutside = "the command writes outside the workspace"
 )
 
 // NewChecker returns the Checker for rules. root is the workspace root that "./" path specifiers
@@ -61,31 +68,73 @@ type ruleChecker struct {
 }
 
 // check applies deny rules in every mode; then bypass allows, and plan denies a tool that is not
-// read-only; then ask and allow rules; then the mode's default for an unmatched call: read-only
-// tools, and Write and Edit in accept_edits, are allowed, others asked. dont_ask turns Ask into Deny.
+// read-only; then ask rules; for Bash, a command that writes outside the root (or whose redirection
+// targets cannot be known) asks; then allow rules, AutoAllowBash, and the mode's default for an
+// unmatched call: read-only tools, and Write and Edit in accept_edits, are allowed, others asked.
+// dont_ask turns Ask into Deny.
 func (c ruleChecker) check(_ context.Context, req Request) (Decision, error) {
 	name, readOnly := req.Tool.Name, req.Tool.Annotations.ReadOnly
 	if rule, ok := c.find(c.rules.Deny, req, true); ok {
 		return Decision{Behavior: Deny, Reason: rule}, nil
 	}
+	writes := ""     // reason Bash must ask, when it must
+	outside := false // the reason is the write-outside one
+	if name == "Bash" && req.Mode != ModeBypass {
+		writes, outside = c.bashWrites(field(req.Call.Input, "command"))
+	}
 	switch {
 	case req.Mode == ModeBypass:
 		return Decision{Behavior: Allow}, nil
 	case req.Mode == ModePlan && !readOnly:
+		if outside {
+			return Decision{Behavior: Deny, Reason: writes}, nil
+		}
 		return Decision{Behavior: Deny, Reason: reasonPlan}, nil
 	}
 	d := Decision{Behavior: Ask}
 	if rule, ok := c.find(c.rules.Ask, req, true); ok {
 		d.Reason = rule
-	} else if why, ok := c.find(c.rules.Allow, req, false); ok || readOnly || (req.Mode == ModeAcceptEdits && (name == "Write" || name == "Edit")) {
+		outside = false
+	} else if writes != "" {
+		d.Reason = writes
+	} else if why, ok := c.find(c.rules.Allow, req, false); ok || readOnly ||
+		(req.Mode == ModeAcceptEdits && (name == "Write" || name == "Edit")) ||
+		(name == "Bash" && c.rules.AutoAllowBash && (req.Mode == ModeDefault || req.Mode == ModeAcceptEdits)) {
 		d = Decision{Behavior: Allow}
 	} else {
 		d.Reason = why
 	}
 	if d.Behavior == Ask && req.Mode == ModeDontAsk {
+		if outside {
+			return Decision{Behavior: Deny, Reason: writes}, nil
+		}
 		return Decision{Behavior: Deny, Reason: reasonDontAsk}, nil
 	}
 	return d, nil
+}
+
+// bashWrites reports why cmd must ask before it runs: a redirection target outside the root or one
+// that cannot be known (outside is true), or input that does not parse (the parser's message).
+// The reason is "" when nothing is wrong. Targets are resolved lexically against the root.
+func (c ruleChecker) bashWrites(cmd string) (reason string, outside bool) {
+	targets, err := bashrule.WritePaths(cmd)
+	if err != nil {
+		return err.Error(), false
+	}
+	root := filepath.Clean(c.root)
+	for _, t := range targets {
+		if t == "?" {
+			return reasonWritesOutside, true
+		}
+		if !filepath.IsAbs(t) {
+			t = filepath.Join(root, t)
+		}
+		t = filepath.Clean(t)
+		if t != root && !strings.HasPrefix(t, strings.TrimSuffix(root, "/")+"/") {
+			return reasonWritesOutside, true
+		}
+	}
+	return "", false
 }
 
 // find reports whether a rule of list matches req, and the text that explains it: the rule, or for
