@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E09-S02 (E, Opus), E11-S02 merged (servers from `.mcp.json` get only PATH plus the variables their entry names; A-30 bumps x/sys). V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
+- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E09-S02 (E, Opus), E11-S02 merged (servers from `.mcp.json` get only PATH plus the variables their entry names; A-30 bumps x/sys) E10-S01 merged (children have no session store; Effort "" means the parent's). **E11 DONE** (demo e11, `m2` pushed). Security follow-up: the agent tool has no annotations, so a child's answer reaches the parent without the untrusted-content wrapper (CP-SCR10-26) even after open-world tools — mark it OpenWorld when any definition allows an open-world tool (E10-S03 or E12). A `make test` run on `m2` failed once under load and passed four times after; watch for a flaky test (likely process or timeout based).. V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
 - READY now also (after E04-S02): E04-S04, E04-S05, E04-S06, E04-S07 (strong), E06-S03 (strong).
@@ -61,7 +61,7 @@
 | E08 | CLI, doctor, eval and examples | M1 | DONE (owner's live M1 runs pending) | `make demo-e08` ✔ 2026-11-29 | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
 | E10 | Subagents | M2 | NOT STARTED | — | |
-| E11 | MCP client | M2 | NOT STARTED | — | |
+| E11 | MCP client | M2 | DONE | `make demo-e11` ✔ 2026-11-29 | |
 | E12 | Web tools | M2 | NOT STARTED | — | |
 | E13 | Interaction tools | M2 | NOT STARTED | — | |
 | E14 | Coding workspace tools | M3 | NOT STARTED | — | |
@@ -129,12 +129,12 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E09-S02 | Permission rules and modes | strong | E09-S01 | IN PROGRESS | — |
 | E09-S03 | Command hooks (Claude-Code-compatible) | medium | E09-S01 | DONE | docs/handoffs/E09-S03.md |
 | E09-S04 | Settings files for the CLI | medium | E09-S02, E09-S03 | NOT STARTED | — |
-| E10-S01 | Agent tool and spawning | strong | M1 | IN PROGRESS | — |
+| E10-S01 | Agent tool and spawning | strong | M1 | DONE | docs/handoffs/E10-S01.md |
 | E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | NOT STARTED | — |
 | E10-S03 | Parallel subagents and limits | medium | E10-S01 | NOT STARTED | — |
 | E11-S01 | MCP servers as tools | medium | M1 | DONE | docs/handoffs/E11-S01.md |
 | E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | DONE | docs/handoffs/E11-S02.md |
-| E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | IN PROGRESS | — |
+| E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | DONE | docs/handoffs/E11-S03.md |
 | E12-S01 | WebFetch with an SSRF guard | strong | M1 | NOT STARTED | — |
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | NOT STARTED | — |
 | E12-S03 | Provider-native web search | medium | E12-S01, E02-S04, E03-S04 | NOT STARTED | — |
@@ -465,6 +465,14 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E11-S02 AC-3 ✔ mcpclient/manager_test.go::TestReconnectOnce
 - E11-S02 AC-4 ✔ mcpclient/manager_test.go::TestCloseKillsProcesses
 
+### E10-S01 (2026-11-29)
+- E10-S01 AC-1…AC-5 ✔ subagent/subagent_test.go::TestAgentTool_Delegates, TestAgentTool_UsageAdded, TestAgentTool_ChildFailure, TestAgentTool_Enum, TestAgentTool_Events; EC-CONC-02 ✔ TestAgentTool_CancelStopsChild
+
+### E11-S03 (2026-11-29)
+- E11-S03 AC-1 ✔ mcpclient/e2e_test.go::TestE2E_MCPStdio
+- E11-S03 AC-2 ✔ mcpclient/e2e_test.go::TestE2E_MCPServerCrash
+- EC-CONC-02 ✔ mcpclient/e2e_test.go::TestE2E_MCPCancel
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -573,6 +581,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-29 | 2026-11-29 | E09-S01 (contract `hook/hook.go`) | The `Output.Decision` comment says a PreCompact Block skips compaction (comment only; golden unchanged) | Noted at E06-S05; the behaviour already exists | Coordinator (technical) |
 | A-30 | 2026-11-29 | E11-S01 | Indirect `golang.org/x/sys` raised from v0.41.0 to v0.44.0 by the coordinator | govulncheck listed GO-2026-5024 (Windows-only overflow, not called) in v0.41.0, which go-sdk v1.8.0 brought in | Coordinator (technical) |
 | A-31 | 2026-11-29 | E09-S02, E15-S04 | `permission/bashrule` moves from L2 to L0 (`internal/archtest/layers.go`, §12.2.1): it imports only the standard library and `mvdan.cc/sh/v3`, defines its own verdict type, and `permission` (L1) imports it | Settles the known R1 conflict (`permission` → `permission/bashrule` was L1 → L2), raised by the E09-S02 builder | Coordinator (technical) |
+| A-32 | 2026-11-29 | E10-S03 | E10-S03 also owns `subagent/subagent.go` (WithMaxConcurrent/WithMaxDepth need fields and checks in the agent tool; its ConcurrencySafe annotation is set in NewTool) | Raised by the E10-S01 builder (like A-13, A-25) | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -590,6 +599,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | 2026-11-29 | E08 | `make demo-e08` | yes — `check: ok`, E2E-5, the scripted suite and both seam examples PASS, `tack eval` 20 of 20, `demo e08: ok` | Coordinator on `main`; `scripts/demo/e08.sh` written at epic close |
 | 2026-11-29 | E02 | `make demo-e02` | yes — `check: ok`, conformance on 5 families and E2E-1 PASS, `demo e02: ok` | Coordinator on `main`; `scripts/demo/e02.sh` written at epic close |
 | 2026-11-29 | E03 | `make demo-e03` | yes — `check: ok`, conformance on 3 families and E2E-1 PASS, `demo e03: ok` | Coordinator on `main`; `scripts/demo/e03.sh` written at epic close |
+| 2026-11-29 | E11 | `make demo-e11` | yes — `check: ok`, MCP stdio E2E (call, crash/reconnect, cancel) and .mcp.json PASS, `demo e11: ok` | Coordinator on `m2`; `scripts/demo/e11.sh` written at epic close; `m2` pushed |
 | 2026-11-29 | E04 | `make demo-e04` | yes — `check: ok`, `--- PASS: TestTurn_ToolRoundTrip`, `demo e04: ok` | Coordinator on `main`; `scripts/demo/e04.sh` written at epic close (no story owns it); switches to `examples/runner-seam -scripted` once E08-S04 exists |
 | 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
 | 2026-11-28 | E01 | `make demo-e01` | yes — `check: ok`, `demo e01: ok` | Run by the coordinator on `main` |

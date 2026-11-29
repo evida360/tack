@@ -4274,7 +4274,7 @@ Context pack: S-25, E07-S01 API, AD-8 (3 subagent fixtures).
 - At most `MaxConcurrent` children run at a time per tool instance (default 4), through a semaphore; extra calls wait.
 - Nesting depth is carried in the context (unexported key). Depth > `MaxDepth` (default 3) → error result CP-SCR10-32.
 Depends on: E10-S01. Builder: medium.
-Owned paths: `subagent/limits.go`, `subagent/limits_test.go`.
+Owned paths: `subagent/limits.go`, `subagent/limits_test.go`, `subagent/subagent.go` (A-32).
 Context pack: E10-S01, E04-S03 (parallel batches).
 **Scope** — In: options `WithMaxConcurrent(n)` and `WithMaxDepth(n)`. Out: cross-run limits.
 **Acceptance Criteria**
@@ -5831,6 +5831,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-29 | 2026-11-29 | E09-S01 (contract `hook/hook.go`) | The `Output.Decision` comment says a PreCompact Block skips compaction (comment only; golden unchanged) | Noted at E06-S05; the behaviour already exists | Coordinator (technical) |
 | A-30 | 2026-11-29 | E11-S01 | Indirect `golang.org/x/sys` raised from v0.41.0 to v0.44.0 by the coordinator | govulncheck listed GO-2026-5024 (Windows-only overflow, not called) in v0.41.0, which go-sdk v1.8.0 brought in | Coordinator (technical) |
 | A-31 | 2026-11-29 | E09-S02, E15-S04 | `permission/bashrule` moves from L2 to L0 (`internal/archtest/layers.go`, §12.2.1): it imports only the standard library and `mvdan.cc/sh/v3`, defines its own verdict type, and `permission` (L1) imports it | Settles the known R1 conflict (`permission` → `permission/bashrule` was L1 → L2), raised by the E09-S02 builder | Coordinator (technical) |
+| A-32 | 2026-11-29 | E10-S03 | E10-S03 also owns `subagent/subagent.go` (WithMaxConcurrent/WithMaxDepth need fields and checks in the agent tool; its ConcurrencySafe annotation is set in NewTool) | Raised by the E10-S01 builder (like A-13, A-25) | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
