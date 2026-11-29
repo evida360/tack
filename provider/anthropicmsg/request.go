@@ -38,6 +38,7 @@ func (p *Provider) buildParams(req llm.Request, caps llm.Capabilities) (anthropi
 		}
 		params.Tools = append(params.Tools, tool)
 	}
+	params.Tools = append(params.Tools, serverTools(req, caps)...)
 	// Never budget_tokens: adaptive thinking, and only to show or hide it (S-54).
 	if caps.Reasoning == llm.ReplayAnthropicBlocks && p.cfg.ThinkingDisplay != "" {
 		params.Thinking = anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{

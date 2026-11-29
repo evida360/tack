@@ -103,6 +103,9 @@ func clientOptions(cfg Config) []option.RequestOption {
 	if cfg.APIVersion != "" {
 		opts = append(opts, option.WithHeader("anthropic-version", cfg.APIVersion))
 	}
+	if cfg.OmitBetas { // last, so it also removes a beta header set through Headers
+		opts = append(opts, option.WithHeaderDel("anthropic-beta"))
+	}
 	return opts
 }
 
