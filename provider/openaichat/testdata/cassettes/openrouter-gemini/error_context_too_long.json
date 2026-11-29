@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/chat/completions",
+        "bodySha256": "444f50ebee8b49e1305e4a2843deaf4a1c5fa23ce4db5391e42a52bc9ffd722e",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "body": "{\"error\":{\"code\":400,\"message\":\"This model's maximum context length is 32768 tokens. However, you requested 40012 tokens (40000 in the messages, 12 in the completion). Please reduce the length of the messages or completion.\"}}"
+      }
+    }
+  ],
+  "synthetic": true
+}

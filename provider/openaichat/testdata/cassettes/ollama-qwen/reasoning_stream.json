@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "583560c9ac5e326a311dfd8bd77492461443623d589666b463bf905e90692423",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream; charset=utf-8"
+          ]
+        },
+        "body": "data: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"17 × 23 = 17 × 20 + 17 × 3\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\" = 340 + 51 = 391.\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"391\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":41,\"completion_tokens_details\":{\"reasoning_tokens\":33},\"prompt_tokens\":26,\"total_tokens\":67}}\n\ndata: [DONE]\n\n"
+      }
+    }
+  ],
+  "synthetic": true
+}

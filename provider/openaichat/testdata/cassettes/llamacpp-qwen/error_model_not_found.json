@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "8c0d1a1e74d2373bee2fda8a6c189e583e82e9292dc1cea5fdc2a3f275e946e8",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "body": "{\"error\":{\"code\":404,\"message\":\"model 'no-such-model' not found\"}}"
+      }
+    }
+  ],
+  "synthetic": true
+}

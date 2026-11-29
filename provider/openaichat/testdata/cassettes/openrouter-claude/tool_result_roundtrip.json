@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/chat/completions",
+        "bodySha256": "71f68cef9c8de0dbcdda41c08548596b46379671ef23704e59c7f32e8e9751ae",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream; charset=utf-8"
+          ]
+        },
+        "body": ": OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"anthropic/claude-sonnet-5-5\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"It is sunny, \"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"anthropic/claude-sonnet-5-5\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"24°C in Tehran.\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"anthropic/claude-sonnet-5-5\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"anthropic/claude-sonnet-5-5\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"anthropic/claude-sonnet-5-5\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":12,\"cost\":0.0000214,\"prompt_tokens\":83,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":95}}\n\ndata: [DONE]\n\n"
+      }
+    }
+  ],
+  "synthetic": true
+}

@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "7c1de7c00592e68a39cf093abd451a8458822b2c90b93a62e9b84b8c89cb8719",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream; charset=utf-8"
+          ]
+        },
+        "body": "data: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"It is sunny, \"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"24°C in Tehran.\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8:27b\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":12,\"prompt_tokens\":83,\"total_tokens\":95}}\n\ndata: [DONE]\n\n"
+      }
+    }
+  ],
+  "synthetic": true
+}

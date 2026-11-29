@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "6fd1a63ccbe6c3b2de3174615d7853bb2de8905bc539bdfe705c7ca14038ebe8",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream; charset=utf-8"
+          ]
+        },
+        "body": "data: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8-27b\",\"object\":\"chat.completion.chunk\",\"system_fingerprint\":\"b5871-3a1f0c2\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"It is sunny, \"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8-27b\",\"object\":\"chat.completion.chunk\",\"system_fingerprint\":\"b5871-3a1f0c2\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"24°C in Tehran.\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8-27b\",\"object\":\"chat.completion.chunk\",\"system_fingerprint\":\"b5871-3a1f0c2\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8-27b\",\"object\":\"chat.completion.chunk\",\"system_fingerprint\":\"b5871-3a1f0c2\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"chatcmpl-7Kq2xRz0aB9mPw4TnLd8\",\"model\":\"qwen3.8-27b\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":12,\"prompt_tokens\":83,\"total_tokens\":95}}\n\ndata: [DONE]\n\n"
+      }
+    }
+  ],
+  "synthetic": true
+}

@@ -1,0 +1,65 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "2a516b02bf68da7cf34abc3ab6e893e5bf738628e5204fc1fbfafed1ab571010",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 429,
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Retry-After": [
+            "7"
+          ]
+        },
+        "body": "{\"error\":{\"code\":429,\"message\":\"Rate limit exceeded: too many requests\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "2a516b02bf68da7cf34abc3ab6e893e5bf738628e5204fc1fbfafed1ab571010",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 429,
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Retry-After": [
+            "Sun, 29 Nov 2026 12:00:07 GMT"
+          ]
+        },
+        "body": "{\"error\":{\"code\":429,\"message\":\"Rate limit exceeded: too many requests\"}}"
+      }
+    }
+  ],
+  "synthetic": true
+}
