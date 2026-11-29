@@ -22,6 +22,7 @@
   - Failures: 4 × final answer missing an expected word (the model answered in the other language or paraphrased the tool result: benign-request, parallel-weather, parallel-mixed-tools, single-tool-weather); 1 × `structured-recursive-tree` → `agent_unavailable` after retries — likely llama.cpp rejecting the recursive `$ref` grammar; the `selfhosted/qwen` profile may need `noSchemaRefCycles: true` (check the server error before changing it).
   - Profile note: `selfhosted/qwen` assumes contextWindow 32768; this server runs 65536 (hosts override with `Registry.With`).
   - Still needed for M1: live `tack eval` on two more models (Claude, Gemini via OpenRouter, `--max-usd 5`) with the owner's keys.
+- E02 and E03 DONE (2026-11-29): E02-S05 and E03-S05 merged (A-27 fixed a rate_limit_error event that C.12 caught), `llamacpp-qwen` (9 cases) and `llamacpp-messages` (6 cases) recorded live from the self-hosted Qwen, demos e02/e03 green, `main` pushed. **M1 left (owner):** record `openrouter-gemini` with an OpenRouter key ($1; same `TACK_RECORD` procedure, see docs/handoffs/E02-S05.md), live `tack eval` on Claude and Gemini via OpenRouter (`--max-usd 5`), check V-10 and V-14, then CHANGELOG and tag `v0.1.0`.
 - Copy gaps (owner): no catalogue line for a model-call failure other than auth/not found/network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
 - Note for E03-S05: E03-S02 binds reasoning and provider-data blocks to the requested model (ReplayFilter compares it), openaichat binds to the reported one; pick one rule. A refusal with a null category gives RefusalCategory "".
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
@@ -45,8 +46,8 @@
 |---|---|---|---|---|---|
 | E00 | Foundation | — | DONE | `make demo-e00` ✔ 2026-11-28 (coordinator) | Pushed at epic close; E00-S04 AC-1/AC-2 checked on GitHub |
 | E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
-| E02 | OpenAI-compatible provider | M1 | IN PROGRESS | — | S01–S04 DONE; S05 waits (see Current position) |
-| E03 | Anthropic Messages provider | M1 | IN PROGRESS | — | |
+| E02 | OpenAI-compatible provider | M1 | DONE (openrouter-gemini recording pending, V-08) | `make demo-e02` ✔ 2026-11-29 | llamacpp-qwen recorded live |
+| E03 | Anthropic Messages provider | M1 | DONE (OpenRouter Claude recording pending, V-08) | `make demo-e03` ✔ 2026-11-29 | llamacpp-messages recorded live |
 | E04 | Agent loop | M1 | DONE | `make demo-e04` ✔ 2026-11-29 | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E06 | Sessions and context | M1 | DONE | `make demo-e06` ✔ 2026-11-29 | |
@@ -85,12 +86,12 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E02-S02 | SSE parser and stream assembly | medium | E01 | DONE | docs/handoffs/E02-S02.md |
 | E02-S03 | HTTP transport and error classification | medium | E02-S01, E02-S02 | DONE | docs/handoffs/E02-S03.md |
 | E02-S04 | OpenRouter and self-hosted dialects | medium | E02-S03 | DONE | docs/handoffs/E02-S04.md |
-| E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | IN PROGRESS | — |
+| E02-S05 | Conformance cassettes and suite run | medium | E02-S04, E01-S08 | DONE | docs/handoffs/E02-S05.md |
 | E03-S01 | Client construction and request mapping | strong | E01 | DONE | docs/handoffs/E03-S01.md |
 | E03-S02 | Streaming and response assembly | strong | E03-S01 | DONE | docs/handoffs/E03-S02.md |
 | E03-S03 | Errors, refusals and pause_turn | medium | E03-S02 | DONE | docs/handoffs/E03-S03.md |
 | E03-S04 | Endpoint variants and server tools | medium | E03-S03 | DONE | docs/handoffs/E03-S04.md |
-| E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | IN PROGRESS | — |
+| E03-S05 | Conformance cassettes and suite run | medium | E03-S04, E01-S08 | DONE | docs/handoffs/E03-S05.md |
 | E04-S01 | Engine skeleton, validation and the event emitter | strong | E01 | DONE | docs/handoffs/E04-S01.md |
 | E04-S02 | The turn: model call, tool round trips and stop reasons | strong | E04-S01, E05-S03 | DONE | docs/handoffs/E04-S02.md |
 | E04-S03 | Tool execution: parallel batches, limits, permissions, safety | medium | E04-S02 | DONE | docs/handoffs/E04-S03.md |
@@ -427,6 +428,16 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E08-S05 AC-4 ✔ eval/report_test.go::TestReportFields
 - E08-S05 AC-5 ✔ internal/cli/models_test.go::TestModels_List
 
+### E02-S05 (2026-11-29)
+- E02-S05 AC-1 ✔ provider/openaichat/conformance_test.go::TestConformance/<5 families> (120 pass, 15 skip by capability)
+- E02-S05 AC-2 ✔ the same run logs `synthetic cassette: <family>/<case>` per synthetic file
+- E02-S05 AC-3 ✔ provider/openaichat/e2e_test.go::TestE2E1_OpenRouterGemini
+
+### E03-S05 (2026-11-29)
+- E03-S05 AC-1 ✔ provider/anthropicmsg/conformance_test.go::TestConformance/<3 families> (after A-27)
+- E03-S05 AC-2 ✔ the same run, plus TestSyntheticCassettes
+- E03-S05 AC-3 ✔ provider/anthropicmsg/e2e_test.go::TestE2E1_OpenRouterClaude
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -437,7 +448,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | V-05 | GitHub, proxy.golang.org and OpenRouter reachable from the owner's network; `GOPROXY` fallback works (EC-IR-01) | E00-S01 | 2026-11-28 | ✔ | GitHub, proxy.golang.org, goproxy.io and openrouter.ai reachable without VPN; the VPN case was not tested |
 | V-06 | `go-cmp` latest tag | E01 | 2026-11-28 | ✔ | v0.7.0 (added test-only by E01-S01) |
 | V-07 | OpenRouter field names: `reasoning`, `reasoning_details`, `usage.cost`, `cache_control`, error bodies | E02 | | | |
-| V-08 | Synthetic cassettes replaced by recorded ones (each listed in PROGRESS) | E02-S05, E03-S05 | | | |
+| V-08 | Synthetic cassettes replaced by recorded ones (each listed in PROGRESS) | E02-S05, E03-S05 | 2026-11-29 | partial | Recorded live from the owner's self-hosted Qwen 3.8 27B (llama.cpp behind Caddy, from the helper VM): `provider/openaichat/testdata/cassettes/llamacpp-qwen/` 9 cases (text_simple, text_persian, max_tokens_stop, tool_call_single, tool_result_roundtrip, tool_no_args, reasoning_stream, reasoning_replay, reasoning_tool_interleaved) and `provider/anthropicmsg/testdata/cassettes/llamacpp-messages/` 6 cases (text_simple, text_persian, max_tokens_stop, tool_call_single, tool_result_roundtrip, tool_no_args); no key or host in the files. Still synthetic: openaichat `openrouter-gemini/*` (27), `openrouter-claude/*` (27), `vllm-qwen/*` (22), `ollama-qwen/*` (22), `e2e-openrouter-gemini/run.json`; anthropicmsg `openrouter-anthropic-sonnet55/*` (26 incl. `e2e1`), `ollama-messages/*` (19). 13 fault cases per family stay synthetic by design (tool_id_missing, tool_args_invalid_json, usage_missing, refusal, error_auth … reset_before_bytes). M1 needs `openrouter-gemini` recorded (owner's OpenRouter key, $1) |
 | V-09 | anthropic-sdk-go v2 version and the Appendix D.2 symbols | E03 | | | |
 | V-10 | Whether OpenRouter's Anthropic-compatible endpoint reports cost in usage | E03-S04 | | | |
 | V-11 | Anthropic direct API availability for the owner's accounts; gateway endpoints (INT-anthropic, INT-gateway) | E03-S05 | | | |
@@ -506,6 +517,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 |---|---|---|---|---|
 | 2026-11-29 | E06 | `make demo-e06` | yes — `check: ok`, E2E-1 and E2E-4 PASS, `demo e06: ok` | Coordinator on `main`; `scripts/demo/e06.sh` written at epic close |
 | 2026-11-29 | E08 | `make demo-e08` | yes — `check: ok`, E2E-5, the scripted suite and both seam examples PASS, `tack eval` 20 of 20, `demo e08: ok` | Coordinator on `main`; `scripts/demo/e08.sh` written at epic close |
+| 2026-11-29 | E02 | `make demo-e02` | yes — `check: ok`, conformance on 5 families and E2E-1 PASS, `demo e02: ok` | Coordinator on `main`; `scripts/demo/e02.sh` written at epic close |
+| 2026-11-29 | E03 | `make demo-e03` | yes — `check: ok`, conformance on 3 families and E2E-1 PASS, `demo e03: ok` | Coordinator on `main`; `scripts/demo/e03.sh` written at epic close |
 | 2026-11-29 | E04 | `make demo-e04` | yes — `check: ok`, `--- PASS: TestTurn_ToolRoundTrip`, `demo e04: ok` | Coordinator on `main`; `scripts/demo/e04.sh` written at epic close (no story owns it); switches to `examples/runner-seam -scripted` once E08-S04 exists |
 | 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
 | 2026-11-28 | E01 | `make demo-e01` | yes — `check: ok`, `demo e01: ok` | Run by the coordinator on `main` |
