@@ -2107,6 +2107,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 6 | E14 Coding workspace tools | Read, Write, Edit, Glob, Grep | M2 | 5 | M | Claude-Code parity for code |
 | 6 | E15 Shell and sandbox | Bash, background processes, sandbox, the coding pack | E14-S01; E14-S03 and E14-S05 for S04 | 4 | L | Running commands safely |
 | 7 | E16 Checkpoints, instructions, `tack code` | Rewind, AGENTS.md/CLAUDE.md, coding CLI, coding benchmark | E14-S03, E15-S04, M2 | 5 | L | Closes M3 |
+| 8 | E17 M3 follow-ups | Plan-mode exit, interruptible prompts, agent aliases, root ignore files, fail-safe OpenWorld, unsandboxed note | E16 | 4 | S | Gaps found while building M3 (A-40); before `v0.3.0` |
 
 ### 16.2 Milestones (sprints)
 
@@ -5601,6 +5602,67 @@ Context pack: E08-S05 (format, runner, report), §6 M-3.3, F-08, E15-S04 (`NewPa
 **Session handoff checklist** — Per story: handoff, red-before-green; for S03 and S04, a transcript of a manual `tack code` session on the scripted provider pasted in the handoff.
 
 
+## E17 — M3 follow-ups (A-40)
+**Goal** — Close the gaps found while building M3, before the owner tags `v0.3.0`. Added by the coordinator with the owner's approval (2026-11-29). Copy: these stories add no catalogue lines; they reuse the CP-IDs named.
+
+### E17-S01 — `tack code`: leaving plan mode, interruptible prompts, agent model aliases
+**Story** — As **P4 (local coding user)**, I want `/mode` to leave plan mode, Ctrl+C to work while a prompt waits, and Claude Code agent files with `model: sonnet` to load, so that `tack code` behaves as I expect.
+**Context** — E13-S02 (`PlanMode`), E16-S03/S04 (`codeSession`, `readLine`, `watchInterrupts`), E10-S02 (`subagent.Load` aliases), PROGRESS notes of E16-S03 and E16-S04.
+- `func (p *PlanMode) Exit()` leaves plan mode; it does nothing when plan mode is off. Safe for concurrent use.
+- `/mode <name>` while plan mode is active calls `Exit()`, then sets the mode, and prints CP-SCR07-12 with the new mode. `/mode plan` is `/plan`.
+- Input: one goroutine reads stdin lines into a channel, so `readLine` can also return on Ctrl+C. A Ctrl+C while a prompt waits makes that prompt return as a refusal: permission → Deny with reason `the user declined` (CP-SCR07-3); plan approval → not approved, feedback empty; ask-the-user → the EOF error; `/rewind` number → cancel. The running run is then cancelled (CP-SCR03-7). A second Ctrl+C exits 130 as before. No goroutine outlives `runCode` (goleak).
+- Agent aliases: `tack code` passes `subagent.Load` the aliases `sonnet`, `opus` and `haiku`, each mapped to the session's model (`--model` or the configured one), so an agent file written for Claude Code loads on any provider.
+Depends on: E16. Builder: strong.
+Owned paths: `tools/interact/plan.go`, `tools/interact/plan_test.go`, `internal/cli/code.go`, `internal/cli/code_ask.go`, `internal/cli/code_commands.go`, `internal/cli/code_test.go`, `internal/cli/code_ask_test.go`, `internal/cli/code_commands_test.go`.
+**Acceptance Criteria**
+- AC-1 `Exit()` after `Enter()` makes `Active()` false; a second `Exit()` is a no-op.
+- AC-2 `/plan`, then `/mode accept_edits` → CP-SCR07-12 with `accept_edits`; a following scripted Write runs without a prompt.
+- AC-3 A scripted Bash call needing Ask, then an interrupt while the prompt waits (no input line) → the model receives CP-SCR10-3 with `the user declined` or the run ends cancelled (CP-SCR03-7); the REPL prints `> ` again; no goroutine leaks.
+- AC-4 An `.claude/agents/rev.md` with `model: sonnet` loads; the agent tool's child request uses the session's model.
+**Tests** — `plan_test.go::TestPlanMode_Exit`; `code_commands_test.go::TestMode_LeavesPlan`; `code_ask_test.go::TestAsk_InterruptWhileWaiting`; `code_test.go::TestCode_AgentAliases`.
+**Story DoD** — Default DoD; ≤ 400 non-test lines.
+
+### E17-S02 — Glob and Grep honour ignore files above the search path
+**Story** — As **P4**, I want `Glob` and `Grep` with `path` set to a subdirectory to skip what the repository's root `.gitignore` ignores, as they do from the root.
+**Context** — E14-S04 (`walk`, `ignore`), PROGRESS follow-up "walk reads `.gitignore` only in walked directories".
+- When `walk` starts below a workspace directory, it first loads the `.gitignore` of that workspace directory and of every directory between it and the start, outermost first, with the same rules and anchoring as if the walk had started at the workspace directory.
+Depends on: E14. Builder: medium.
+Owned paths: `tools/coding/walk.go`, `tools/coding/walk_test.go`.
+**Acceptance Criteria**
+- AC-1 Root `.gitignore` has `*.log`; `sub/a.log` and `sub/b.go` exist; Glob `**/*` with `path: sub` returns only `sub/b.go`; Grep with `path: sub` skips `a.log`.
+- AC-2 Root `.gitignore` has `/build` (anchored); `sub/build/x.go` is still found from `path: sub`; `build/y.go` is not found from the root.
+- AC-3 A `.gitignore` in `sub` still applies, and a negation in it (`!keep.log`) re-includes `sub/keep.log`.
+**Tests** — `walk_test.go::TestWalk_ParentIgnoreFiles`, `TestWalk_ParentIgnoreAnchored`, `TestWalk_ParentIgnoreNegation`.
+**Story DoD** — Default DoD.
+
+### E17-S03 — The agent tool is OpenWorld unless the parent's tools are known
+**Story** — As **P2 (host developer)**, I want the agent tool to fail safe: when I do not pass `WithParentTools`, a child's answer is still treated as untrusted.
+**Context** — E10-S03, A-33, PROGRESS follow-up "make the default fail-safe".
+- Without `WithParentTools`, `NewTool` marks the agent tool OpenWorld. With it, the current rule (A-33) applies unchanged. Update the doc comments of `WithParentTools` and `NewTool`.
+Depends on: E10. Builder: medium.
+Owned paths: `subagent/limits.go`, `subagent/subagent.go`, `subagent/limits_test.go`.
+**Acceptance Criteria**
+- AC-1 `NewTool(defs, spawn)` with no options → `Spec().Annotations.OpenWorld` is true.
+- AC-2 `WithParentTools(closedOnly...)` with definitions whose tools are all closed-world → false; with one open-world tool reachable → true.
+**Tests** — `limits_test.go::TestOpenWorld_DefaultFailSafe`, `TestOpenWorld_WithParentTools`.
+**Story DoD** — Default DoD. If an existing test of another story asserts the old default, stop and ask.
+
+### E17-S04 — The eval report says when commands ran without a sandbox
+**Story** — As **P1 (owner)**, I want `report.json` and `report.md` to say when coding cases ran unsandboxed, so that I read the results with that in mind.
+**Context** — E08-S05 (report), E16-S05 (coding cases, `evalCoding.unsandboxed`).
+- `eval.Report` gets `Unsandboxed string` with the JSON tag `unsandboxed,omitempty` — the reason, empty when every case ran sandboxed or no case used a sandbox.
+- `Markdown()` prints, right after the title, the line `Commands ran without a sandbox: <reason>.` followed by a blank line, when it is set.
+- `tack eval` sets it from `evalCoding.unsandboxed()` before writing the reports, and still prints CP-SCR07-17.
+Depends on: E16-S05. Builder: medium.
+Owned paths: `eval/report.go`, `eval/report_test.go`, `internal/cli/eval.go`, `internal/cli/eval_coding_test.go`.
+**Acceptance Criteria**
+- AC-1 A Report with `Unsandboxed: "bwrap not found"` → JSON has `"unsandboxed":"bwrap not found"`; Markdown has the line; an empty value adds neither.
+- AC-2 `tack eval --suite testdata/eval/coding --models scripted` with a fake sandbox factory returning `ErrUnavailable` writes a `report.json` whose `unsandboxed` names the reason.
+**Tests** — `report_test.go::TestReport_Unsandboxed`; `eval_coding_test.go::TestEval_ReportUnsandboxed`.
+**Story DoD** — Default DoD.
+
+**Definition of Done (E17)** — All four stories DONE with evidence; `make demo-e17` (script by the coordinator) runs the E17 tests and ends with `demo e17: ok`; `m3` pushed.
+
 ---
 
 ## 18. Session Protocol
@@ -5836,6 +5898,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-37 | 2026-11-29 | E16-S04 | E16-S04 also owns `internal/cli/code.go`: `Config.Ask`, the plan `approve` function, the `interact.NewAsk` asker and `NewPack`'s `onExit` are built in `setupCode`/`newAgent` | Raised by the E16-S03 builder | Coordinator (technical) |
 | A-38 | 2026-11-29 | E16-S04 | Over-size accepted: 548 raw non-test lines (~459 code, ~30 of them moved code), landed as two commits (loop + facade; CLI + e16.sh) | Moving `/resume` and `/tasks` out removes only ~35 lines | Coordinator (technical) |
 | A-39 | 2026-11-29 | E16-S05 | E16-S05 also owns `eval/scenario.go`, `eval/runner.go` and `eval/scenario_test.go`. The story's `eval.Options` is `eval.Config` (A-24): `RunCommand` goes there, with one more field `NewCodingTools func(ctx context.Context, dir string, mode permission.Mode) ([]tool.Tool, func() error, error)` (exact shape the builder's choice) supplied by `internal/cli/eval_coding.go`, so `eval` stays free of `os/exec`, the sandbox and the CLI's pack wiring | The scenario types and the runner live in files the story did not list; `eval` is confined from `internal/cli` (R5) | Coordinator (technical) |
+| A-40 | 2026-11-29 | E17 | New epic E17 (M3 follow-ups, 4 stories) added before `v0.3.0`: plan-mode exit and interruptible prompts in `tack code`, agent model aliases, parent ignore files in walk, fail-safe OpenWorld for the agent tool, unsandboxed note in the eval report | Gaps recorded in PROGRESS while building M3; the owner chose to build them (2026-11-29) and deferred the tag | Owner |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |
