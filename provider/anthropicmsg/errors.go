@@ -41,6 +41,7 @@ func (p *Provider) callError(ctx context.Context, err error, partial bool) *llm.
 			code = llm.ErrOverloaded
 		case shared.ErrorTypeRateLimitError: // C.12 error_in_200_body (EC-NET-05)
 			code = llm.ErrRateLimited
+		default:
 		}
 		return p.newError(code, msg, partial, nil)
 	}
