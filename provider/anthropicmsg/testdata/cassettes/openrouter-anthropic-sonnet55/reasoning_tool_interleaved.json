@@ -1,0 +1,62 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/messages",
+        "bodySha256": "45bf495a18081d0dcd087f0623c41ab1e98217927f49b13654562242c9f9071a",
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "Anthropic-Version": [
+            "2026-10-21"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ],
+          "User-Agent": [
+            "Anthropic/Go 2.0.0"
+          ],
+          "X-Stainless-Arch": [
+            "arm64"
+          ],
+          "X-Stainless-Lang": [
+            "go"
+          ],
+          "X-Stainless-Os": [
+            "MacOS"
+          ],
+          "X-Stainless-Package-Version": [
+            "2.0.0"
+          ],
+          "X-Stainless-Retry-Count": [
+            "0"
+          ],
+          "X-Stainless-Runtime": [
+            "go"
+          ],
+          "X-Stainless-Runtime-Version": [
+            "go1.26.11"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Cache-Control": [
+            "no-cache"
+          ],
+          "Content-Type": [
+            "text/event-stream"
+          ]
+        },
+        "body": "event: message_start\ndata: {\"message\":{\"content\":[],\"id\":\"msg_tool\",\"model\":\"anthropic/claude-sonnet-5-5\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"input_tokens\":60,\"output_tokens\":1}},\"type\":\"message_start\"}\n\nevent: content_block_start\ndata: {\"content_block\":{\"signature\":\"\",\"thinking\":\"\",\"type\":\"thinking\"},\"index\":0,\"type\":\"content_block_start\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"thinking\":\"The user wants the weather in Tehran. \",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"thinking\":\"I will call the tool.\",\"type\":\"thinking_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"signature\":\"c2lnbmF0dXJlLWZpeHR1cmUtMDAwMQ==\",\"type\":\"signature_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\nevent: content_block_stop\ndata: {\"index\":0,\"type\":\"content_block_stop\"}\n\nevent: content_block_start\ndata: {\"content_block\":{\"id\":\"toolu_0001\",\"input\":{},\"name\":\"get_weather\",\"type\":\"tool_use\"},\"index\":1,\"type\":\"content_block_start\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"{\\\"city\\\":\",\"type\":\"input_json_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"partial_json\":\" \\\"Tehran\\\"}\",\"type\":\"input_json_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n\nevent: content_block_stop\ndata: {\"index\":1,\"type\":\"content_block_stop\"}\n\nevent: message_delta\ndata: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"output_tokens\":40}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      }
+    }
+  ],
+  "synthetic": true
+}
