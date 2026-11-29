@@ -65,7 +65,8 @@ const (
 type Output struct {
 	// Decision Block means: PreToolUse — the tool is not run and Reason is returned to the model as an
 	// error result; UserPromptSubmit and PreModelCall — the run fails with Code (default agent_blocked);
-	// Stop — the run continues with Reason appended as an operator reminder. Other events ignore Block.
+	// Stop — the run continues with Reason appended as an operator reminder; PreCompact — compaction is
+	// skipped. Other events ignore Block.
 	Decision Decision
 	Reason   string
 	Code     string // failure code for blocked runs, e.g. "agent_budget_exhausted"
