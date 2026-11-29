@@ -20,13 +20,51 @@
       "response": {
         "status": 200,
         "headers": {
+          "Access-Control-Allow-Origin": [
+            "*"
+          ],
+          "Access-Control-Expose-Headers": [
+            "WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray"
+          ],
+          "Alt-Svc": [
+            "h3=\":443\"; ma=86400"
+          ],
+          "Cache-Control": [
+            "no-cache"
+          ],
+          "Cf-Ray": [
+            "a62019af7fbadc70-FRA"
+          ],
           "Content-Type": [
-            "text/event-stream; charset=utf-8"
+            "text/event-stream"
+          ],
+          "Date": [
+            "Sun, 29 Nov 2026 08:04:16 GMT"
+          ],
+          "Permissions-Policy": [
+            "payment=(self \"https://checkout.stripe.com\" \"https://connect-js.stripe.com\" \"https://js.stripe.com\" \"https://*.js.stripe.com\" \"https://hooks.stripe.com\")"
+          ],
+          "Referrer-Policy": [
+            "no-referrer, strict-origin-when-cross-origin"
+          ],
+          "Server": [
+            "cloudflare"
+          ],
+          "Set-Cookie": [
+            "__cf_bm=XDO.VV6r6r2a0szR4FV1UyuTmw_c_O3Lb.yV7u.PJho-1795939453.3544943-1.0.1.1-wnGlUGLcJpLeUSnqA.PyGeLk2EC37mAaD4.memE8oO4xgfKqftbtnF0GeBpXcfUMUIY4twAmgjWqSlFEWMv9AtSBscS38SJY.ZlKZc2_Db9BnsOhgmV6W5diTYbfEBcd; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=openrouter.ai; Expires=Sun, 29 Nov 2026 08:34:16 GMT"
+          ],
+          "X-Content-Type-Options": [
+            "nosniff"
+          ],
+          "X-Generation-Id": [
+            "gen-1795939453-OPLuLdw7KjW5pelaL9de"
+          ],
+          "X-Openrouter-Release": [
+            "api;b05c5c5f-60bf-4589-8563-ca895f573d20"
           ]
         },
-        "body": ": OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"سلا\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"م\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":3,\"cost\":0.0000214,\"prompt_tokens\":21,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":24}}\n\ndata: [DONE]\n\n"
+        "body": "data: {\"id\":\"gen-1795939453-OPLuLdw7KjW5pelaL9de\",\"object\":\"chat.completion.chunk\",\"created\":1795939453,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"سلام\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939453-OPLuLdw7KjW5pelaL9de\",\"object\":\"chat.completion.chunk\",\"created\":1795939453,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null,\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"AY89a1+IhHHzar9c9Ejzq7qOTCgR3pnWlM3OGBPOPElgpOOVjD8woSf6pw1J/VnoRuM9A1Bi6hZFymNXO9z/y94eb2IZnlLUQYgYSR+03ZPQ22t++xXZM/FvC9kJzwq0oTHlZSqUEUmu8VpbAYTl997Q4osVqJXT6djlZ0JJlsqWKq/wtkVjso5q53V+vMnfVVDVdIJ5CkL0km5848YmFrGVXvhXWAPlpoaxwLJq5XZqTZWc5YP+camQNBTG1epBC5bhod3KYI6QPJpINxIvnHs0yFfFJtZ0QipKSYg8/AsXVLEi942X4+tzlJGqD7xIBQq+Sl5DLZhrgB/7kXUstzhj9qs2Darnw8FnUw3O1vUDIXmf7vMU8Igdld5Ld6PqWiLoi0p/Lh3vNipgnTBcbBSNZYrViS0n+hScIjm84bEJRqMzPTUxdjgxKeB3RrExYW+Elh4h0k5S7u/yGrO1SJe5wQkD1HucbUs58pMVbeNyOr/+edV2mqau3YRdX5ilDLbsUgx4yqE+qYrft5cWgFroVetEa83hc3PBp5exNU/kVVKGrvfoDSBefBEWLNvhaz2FwHtkIH29mNgbBBqCHRN3YhHhnMBxlWOXCacWouYdy/srQU+GYPHdWSZ2JWRpLYfL80S5xqLmJy98vme2hC8h9o3079W6UNzGvXKcZ8/fC4VHkNW4q6zaVcotbOz1cx7owPYUKiBjv8FwYAwWQQFSRcBmeVrLrphzCyDtiTIjlEGZ4x6OnGO9M3Y/.eyJlbmRwb2ludF9zbHVnIjoiZ29vZ2xlL2dlbWluaS0zLjgtZmxhc2gtMjAyNjA5MDJ8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ\",\"format\":\"google-gemini-v1\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939453-OPLuLdw7KjW5pelaL9de\",\"object\":\"chat.completion.chunk\",\"created\":1795939453,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}]}\n\ndata: {\"id\":\"gen-1795939453-OPLuLdw7KjW5pelaL9de\",\"object\":\"chat.completion.chunk\",\"created\":1795939453,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"service_tier\":\"default\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}],\"usage\":{\"prompt_tokens\":8,\"completion_tokens\":96,\"total_tokens\":104,\"cost\":0.000366,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":0,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0.000366,\"upstream_inference_prompt_cost\":0.000006,\"upstream_inference_completions_cost\":0.00036},\"completion_tokens_details\":{\"reasoning_tokens\":95,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
       }
     }
-  ],
-  "synthetic": true
+  ]
 }

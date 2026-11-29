@@ -20,13 +20,51 @@
       "response": {
         "status": 200,
         "headers": {
+          "Access-Control-Allow-Origin": [
+            "*"
+          ],
+          "Access-Control-Expose-Headers": [
+            "WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray"
+          ],
+          "Alt-Svc": [
+            "h3=\":443\"; ma=86400"
+          ],
+          "Cache-Control": [
+            "no-cache"
+          ],
+          "Cf-Ray": [
+            "a6201a427defdc70-FRA"
+          ],
           "Content-Type": [
-            "text/event-stream; charset=utf-8"
+            "text/event-stream"
+          ],
+          "Date": [
+            "Sun, 29 Nov 2026 08:04:38 GMT"
+          ],
+          "Permissions-Policy": [
+            "payment=(self \"https://checkout.stripe.com\" \"https://connect-js.stripe.com\" \"https://js.stripe.com\" \"https://*.js.stripe.com\" \"https://hooks.stripe.com\")"
+          ],
+          "Referrer-Policy": [
+            "no-referrer, strict-origin-when-cross-origin"
+          ],
+          "Server": [
+            "cloudflare"
+          ],
+          "Set-Cookie": [
+            "__cf_bm=t_9JxBxRYAWmkCLhRnxswqtsq8S020zDwjWs3XnUOl0-1795939476.8767765-1.0.1.1-RdQHQHGfRytZMYh8B5ksmhVcQgYFr2ws_cJbNv7mTRgwEYoD1V5TLf7DUA1J1hHfaC7dHZX1riH5EmpomtWIga5Jhvp2Dq9hQtmAmeSAGVO3hoAkm9aZrf6wa4mBvAEd; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=openrouter.ai; Expires=Sun, 29 Nov 2026 08:34:38 GMT"
+          ],
+          "X-Content-Type-Options": [
+            "nosniff"
+          ],
+          "X-Generation-Id": [
+            "gen-1795939476-unI4PGNpEHbCefy0cO98"
+          ],
+          "X-Openrouter-Release": [
+            "api;b05c5c5f-60bf-4589-8563-ca895f573d20"
           ]
         },
-        "body": ": OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning\":\"17 × 23 = 17 × 20 + 17 × 3\",\"reasoning_details\":[{\"format\":\"google-gemini-v1\",\"index\":0,\"text\":\"17 × 23 = 17 × 20 + 17 × 3\",\"type\":\"reasoning.text\"}]},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning\":\" = 340 + 51 = 391.\",\"reasoning_details\":[{\"format\":\"google-gemini-v1\",\"index\":0,\"text\":\" = 340 + 51 = 391.\",\"type\":\"reasoning.text\"}]},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"391\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":41,\"completion_tokens_details\":{\"reasoning_tokens\":33},\"cost\":0.0000214,\"prompt_tokens\":26,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":67}}\n\ndata: [DONE]\n\n"
+        "body": "data: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\"**Calculating Product**\\n\\nI'm focusing on solving $17 \\\\times 23$. I'm exploring algebraic methods, specifically using the difference of squares identity. This involves re-framing the numbers to leverage $(a-b)(a+b) = a^2 - b^2$.\\n\\n\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"**Calculating Product**\\n\\nI'm focusing on solving $17 \\\\times 23$. I'm exploring algebraic methods, specifically using the difference of squares identity. This involves re-framing the numbers to leverage $(a-b)(a+b) = a^2 - b^2$.\\n\\n\",\"format\":\"google-gemini-v1\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\n: OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"To solve $17 \\\\times \",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"23$, you can use the difference of squares method:\\n\\n$$17 \\\\times 23 = (20 -\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" 3) \\\\times (20 + 3)$$\\n$$= 20^2 - 3^2\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"$$\\n$$= 400 - 9$$\\n$$= 391$$\\n\\n**Answer:** \\n**3\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"91**\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null,\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"AY89a1/RjBCav5mHdoyVLeG9MbgJA/Py9xyh5efSE68ORDSFBp/qWxr8TCP35IbMRoZ/UZMxEmriPTN7hUYe2kVbzECHPjeuF4bAlK3BmpiHW4b6YKR6ooL39f1bhNIVMBs9s8qMQ7cUiuDFghJKP1ixx2geOSS9AD2egITl9BNNH2AVnGFUO/+TbBlVx8ik6Dik732OUJzixMRyUcsMxqgrunMvikYp1RKVeD0/bS9VQ+B3bgVVJJ1kSQ6dc8jZaMoL2B9/hzqMms4QvAMzTjIQJb/B6ltxzb03ZHnKb0OVHolmqyhYeswjy7+TqQIwpC4V7JELQUovEAfy+rJK13jObZq1iZkEv36DVmGsYS0OmZUVvPZV9AcTtfwRslg6DiFBnZksptTnaY8lD3MPDBTE2rhC5pU8X3zRY3n5Py35EO02U721+Sd/e4P714caL9XjG/lQVHhB7T5MwY8sMMEYIwZTy74rpA3Cvvk2qyEeYgAvcd/Ya3QCgT4M74GWBS2tVsznODM39TU2YszY4TAXrnlSZ33d8EFmEFZcb9OJ8c0LOgRzwvnYHWiLzXgsGq1/LDsfFkDVfkov6ELALf3uME++6RqSkIwijlnRQrMqi1Naf8shqymTt0PxPO6lnWjxxPx3pOKCT/mDPRjmC0y6FGXx6JxN+vTqzaekzTM9l5tQLo3trxBP5h/mKz5hs2sDgAhzWbOsRiAGi/9ATfhxByjoN+DUICUqje26T+dEFD2C9HpwQm6I5/N6i5NJaBt221lIOfB8RP0VhXpyuVZj/FN9VT/ROQpSQMoPNvGgqS8cShUssrhwFoEGvDYfuwqbepMiEAEflAtbocVXjW+QU+fixB2f2NL7AYIxjNJ0De7JLHHLZ4TG8qJPam4WGp/+dc+8YH3sXexkml/Hrqlp+YEgRGFIjSHvCQakJlMh30YXdZFgFqW1S38IhgWciZQNHIGdNLLHzyYv/m590ulvds/ip7+UuPoFvMxwOMBAkneQdYsZP+TNSZ/ImySFy46gsoiQQcwci8LYyBh50p5Va/hQMVKylmBMNDOhyhvqJedXfHLGw9M3INfP80xcH3WKf68h8s7yZGMp2J5mUI1o44m+U9Hj5b6o/0xuM8hsT0taX6duWRy/ZlNmVpDjipLlnL6OY6/xObYe5WdQe8rk2Ezxs4wxiPLn7fnqyJBn8zY+cBE4Mm365GhsC70uQ5XosqOtQZfLokxh5y3mH7KuTZR5yzPE1XB3HRhnPFxbacpXUYDgclfr3L10bgYpU5RVhh+lS7Iu02tUBxoqIJfCEyUzB6u7xytHmV7dou4tl2j2rP+eCHyN/OJ3Poa2oN0NH8upA6y5q89xwGx7WqgxfkeNYKyANBQDgUiGAM6KbhwyYtV4t52xrum3wXoyPW4u4mnHGwgN071GuoYipCHMsx6O20V+EjaOtMImSAM9rjn+qKYvc6LdUXkPs0FMj+rFd/0/8yvXcTiqXWoQVmDZ95MmlDNvXO5cH4UWWImC9A==.eyJlbmRwb2ludF9zbHVnIjoiZ29vZ2xlL2dlbWluaS0zLjgtZmxhc2gtMjAyNjA5MDJ8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ\",\"format\":\"google-gemini-v1\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}]}\n\ndata: {\"id\":\"gen-1795939476-unI4PGNpEHbCefy0cO98\",\"object\":\"chat.completion.chunk\",\"created\":1795939476,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"service_tier\":\"provisioned\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":433,\"total_tokens\":448,\"cost\":0.001635,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":0,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0.001635,\"upstream_inference_prompt_cost\":0.00001125,\"upstream_inference_completions_cost\":0.00162375},\"completion_tokens_details\":{\"reasoning_tokens\":343,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
       }
     }
-  ],
-  "synthetic": true
+  ]
 }

@@ -20,11 +20,50 @@
       "response": {
         "status": 200,
         "headers": {
+          "Access-Control-Allow-Origin": [
+            "*"
+          ],
+          "Access-Control-Expose-Headers": [
+            "WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray"
+          ],
+          "Alt-Svc": [
+            "h3=\":443\"; ma=86400"
+          ],
+          "Cache-Control": [
+            "no-cache"
+          ],
+          "Cf-Ray": [
+            "a6201a0a3bcedc70-FRA"
+          ],
           "Content-Type": [
-            "text/event-stream; charset=utf-8"
+            "text/event-stream"
+          ],
+          "Date": [
+            "Sun, 29 Nov 2026 08:04:32 GMT"
+          ],
+          "Permissions-Policy": [
+            "payment=(self \"https://checkout.stripe.com\" \"https://connect-js.stripe.com\" \"https://js.stripe.com\" \"https://*.js.stripe.com\" \"https://hooks.stripe.com\")"
+          ],
+          "Referrer-Policy": [
+            "no-referrer, strict-origin-when-cross-origin"
+          ],
+          "Server": [
+            "cloudflare"
+          ],
+          "Set-Cookie": [
+            "__cf_bm=P4dUTCrnhvqAekA1QZAOMWyzOH_b3Q51ZlbaKySD0kw-1795939467.8791785-1.0.1.1-PLQIh14prFpTo1QWhDgu2BsR2o5804rIhUbkLEPu2.I1HVZhhyn4JgRQUsRWeCBpAXpMeCwBzO.CgzUW7Mn2Ckpj8rmMf3rSpPL4aVarTYLDf2zvBAQZYwhcsnYuNh9V; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=openrouter.ai; Expires=Sun, 29 Nov 2026 08:34:32 GMT"
+          ],
+          "X-Content-Type-Options": [
+            "nosniff"
+          ],
+          "X-Generation-Id": [
+            "gen-1795939468-066HSScp28eym316R1h1"
+          ],
+          "X-Openrouter-Release": [
+            "api;b05c5c5f-60bf-4589-8563-ca895f573d20"
           ]
         },
-        "body": ": OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":2,\"cost\":0.0000214,\"prompt_tokens\":7022,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":7024}}\n\ndata: [DONE]\n\n"
+        "body": "data: {\"id\":\"gen-1795939468-066HSScp28eym316R1h1\",\"object\":\"chat.completion.chunk\",\"created\":1795939468,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939468-066HSScp28eym316R1h1\",\"object\":\"chat.completion.chunk\",\"created\":1795939468,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null,\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"AY89a1/aA0V4JijQ0y44f8J1TZz7auSxj+uFt8zOi/emy/GpMnEKxQ9YZ/O/Z0atOJxZQ+i9dLU7i1AKJ+FGrcIDGin0P9YfxZbfWEp+Rxe6w7OK6wletKEEJhOF1kYrTrH8ryUEHi+rrCBVW8cAPmhLS+PQp3uqxOEU6Bd2wSNehjZXlnivtSb3zs8ezim/WwJBNubFvhPQjSfl/5+AAvNObDEwN3LdiBFrssA1+79ElpPz3CxtpZZoDApYE/9SwgOrZupt+Qwzh32lH6qXAyR0gHtodaG7Bt3QAzVDq6uuuJPcM/cRk7aZzRGP48v92bOV7qARJKiFB96Orny1zFtn4+1C97qmSNZ8iE2gMDGYx6T9iVvzmwdV4/9Yozs8Ma/2+wbbrcnrho4R8nk0LqAIGZzEb5DyJ9ylWgiBG1x0/Qkix6lTOb04mkQ=.eyJlbmRwb2ludF9zbHVnIjoiZ29vZ2xlL2dlbWluaS0zLjgtZmxhc2gtMjAyNjA5MDJ8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ\",\"format\":\"google-gemini-v1\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939468-066HSScp28eym316R1h1\",\"object\":\"chat.completion.chunk\",\"created\":1795939468,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}]}\n\ndata: {\"id\":\"gen-1795939468-066HSScp28eym316R1h1\",\"object\":\"chat.completion.chunk\",\"created\":1795939468,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"service_tier\":\"provisioned\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}],\"usage\":{\"prompt_tokens\":7007,\"completion_tokens\":38,\"total_tokens\":7045,\"cost\":0.00096315,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":7002,\"cache_write_tokens\":7002,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0.00096315,\"upstream_inference_prompt_cost\":0.00082065,\"upstream_inference_completions_cost\":0.0001425},\"completion_tokens_details\":{\"reasoning_tokens\":37,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
       }
     },
     {
@@ -47,13 +86,51 @@
       "response": {
         "status": 200,
         "headers": {
+          "Access-Control-Allow-Origin": [
+            "*"
+          ],
+          "Access-Control-Expose-Headers": [
+            "WWW-Authenticate,PAYMENT-REQUIRED,Payment-Receipt,PAYMENT-RESPONSE,Location,X-Generation-Id,x-openrouter-error-origin,x-openrouter-error-tool,X-Provider-Name,request-id,x-openrouter-subscription-passthrough,anthropic-ratelimit-unified-status,Retry-After,cf-ray"
+          ],
+          "Alt-Svc": [
+            "h3=\":443\"; ma=86400"
+          ],
+          "Cache-Control": [
+            "no-cache"
+          ],
+          "Cf-Ray": [
+            "a6201a2a7cd0dc70-FRA"
+          ],
           "Content-Type": [
-            "text/event-stream; charset=utf-8"
+            "text/event-stream"
+          ],
+          "Date": [
+            "Sun, 29 Nov 2026 08:04:34 GMT"
+          ],
+          "Permissions-Policy": [
+            "payment=(self \"https://checkout.stripe.com\" \"https://connect-js.stripe.com\" \"https://js.stripe.com\" \"https://*.js.stripe.com\" \"https://hooks.stripe.com\")"
+          ],
+          "Referrer-Policy": [
+            "no-referrer, strict-origin-when-cross-origin"
+          ],
+          "Server": [
+            "cloudflare"
+          ],
+          "Set-Cookie": [
+            "__cf_bm=kQvhnf0T7H5AdwhqiMA35hZ7ugWORxIaNNt4DsxXkgU-1795939473.0333483-1.0.1.1-XcMUk.pvmnUagxHpZ8mBgHY3a8Ms7Rk09mUswZBv7wYvI3zopOM3NkUSCpw27U39sTtn7lcCSvAG0VIkAu7F2r6l20PHgC4MXsmKqukmVHPy7J5I_ZGF4ovt0swpGcu6; HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=openrouter.ai; Expires=Sun, 29 Nov 2026 08:34:34 GMT"
+          ],
+          "X-Content-Type-Options": [
+            "nosniff"
+          ],
+          "X-Generation-Id": [
+            "gen-1795939473-mpNKN6tZ7lhb6BfLHeDn"
+          ],
+          "X-Openrouter-Release": [
+            "api;b05c5c5f-60bf-4589-8563-ca895f573d20"
           ]
         },
-        "body": ": OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":2,\"cost\":0.0000214,\"prompt_tokens\":7022,\"prompt_tokens_details\":{\"cached_tokens\":7000},\"total_tokens\":7024}}\n\ndata: [DONE]\n\n"
+        "body": "data: {\"id\":\"gen-1795939473-mpNKN6tZ7lhb6BfLHeDn\",\"object\":\"chat.completion.chunk\",\"created\":1795939473,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939473-mpNKN6tZ7lhb6BfLHeDn\",\"object\":\"chat.completion.chunk\",\"created\":1795939473,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null,\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"AY89a1/X3AfGbKe2rH87g9Vr40JkRXQPgrjrXmDy0fgE1QojbXX6Z08vcHcbV4jHRqIKvezDLMHQVzjXe6PgOWDZOUTZMSQ5jEXxdSAqBbKE05JRlMsikuulXFp+CQslfoZSxfH4f3CJpazRa47KTavYpelphv4Hb8dH/5Ub3FbA48KY9Ta0RNbHyQiPgr2nYjkiWgyDhwGW6yTwMt+R4FvPQ9N6hIKPJQezdsWOMydIPtN2BmNlsTcVs5gFvDm9+0Mh4q2nGlyWIOvZdtF00QyZ8+Lt7RSqj5FeYpSSNQewg8v1+FEYKKvcUDEe6Y76s9s6EE6s/gs8guamota/Fw94oA7uW3EmQhXANl+wS14Pt/NmxkqsNVMbXIlAwdNeADPDk7I4nRBVkb6frvSNqXG/AfGF34m6.eyJlbmRwb2ludF9zbHVnIjoiZ29vZ2xlL2dlbWluaS0zLjgtZmxhc2gtMjAyNjA5MDJ8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ\",\"format\":\"google-gemini-v1\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"gen-1795939473-mpNKN6tZ7lhb6BfLHeDn\",\"object\":\"chat.completion.chunk\",\"created\":1795939473,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}]}\n\ndata: {\"id\":\"gen-1795939473-mpNKN6tZ7lhb6BfLHeDn\",\"object\":\"chat.completion.chunk\",\"created\":1795939473,\"model\":\"google/gemini-3.8-flash\",\"provider\":\"Google\",\"service_tier\":\"default\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"native_finish_reason\":\"STOP\"}],\"usage\":{\"prompt_tokens\":7007,\"completion_tokens\":36,\"total_tokens\":7043,\"cost\":0.0006639,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":7002,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0.0006639,\"upstream_inference_prompt_cost\":0.0005289,\"upstream_inference_completions_cost\":0.000135},\"completion_tokens_details\":{\"reasoning_tokens\":35,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
       }
     }
-  ],
-  "synthetic": true
+  ]
 }
