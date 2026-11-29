@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "ask": ["Write(./docs/**)"],
+    "deny": ["Bash(rm *)"],
+    "defaultMode": "dontAsk"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{"type": "command", "command": "echo no-edits >&2; exit 2"}]
+      }
+    ]
+  }
+}
