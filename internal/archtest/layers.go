@@ -6,12 +6,12 @@ package archtest
 // is missing here fails FF-01.
 func layers() map[string]int {
 	return map[string]int{
-		"llm": 0, "observe": 0, "internal/clock": 0, "internal/ids": 0,
+		"llm": 0, "observe": 0, "internal/clock": 0, "internal/ids": 0, "permission/bashrule": 0,
 		"schema": 1, "models": 1, "tool": 1, "session": 1, "hook": 1, "permission": 1,
 		"workspace": 1, "instructions": 1, "internal/frontmatter": 1,
 		"core": 2, "provider/anthropicmsg": 2, "provider/openaichat": 2, "session/memstore": 2,
 		"session/filestore": 2, "compact": 2, "skill": 2, "prompt": 2, "hook/command": 2,
-		"permission/bashrule": 2, "mcpclient": 2, "tools/web": 2, "tools/interact": 2,
+		"mcpclient": 2, "tools/web": 2, "tools/interact": 2,
 		"tools/coding": 2, "checkpoint": 2, "sandbox": 2, "internal/cassette": 2,
 		"tacktest": 3, "internal/loop": 3, ".": 3,
 		"subagent": 4, "eval": 4,
