@@ -201,6 +201,15 @@ func TestStream_CostFromProfile(t *testing.T) {
 	if u := resp.Usage; math.Abs(u.CostUSD-0.0144) > 1e-9 || !u.CostKnown {
 		t.Errorf("CostUSD, CostKnown = %v, %v; want 0.0144, true", u.CostUSD, u.CostKnown)
 	}
+	// V-10 (A-28): a usage.cost in message_delta (OpenRouter) wins over the profile's pricing.
+	reported := strings.Replace(sse(t, "cost.sse"), `"output_tokens":500}`, `"output_tokens":500,"cost":0.25}`, 1)
+	pr, _ := serve(t, Config{}, reported, reported)
+	for _, model := range []string{"claude-opus-5-5", "my-local"} {
+		r, _ := call(t, pr, weatherRequest(model))
+		if u := r.Usage; u.CostUSD != 0.25 || !u.CostKnown {
+			t.Errorf("%s with usage.cost: CostUSD, CostKnown = %v, %v; want 0.25, true", model, u.CostUSD, u.CostKnown)
+		}
+	}
 	// Control: a model whose profile has no pricing leaves the cost unknown.
 	resp, _ = call(t, p, weatherRequest("my-local"))
 	if u := resp.Usage; u.CostUSD != 0 || u.CostKnown {

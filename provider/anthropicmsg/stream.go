@@ -77,6 +77,7 @@ type assembly struct {
 	onEvent                  func(llm.StreamEvent)
 	msg                      anthropic.Message
 	inputs                   map[int64]*strings.Builder // tool input as streamed, by block index
+	cost                     *float64                   // usage.cost of message_delta, sent by OpenRouter (V-10)
 	emitted, stopped         bool
 }
 
@@ -95,6 +96,10 @@ func (a *assembly) add(ev anthropic.MessageStreamEventUnion) error {
 		}
 	case anthropic.ContentBlockDeltaEvent:
 		a.delta(v)
+	case anthropic.MessageDeltaEvent:
+		if c, ok := reportedCost(v.Usage.RawJSON()); ok {
+			a.cost = &c
+		}
 	case anthropic.MessageStopEvent:
 		a.stopped = true
 	}
@@ -158,7 +163,7 @@ func (a *assembly) response(pricing *models.Pricing) llm.Response {
 	}
 	resp := llm.Response{
 		Message:   llm.AssistantMessage(blocks...),
-		Usage:     mapUsage(a.msg.Usage, pricing),
+		Usage:     mapUsage(a.msg.Usage, pricing, a.cost),
 		Model:     cmp.Or(a.msg.Model, a.model),
 		Provider:  a.provider,
 		RequestID: a.msg.ID,
@@ -180,9 +185,22 @@ func (a *assembly) input(i int64, start json.RawMessage) json.RawMessage {
 	return start
 }
 
+// reportedCost reads the non-standard usage.cost (USD) that OpenRouter's Anthropic-compatible endpoint
+// sends in message_delta (V-10).
+func reportedCost(raw string) (float64, bool) {
+	var u struct {
+		Cost *float64 `json:"cost"`
+	}
+	if json.Unmarshal([]byte(raw), &u) != nil || u.Cost == nil {
+		return 0, false
+	}
+	return *u.Cost, true
+}
+
 // mapUsage converts the accumulated usage, which holds message_delta's totals where it sent them.
-// The cost comes from the profile's pricing when there are tokens to price; otherwise it is unknown.
-func mapUsage(u anthropic.Usage, pricing *models.Pricing) llm.Usage {
+// A cost the endpoint reported wins; otherwise the cost comes from the profile's pricing when there
+// are tokens to price; otherwise it is unknown.
+func mapUsage(u anthropic.Usage, pricing *models.Pricing, reported *float64) llm.Usage {
 	out := llm.Usage{
 		InputTokens:      int(u.InputTokens),
 		CacheReadTokens:  int(u.CacheReadInputTokens),
@@ -191,7 +209,10 @@ func mapUsage(u anthropic.Usage, pricing *models.Pricing) llm.Usage {
 		ReasoningTokens:  int(u.OutputTokensDetails.ThinkingTokens),
 		Calls:            1,
 	}
-	if pricing != nil && out.TotalInputTokens()+out.OutputTokens > 0 {
+	switch {
+	case reported != nil:
+		out.CostUSD, out.CostKnown = *reported, true
+	case pricing != nil && out.TotalInputTokens()+out.OutputTokens > 0:
 		out.CostUSD, out.CostKnown = pricing.Cost(out), true
 	}
 	return out
