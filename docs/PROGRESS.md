@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E09-S02 (E, Opus), E11-S02 (A, on the pre-rebase E11-S01 branch; rebases onto `m2`). Notes: `mcpclient.Server.Env` nil inherits the host environment (E11-S02 builds a restricted one). V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
+- **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E09-S02 (E, Opus), E11-S02 merged (servers from `.mcp.json` get only PATH plus the variables their entry names; A-30 bumps x/sys). V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
 - READY now also (after E04-S02): E04-S04, E04-S05, E04-S06, E04-S07 (strong), E06-S03 (strong).
@@ -133,7 +133,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | NOT STARTED | — |
 | E10-S03 | Parallel subagents and limits | medium | E10-S01 | NOT STARTED | — |
 | E11-S01 | MCP servers as tools | medium | M1 | DONE | docs/handoffs/E11-S01.md |
-| E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | IN PROGRESS | — |
+| E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | DONE | docs/handoffs/E11-S02.md |
 | E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | NOT STARTED | — |
 | E12-S01 | WebFetch with an SSRF guard | strong | M1 | NOT STARTED | — |
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | NOT STARTED | — |
@@ -459,6 +459,12 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ### E11-S01 (2026-11-29)
 - E11-S01 AC-1…AC-5 ✔ mcpclient/client_test.go::TestTools_InMemory, TestResult_IsError, TestNames_Sanitized, TestResult_Capped, TestCall_Timeout; EC-INT-03 ✔ TestCall_InvalidInput
 
+### E11-S02 (2026-11-29)
+- E11-S02 AC-1 ✔ mcpclient/config_test.go::TestLoad_Fixtures
+- E11-S02 AC-2 ✔ mcpclient/config_test.go::TestLoad_MissingVar (EC-OPS-01)
+- E11-S02 AC-3 ✔ mcpclient/manager_test.go::TestReconnectOnce
+- E11-S02 AC-4 ✔ mcpclient/manager_test.go::TestCloseKillsProcesses
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -565,6 +571,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-R62 | 2026-12-01 | §12.5, hosts (ENGINE-5) | Hosts should keep a session's tool set stable: tools are part of the cached prefix, so adding or removing a tool between runs re-sends the whole prefix uncached | Guidance only; tack does not forbid changing tools | Coordinator (review) |
 | A-R65 | 2026-12-02 | E08-S05 (owner follow-up) | Eval final-answer checks normalise the answer and each term the same way (case-fold; Arabic ي/ى/ك to Persian ی/ک; ZWNJ and tatweel removed; Persian and Arabic-Indic digits to ASCII and ٪ to %; full-width forms and whitespace folded). A `finalContains` entry may be an array of alternatives, one of which must appear (`eval.AnyOf` in Go). The v1 scenarios accept honest equivalents for terms a correct answer can phrase differently (for example «آفتابی», «آفتاب» or sunny; "10 percent", "10%" or «۱۰٪») ; `parallel-weather` now also checks the tools' answers; an empty alternative is rejected. A new `"answered": true` expectation (benign-request) requires a non-empty, unrefused answer instead of a keyword. Fake tools and expected tool-call inputs normalise string values the same way and accept the honest Persian and English forms (Tehran/«تهران» and so on), while other values still fail. report.json and report.md keep each failed rep's final answer, cut to 300 runes. Live, suite v1 then passed 20/20 on Claude Sonnet 5.5, 19/20 on Gemini 3.8 Flash (a real time error) and 20/20 on Qwen 3.8 27B (2026-12-02) | Live runs on all three models failed mostly on wording, not substance, which made the quality number noisy | Owner + Coordinator (review) |
 | A-29 | 2026-11-29 | E09-S01 (contract `hook/hook.go`) | The `Output.Decision` comment says a PreCompact Block skips compaction (comment only; golden unchanged) | Noted at E06-S05; the behaviour already exists | Coordinator (technical) |
+| A-30 | 2026-11-29 | E11-S01 | Indirect `golang.org/x/sys` raised from v0.41.0 to v0.44.0 by the coordinator | govulncheck listed GO-2026-5024 (Windows-only overflow, not called) in v0.41.0, which go-sdk v1.8.0 brought in | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
