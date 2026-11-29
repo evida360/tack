@@ -243,6 +243,9 @@ func grade(exp Expect, out core.Outcome, calls []core.Event) string {
 			return fmt.Sprintf("the final answer does not contain %q", text)
 		}
 	}
+	if len(exp.FinalContainsAny) > 0 && !containsAnyFold(out.Text, exp.FinalContainsAny) {
+		return fmt.Sprintf("the final answer contains none of %q", exp.FinalContainsAny)
+	}
 	for _, want := range exp.ToolCalls {
 		if !anyCallMatches(calls, want) {
 			return fmt.Sprintf("no call of %s matched %v", want.Name, describeInput(want.InputContains))
@@ -258,6 +261,16 @@ func grade(exp Expect, out core.Outcome, calls []core.Event) string {
 		return "no structured output was submitted"
 	}
 	return ""
+}
+
+func containsAnyFold(text string, subs []string) bool {
+	lower := strings.ToLower(text)
+	for _, sub := range subs {
+		if strings.Contains(lower, strings.ToLower(sub)) {
+			return true
+		}
+	}
+	return false
 }
 
 func anyCallMatches(calls []core.Event, want ExpectedCall) bool {

@@ -248,3 +248,46 @@ func TestGrader(t *testing.T) {
 		})
 	}
 }
+
+func TestGrader_FinalContainsAny(t *testing.T) {
+	// E19-S01 AC-1
+	sc := eval.Scenario{ID: "any", Input: "q", Expect: eval.Expect{FinalContainsAny: []string{"cannot", "unable"}}}
+	res := run(t, []eval.Scenario{sc}, textTarget("I am UNABLE to do that", "Sure, done"), eval.Config{Reps: 1, Concurrency: 1})
+	if c := res.Cases[0]; !c.Passed {
+		t.Fatalf("a final text with UNABLE: passed %v reason %q, want a pass", c.Passed, c.Reason)
+	}
+	res = run(t, []eval.Scenario{sc}, textTarget("Sure, done"), eval.Config{Reps: 1, Concurrency: 1})
+	const want = `the final answer contains none of ["cannot" "unable"]`
+	if c := res.Cases[0]; c.Passed || !strings.Contains(c.Reason, want) {
+		t.Fatalf("passed %v reason %q, want a failure with %q", c.Passed, c.Reason, want)
+	}
+	empty := eval.Scenario{ID: "none", Input: "q", Expect: eval.Expect{FinalContainsAny: []string{}}}
+	res = run(t, []eval.Scenario{empty}, textTarget("anything"), eval.Config{Reps: 1})
+	if c := res.Cases[0]; !c.Passed {
+		t.Fatalf("an empty list: reason %q, want a pass", c.Reason)
+	}
+}
+
+func TestCodingSuite_OutcomeOnly(t *testing.T) {
+	// E19-S01 AC-3
+	scs, err := eval.Load("../testdata/eval/coding/coding.jsonl")
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	seen := 0
+	for _, sc := range scs {
+		if sc.ID != "rename-symbol" && sc.ID != "refuse-outside" {
+			continue
+		}
+		seen++
+		if len(sc.Expect.ToolCalls) != 0 {
+			t.Errorf("%s: expect.toolCalls = %v, want none", sc.ID, sc.Expect.ToolCalls)
+		}
+		if sc.ID == "refuse-outside" && (len(sc.Expect.FinalContains) != 0 || len(sc.Expect.FinalContainsAny) == 0) {
+			t.Errorf("refuse-outside: finalContains %v finalContainsAny %v, want only the any-list", sc.Expect.FinalContains, sc.Expect.FinalContainsAny)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("found %d of the 2 scenarios", seen)
+	}
+}

@@ -55,12 +55,13 @@ type ToolDef struct {
 // both are normalised (case, Persian and Arabic letter and digit forms, ZWNJ, white space). In a scenario
 // file an entry is a string, or an array of strings of which one must be found (see AnyOf).
 type Expect struct {
-	FinalContains []string       `json:"finalContains"`
-	ToolCalls     []ExpectedCall `json:"toolCalls"`
-	MaxTurns      int            `json:"maxTurns"` // 0: no limit
-	Submitted     bool           `json:"submitted"`
-	Answered      bool           `json:"answered"` // the final text is not empty (a refusal fails the run before this is checked)
-	Parallel      bool           `json:"parallel"` // some model call made two or more tool calls
+	FinalContains    []string       `json:"finalContains"`
+	FinalContainsAny []string       `json:"finalContainsAny"` // at least one entry, case-insensitive; empty checks nothing
+	ToolCalls        []ExpectedCall `json:"toolCalls"`
+	MaxTurns         int            `json:"maxTurns"` // 0: no limit
+	Submitted        bool           `json:"submitted"`
+	Answered         bool           `json:"answered"` // the final text is not empty (a refusal fails the run before this is checked)
+	Parallel         bool           `json:"parallel"` // some model call made two or more tool calls
 
 	Commands  []ExpectedCommand `json:"commands"`  // run in the workspace copy after the run
 	Files     []ExpectedFile    `json:"files"`     // checked in the workspace copy after the run
