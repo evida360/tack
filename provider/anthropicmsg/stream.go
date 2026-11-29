@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -69,23 +68,6 @@ func (p *Provider) extra(req llm.Request) ([]option.RequestOption, error) {
 		opts = append(opts, option.WithJSONSet(param.EscapeSJSONKey(k), fields[k]))
 	}
 	return opts, nil
-}
-
-// callError classifies a failed call. It is the seam for E03-S03, which maps statuses, error
-// bodies and mid-stream error events; until then only a canceled or expired context has a code.
-func (p *Provider) callError(ctx context.Context, err error, partial bool) *llm.Error {
-	switch {
-	case errors.Is(ctx.Err(), context.Canceled):
-		return p.newError(llm.ErrCanceled, "request canceled", partial, ctx.Err())
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return p.newError(llm.ErrTimeout, "deadline exceeded", partial, ctx.Err())
-	}
-	return p.newError(llm.ErrUnknown, "call failed", partial, err)
-}
-
-// newError returns a failure of this provider. msg must hold no secret and no prompt text.
-func (p *Provider) newError(code llm.ErrorCode, msg string, partial bool, err error) *llm.Error {
-	return &llm.Error{Code: code, Provider: p.cfg.Name, Message: msg, Partial: partial, Err: err}
 }
 
 // assembly folds one stream into a response: the SDK's Message.Accumulate builds the message,
