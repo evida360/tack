@@ -13,6 +13,7 @@ require github.com/google/jsonschema-go v0.4.3
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/anthropics/anthropic-sdk-go/v2 v2.0.0
+	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	go.yaml.in/yaml/v4 v4.0.0
 	mvdan.cc/sh/v3 v3.13.1

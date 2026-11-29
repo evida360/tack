@@ -1,0 +1,133 @@
+package coding
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/evida360/tack/workspace"
+)
+
+// ctxCheckEvery is the number of entries between context checks.
+const ctxCheckEvery = 256
+
+// ignoreLayer is one ignore file and the directory its patterns are relative to.
+type ignoreLayer struct {
+	base  string
+	rules *ignoreRules
+}
+
+type walker struct {
+	ctx   context.Context
+	ws    *workspace.Workspace
+	fn    func(abs, rel string, d fs.DirEntry) error
+	count int
+}
+
+// walk visits files and directories under dir (an absolute path inside ws), in lexical order.
+// It skips .git directories and ignored entries, does not follow directory symlinks,
+// visits a file symlink only if its target resolves inside ws, and checks ctx every 256 entries.
+// fn may return fs.SkipDir to skip a directory (or the rest of the directory a file is in).
+func walk(ctx context.Context, ws *workspace.Workspace, dir string, fn func(abs, rel string, d fs.DirEntry) error) error {
+	w := &walker{ctx: ctx, ws: ws, fn: fn}
+	var layers []ignoreLayer
+	if root := ws.Root(); dir == root || strings.HasPrefix(dir, strings.TrimSuffix(root, "/")+"/") {
+		if rules := w.readIgnore(filepath.Join(root, ".git", "info", "exclude")); rules != nil {
+			layers = append(layers, ignoreLayer{base: root, rules: rules})
+		}
+	}
+	err := w.dir(dir, "", layers)
+	if errors.Is(err, fs.SkipDir) {
+		return nil
+	}
+	return err
+}
+
+// readIgnore parses an ignore file; a missing, unreadable or outside-pointing file gives nil.
+func (w *walker) readIgnore(file string) *ignoreRules {
+	resolved, err := w.ws.Resolve(file)
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(resolved) //nolint:gosec // resolved by workspace.Resolve, so it is inside the workspace
+	if err != nil {
+		return nil
+	}
+	return parseIgnore(string(data))
+}
+
+func (w *walker) ignored(layers []ignoreLayer, abs string, isDir bool) bool {
+	result := false
+	for _, l := range layers {
+		rel, err := filepath.Rel(l.base, abs)
+		if err != nil {
+			continue
+		}
+		if ign, matched := l.rules.decide(filepath.ToSlash(rel), isDir); matched {
+			result = ign
+		}
+	}
+	return result
+}
+
+func (w *walker) dir(abs, rel string, layers []ignoreLayer) error {
+	if rules := w.readIgnore(filepath.Join(abs, ".gitignore")); rules != nil {
+		layers = append(layers[:len(layers):len(layers)], ignoreLayer{base: abs, rules: rules})
+	}
+	entries, err := os.ReadDir(abs)
+	if err != nil {
+		if rel == "" {
+			return err
+		}
+		return nil // an unreadable subdirectory is skipped
+	}
+	for _, e := range entries {
+		if e.Name() == ".git" {
+			continue
+		}
+		if w.count%ctxCheckEvery == 0 {
+			if err := w.ctx.Err(); err != nil {
+				return err
+			}
+		}
+		w.count++
+		eabs, erel := filepath.Join(abs, e.Name()), path.Join(rel, e.Name())
+		isDir := e.IsDir()
+		if e.Type()&fs.ModeSymlink != 0 && !w.fileSymlinkInside(eabs) {
+			continue
+		}
+		if w.ignored(layers, eabs, isDir) {
+			continue
+		}
+		err := w.fn(eabs, erel, e)
+		switch {
+		case errors.Is(err, fs.SkipDir):
+			if isDir {
+				continue
+			}
+			return nil
+		case err != nil:
+			return err
+		}
+		if isDir {
+			if err := w.dir(eabs, erel, layers); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// fileSymlinkInside reports whether the symlink at abs points to a file inside the workspace.
+func (w *walker) fileSymlinkInside(abs string) bool {
+	target, err := w.ws.Resolve(abs)
+	if err != nil {
+		return false
+	}
+	fi, err := os.Stat(target)
+	return err == nil && !fi.IsDir()
+}

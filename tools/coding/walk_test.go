@@ -1,0 +1,152 @@
+package coding
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/evida360/tack/workspace"
+)
+
+// newTree creates the files (relative path → content) under a fresh workspace root.
+func newTree(t *testing.T, files map[string]string) *workspace.Workspace {
+	t.Helper()
+	root := t.TempDir()
+	for name, content := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws, err := workspace.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ws
+}
+
+func walkRels(t *testing.T, ws *workspace.Workspace, dir string) []string {
+	t.Helper()
+	var rels []string
+	err := walk(context.Background(), ws, dir, func(_, rel string, d fs.DirEntry) error {
+		if d.IsDir() {
+			rel += "/"
+		}
+		rels = append(rels, rel)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rels
+}
+
+func TestWalk_SkipsGitAndIgnored(t *testing.T) {
+	// E14-S04 AC-2 AC-3
+	ws := newTree(t, map[string]string{
+		".gitignore":          "b/\n!b/keep.go\n",
+		".git/info/exclude":   "*.tmp\n",
+		".git/HEAD":           "ref",
+		"a.go":                "",
+		"b/keep.go":           "",
+		"y.log":               "",
+		"z.tmp":               "",
+		"sub/.gitignore":      "*.log\n",
+		"sub/x.log":           "",
+		"sub/ok.go":           "",
+		"sub/deeper/w.log":    "",
+		"sub/deeper/w.go":     "",
+		"other/.git/config":   "",
+		"other/file.go":       "",
+		"sub/deeper/.gitkeep": "",
+	})
+	got := strings.Join(walkRels(t, ws, ws.Root()), ",")
+	want := ".gitignore,a.go,other/,other/file.go,sub/,sub/.gitignore,sub/deeper/,sub/deeper/.gitkeep,sub/deeper/w.go,sub/ok.go,y.log"
+	if got != want {
+		t.Errorf("walk =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestWalk_Symlinks(t *testing.T) {
+	// E14-S04 AC-8
+	ws := newTree(t, map[string]string{"real/in.go": "", "inside.go": ""})
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "out.go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := ws.Root()
+	for link, target := range map[string]string{
+		"dirlink":     filepath.Join(root, "real"),
+		"filelink.go": filepath.Join(root, "inside.go"),
+		"outlink.go":  filepath.Join(outside, "out.go"),
+		"outdir":      outside,
+		"dangling.go": filepath.Join(root, "missing"),
+	} {
+		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := strings.Join(walkRels(t, ws, root), ",")
+	want := "filelink.go,inside.go,real/,real/in.go"
+	if got != want {
+		t.Errorf("walk = %s, want %s", got, want)
+	}
+}
+
+func TestWalk_Cancel(t *testing.T) {
+	// E14-S04 AC-8 (edge case: a cancelled context returns ctx.Err())
+	ws := newTree(t, map[string]string{"a.go": "", "b.go": ""})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	visited := 0
+	err := walk(ctx, ws, ws.Root(), func(string, string, fs.DirEntry) error {
+		visited++
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+	if visited != 0 {
+		t.Errorf("visited %d entries after cancel", visited)
+	}
+}
+
+func TestWalk_UnreadableSubdir(t *testing.T) {
+	// E14-S04 edge case: an unreadable subdirectory is skipped, not fatal
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every directory")
+	}
+	ws := newTree(t, map[string]string{"a.go": "", "locked/x.go": "", "z.go": ""})
+	locked := filepath.Join(ws.Root(), "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	got := strings.Join(walkRels(t, ws, ws.Root()), ",")
+	if got != "a.go,locked/,z.go" {
+		t.Errorf("walk = %s", got)
+	}
+}
+
+func TestWalk_SkipDir(t *testing.T) {
+	// E14-S04 AC-2 (fn may skip a directory)
+	ws := newTree(t, map[string]string{"a/x.go": "", "b/y.go": ""})
+	var rels []string
+	err := walk(context.Background(), ws, ws.Root(), func(_, rel string, d fs.DirEntry) error {
+		rels = append(rels, rel)
+		if rel == "a" {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	if err != nil || strings.Join(rels, ",") != "a,b,b/y.go" {
+		t.Errorf("rels = %v, err = %v", rels, err)
+	}
+}
