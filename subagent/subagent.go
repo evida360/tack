@@ -21,6 +21,7 @@ const toolName = "agent"
 const (
 	textDescription = `Delegate a self-contained task to a subagent. The subagent works in its own context with its own tools and returns only its final answer, so put everything it needs in task. Available subagents:` + "\n%s" // CP-SCR10-47
 	textFailed      = `Error: the subagent failed: %s.`                                                                                                                                                                             // CP-SCR10-33
+	textTooDeep     = `Error: subagents may not nest deeper than %d levels.`                                                                                                                                                        // CP-SCR10-32
 )
 
 // Definition describes one subagent.
@@ -49,6 +50,10 @@ type agentTool struct {
 	defs   map[string]Definition
 	spawn  Spawner
 	events func(parentCallID string, ev core.Event)
+
+	maxConcurrent, maxDepth int
+	parent                  []tool.Tool
+	slots                   chan struct{}
 }
 
 // NewTool returns the tool "agent". Its input is {"name": one of the definition names, "task":
@@ -61,10 +66,11 @@ func NewTool(defs []Definition, spawn Spawner, opts ...Option) (tool.Tool, error
 	case spawn == nil:
 		return nil, errors.New("subagent: nil spawner")
 	}
-	a := &agentTool{defs: make(map[string]Definition, len(defs)), spawn: spawn}
+	a := &agentTool{defs: make(map[string]Definition, len(defs)), spawn: spawn, maxConcurrent: defaultMaxConcurrent, maxDepth: defaultMaxDepth}
 	for _, opt := range opts {
 		opt(a)
 	}
+	a.slots = make(chan struct{}, a.maxConcurrent)
 	names := make([]string, 0, len(defs))
 	lines := make([]string, 0, len(defs))
 	for i, d := range defs {
@@ -95,6 +101,7 @@ func NewTool(defs []Definition, spawn Spawner, opts ...Option) (tool.Tool, error
 		Name:        toolName,
 		Description: fmt.Sprintf(textDescription, strings.Join(lines, "\n")),
 		InputSchema: schema,
+		Annotations: tool.Annotations{ConcurrencySafe: true, OpenWorld: openWorld(defs, a.parent)},
 	}, a.call)
 }
 
@@ -102,6 +109,19 @@ func NewTool(defs []Definition, spawn Spawner, opts ...Option) (tool.Tool, error
 // still reaches the parent. The child inherits the call's context, so cancelling the parent cancels
 // it (EC-CONC-02), and the parent run's Metadata, which its tools see.
 func (a *agentTool) call(ctx context.Context, c tool.Call) (tool.Result, error) {
+	depth := depthOf(ctx) + 1
+	if depth > a.maxDepth {
+		return tool.ErrorResult(fmt.Sprintf(textTooDeep, a.maxDepth)), nil
+	}
+	if depth == 1 {
+		select {
+		case a.slots <- struct{}{}:
+			defer func() { <-a.slots }()
+		case <-ctx.Done():
+			return tool.Result{}, ctx.Err()
+		}
+	}
+	ctx = context.WithValue(ctx, depthKey{}, depth)
 	var in struct {
 		Name string `json:"name"`
 		Task string `json:"task"`
