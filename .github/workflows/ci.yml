@@ -22,8 +22,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Install bubblewrap (the Linux sandbox, E15-S03)
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: make tools
       - run: make check
+      - name: Show whether the sandbox tests ran or were skipped
+        shell: bash
+        run: |
+          out=$(go test -count=1 -v -run 'TestSandbox_|TestBash_RealSandbox' ./sandbox/ ./tools/coding/)
+          printf '%s\n' "$out" | grep -E 'sandbox tests (ran|skipped)'
 
   test-go127:
     runs-on: ubuntu-24.04
