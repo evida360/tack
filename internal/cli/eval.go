@@ -14,9 +14,6 @@ import (
 
 const scriptedModel = "scripted"
 
-// The `tack eval` handler; commands() in cli.go registers it once the coordinator adds the entry.
-var _ handler = evalCommand
-
 // evalCommand is the `tack eval` handler.
 func evalCommand(args []string, _ io.Reader, stdout, stderr io.Writer, env func(string) string) int {
 	cwd, err := os.Getwd()

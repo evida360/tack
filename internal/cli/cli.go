@@ -19,6 +19,8 @@ func commands() map[string]handler {
 	return map[string]handler{
 		"chat":   chatCommand,
 		"doctor": doctorCommand,
+		"eval":   evalCommand,
+		"models": modelsCommand,
 		"run":    runCommand,
 		"help":   func(_ []string, _ io.Reader, stdout, _ io.Writer, _ func(string) string) int { return help(stdout) },
 		"version": func(_ []string, _ io.Reader, stdout, _ io.Writer, _ func(string) string) int {

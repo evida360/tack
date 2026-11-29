@@ -16,8 +16,6 @@ import (
 	"github.com/evida360/tack/models"
 )
 
-var _ handler = modelsCommand
-
 const (
 	openRouterModelsURL  = "https://openrouter.ai/api/v1/models"
 	openRouterHost       = "openrouter.ai"
