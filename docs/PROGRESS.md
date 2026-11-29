@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **PARKED (2026-11-29 ~10:30 UTC, 5-hour window 100%, resets 14:10 UTC; weekly 79%).** E10-S02 merged into `m2`. E09-S02 finished by builder E (DONE in its report: 6 ACs + fuzz, `make check` green incl. vuln, V-20 ✔ mvdan.cc/sh/v3 v3.13.1, 373 own lines; uncommitted in `../tack-E09-S02`) — review, commit and merge first on resume. E10-S03 (builder C) stopped mid-work in `../tack-E10-S03`, resumable from its handoff (includes A-33). Resume order: review E09-S02 → resume C on E10-S03 → then E09-S04, E13-S02 (need E09-S02), E12-S01 (strong) and E12-S02.
+- RESUMED (2026-11-29 ~14:15 UTC, 5-hour window reset; weekly 80%): E09-S02 merged (mvdan.cc/sh/v3 v3.13.1, V-20 ✔). Notes: path rules with `~/` call `os.UserHomeDir` (reads HOME in the library); rules for `Agent` will not match the subagent tool, which is named `agent` (lowercase) — settle the name in E09-S04 or E10-S03. In progress: E10-S03 (C, resumed), E09-S04 (A), E13-S02 (B). Sonnet only while weekly ≥ 80%.
 - **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E09-S02 (E, Opus), E11-S02 merged (servers from `.mcp.json` get only PATH plus the variables their entry names; A-30 bumps x/sys) E10-S01 merged (children have no session store; Effort "" means the parent's). **E11 DONE** (demo e11, `m2` pushed). Security follow-up: the agent tool has no annotations, so a child's answer reaches the parent without the untrusted-content wrapper (CP-SCR10-26) even after open-world tools — mark it OpenWorld when any definition allows an open-world tool (E10-S03 or E12). A `make test` run on `m2` failed once under load and passed four times after; watch for a flaky test (likely process or timeout based).. V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
@@ -127,9 +127,9 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | DONE | docs/handoffs/E08-S04.md |
 | E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | DONE | docs/handoffs/E08-S05.md |
 | E09-S01 | Hook registry | medium | M1 | DONE | docs/handoffs/E09-S01.md |
-| E09-S02 | Permission rules and modes | strong | E09-S01 | IN PROGRESS | — |
+| E09-S02 | Permission rules and modes | strong | E09-S01 | DONE | docs/handoffs/E09-S02.md |
 | E09-S03 | Command hooks (Claude-Code-compatible) | medium | E09-S01 | DONE | docs/handoffs/E09-S03.md |
-| E09-S04 | Settings files for the CLI | medium | E09-S02, E09-S03 | NOT STARTED | — |
+| E09-S04 | Settings files for the CLI | medium | E09-S02, E09-S03 | IN PROGRESS | — |
 | E10-S01 | Agent tool and spawning | strong | M1 | DONE | docs/handoffs/E10-S01.md |
 | E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | DONE | docs/handoffs/E10-S02.md |
 | E10-S03 | Parallel subagents and limits | medium | E10-S01 | IN PROGRESS | — |
@@ -140,7 +140,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | NOT STARTED | — |
 | E12-S03 | Provider-native web search | medium | E12-S01, E02-S04, E03-S04 | NOT STARTED | — |
 | E13-S01 | Ask the user | medium | M1 | DONE | docs/handoffs/E13-S01.md |
-| E13-S02 | Plan mode | medium | E09-S02 | NOT STARTED | — |
+| E13-S02 | Plan mode | medium | E09-S02 | IN PROGRESS | — |
 | E13-S03 | Task list | medium | M1 | DONE | docs/handoffs/E13-S03.md |
 | E14-S01 | Workspace confinement and the coding pack skeleton | strong | M2 | NOT STARTED | — |
 | E14-S02 | Read tool | medium | E14-S01 | NOT STARTED | — |
@@ -476,6 +476,9 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 
 ### E10-S02 (2026-11-29)
 - E10-S02 AC-1…AC-3 ✔ subagent/load_test.go::TestLoad_Fixtures, TestLoad_Override, TestLoad_Invalid (+ TestLoad_ModelRules). AC-3's example `gpt-unknown-alias` contains `-`, so it is a literal id under the stated rule; tested with `unknownalias` (amend the AC text)
+
+### E09-S02 (2026-11-29)
+- E09-S02 AC-1…AC-6 ✔ permission/rules_test.go::TestParseRule, TestChecker_PathRules, TestChecker_WebFetchDomain, TestChecker_Modes, TestChecker_ReadOnlyDefault; permission/bashrule/bashrule_test.go::TestAllowed; fuzz ✔ FuzzPermissionRule
 
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
