@@ -130,8 +130,8 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E09-S03 | Command hooks (Claude-Code-compatible) | medium | E09-S01 | DONE | docs/handoffs/E09-S03.md |
 | E09-S04 | Settings files for the CLI | medium | E09-S02, E09-S03 | NOT STARTED | — |
 | E10-S01 | Agent tool and spawning | strong | M1 | DONE | docs/handoffs/E10-S01.md |
-| E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | NOT STARTED | — |
-| E10-S03 | Parallel subagents and limits | medium | E10-S01 | NOT STARTED | — |
+| E10-S02 | Subagent definitions from Markdown | medium | E10-S01, E07-S01 | IN PROGRESS | — |
+| E10-S03 | Parallel subagents and limits | medium | E10-S01 | IN PROGRESS | — |
 | E11-S01 | MCP servers as tools | medium | M1 | DONE | docs/handoffs/E11-S01.md |
 | E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | DONE | docs/handoffs/E11-S02.md |
 | E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | DONE | docs/handoffs/E11-S03.md |
@@ -582,6 +582,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-30 | 2026-11-29 | E11-S01 | Indirect `golang.org/x/sys` raised from v0.41.0 to v0.44.0 by the coordinator | govulncheck listed GO-2026-5024 (Windows-only overflow, not called) in v0.41.0, which go-sdk v1.8.0 brought in | Coordinator (technical) |
 | A-31 | 2026-11-29 | E09-S02, E15-S04 | `permission/bashrule` moves from L2 to L0 (`internal/archtest/layers.go`, §12.2.1): it imports only the standard library and `mvdan.cc/sh/v3`, defines its own verdict type, and `permission` (L1) imports it | Settles the known R1 conflict (`permission` → `permission/bashrule` was L1 → L2), raised by the E09-S02 builder | Coordinator (technical) |
 | A-32 | 2026-11-29 | E10-S03 | E10-S03 also owns `subagent/subagent.go` (WithMaxConcurrent/WithMaxDepth need fields and checks in the agent tool; its ConcurrencySafe annotation is set in NewTool) | Raised by the E10-S01 builder (like A-13, A-25) | Coordinator (technical) |
+| A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |

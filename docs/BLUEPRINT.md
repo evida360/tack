@@ -5832,6 +5832,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-30 | 2026-11-29 | E11-S01 | Indirect `golang.org/x/sys` raised from v0.41.0 to v0.44.0 by the coordinator | govulncheck listed GO-2026-5024 (Windows-only overflow, not called) in v0.41.0, which go-sdk v1.8.0 brought in | Coordinator (technical) |
 | A-31 | 2026-11-29 | E09-S02, E15-S04 | `permission/bashrule` moves from L2 to L0 (`internal/archtest/layers.go`, §12.2.1): it imports only the standard library and `mvdan.cc/sh/v3`, defines its own verdict type, and `permission` (L1) imports it | Settles the known R1 conflict (`permission` → `permission/bashrule` was L1 → L2), raised by the E09-S02 builder | Coordinator (technical) |
 | A-32 | 2026-11-29 | E10-S03 | E10-S03 also owns `subagent/subagent.go` (WithMaxConcurrent/WithMaxDepth need fields and checks in the agent tool; its ConcurrencySafe annotation is set in NewTool) | Raised by the E10-S01 builder (like A-13, A-25) | Coordinator (technical) |
+| A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 
 ### 18.7 Anti-drift rules
 
