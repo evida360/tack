@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- RESUMED (2026-11-29 ~14:15 UTC, 5-hour window reset; weekly 80%): E09-S02 merged (mvdan.cc/sh/v3 v3.13.1, V-20 ✔). Notes: path rules with `~/` call `os.UserHomeDir` (reads HOME in the library); rules for `Agent` will not match the subagent tool, which is named `agent` (lowercase) — settle the name in E09-S04 or E10-S03. E13-S02 merged; **E13 DONE** (demo e13, `m2` pushed); for E16-S04: wrap the rule checker in `PlanMode.Checker` and pass the CLI prompt as `approve`. E09-S04 merged; **E09 DONE** (demo e09, `m2` pushed). Its `.claude/settings.json` fixture first missed the commit because the coordinator's local `.git/info/exclude` had `.claude/` (now `/.claude/`); added in a follow-up commit. Decision to confirm (owner): an unknown hook event (e.g. Claude Code's `Notification`) or hook type (`prompt`) in a settings file is an error naming the file, so a real `.claude/settings.json` with those fails to load; skipping them is the compatible alternative. E10-S03 merged; **E10 DONE** (demo e10, `m2` pushed). A-33 needed `subagent.WithParentTools(...)` (not named by the story): without it an empty allowlist is not seen as open-world, so hosts must pass the same tools they give `FromConfig` — follow-up: make the default fail-safe (OpenWorld when parent tools are unknown). MaxConcurrent bounds direct children only (nested calls taking slots could deadlock). M2 left: E12. Owner (2026-11-29): weekly may go to 95% and a little beyond; hard park at 98%. E12-S01 and E12-S02 merged (V-17 ✔ html-to-markdown v2.5.2; V-18 Exa shape open, needs one live call). Open copy gaps (owner): §11 texts for a failed fetch (HTTP status, timeout, network, redirects; the model sees CP-SCR10-5 now); `WithExtractor` unbuilt (no `prompt` input). HTML is read as UTF-8 only. In progress: E12-S03 (B). Sonnet only while weekly ≥ 80%.
+- RESUMED (2026-11-29 ~14:15 UTC, 5-hour window reset; weekly 80%): E09-S02 merged (mvdan.cc/sh/v3 v3.13.1, V-20 ✔). Notes: path rules with `~/` call `os.UserHomeDir` (reads HOME in the library); rules for `Agent` will not match the subagent tool, which is named `agent` (lowercase) — settle the name in E09-S04 or E10-S03. E13-S02 merged; **E13 DONE** (demo e13, `m2` pushed); for E16-S04: wrap the rule checker in `PlanMode.Checker` and pass the CLI prompt as `approve`. E09-S04 merged; **E09 DONE** (demo e09, `m2` pushed). Its `.claude/settings.json` fixture first missed the commit because the coordinator's local `.git/info/exclude` had `.claude/` (now `/.claude/`); added in a follow-up commit. Decision to confirm (owner): an unknown hook event (e.g. Claude Code's `Notification`) or hook type (`prompt`) in a settings file is an error naming the file, so a real `.claude/settings.json` with those fails to load; skipping them is the compatible alternative. E10-S03 merged; **E10 DONE** (demo e10, `m2` pushed). A-33 needed `subagent.WithParentTools(...)` (not named by the story): without it an empty allowlist is not seen as open-world, so hosts must pass the same tools they give `FromConfig` — follow-up: make the default fail-safe (OpenWorld when parent tools are unknown). MaxConcurrent bounds direct children only (nested calls taking slots could deadlock). M2 left: E12. Owner (2026-11-29): weekly may go to 95% and a little beyond; hard park at 98%. E12-S01 and E12-S02 merged (V-17 ✔ html-to-markdown v2.5.2; V-18 Exa shape open, needs one live call). Open copy gaps (owner): §11 texts for a failed fetch (HTTP status, timeout, network, redirects; the model sees CP-SCR10-5 now); `WithExtractor` unbuilt (no `prompt` input). HTML is read as UTF-8 only. E12-S03 merged (its two SSE fixtures are synthetic, V-08). **E12 DONE. M2 COMPLETE (2026-11-29):** E09–E13 all DONE on `m2` with green demos; CHANGELOG `Unreleased` has the M2 section; `m2` pushed. Not done (owner): merge `m2` into `main`, tag `v0.2.0`, and the follow-ups listed above. Sonnet only while weekly ≥ 80%.
 - **M2 STARTED (2026-11-29, owner):** all M2 work happens on branch `m2` (cut from `main` at 7090849, checked out in `../tack-m2`); stories branch from `m2` and fast-forward into it (`ownedpaths -base m2`); `main` stays at M1 until the owner says otherwise; `m2` is pushed at each epic close. First wave merged into `m2` (2026-11-29, `make check` green incl. vuln): E09-S01, E09-S03, E13-S01, E13-S03, E11-S01 (go-sdk v1.8.0, V-16 ✔); A-29 applied. In progress: E10-S01 (G), E09-S02 (E, Opus), E11-S02 merged (servers from `.mcp.json` get only PATH plus the variables their entry names; A-30 bumps x/sys) E10-S01 merged (children have no session store; Effort "" means the parent's). **E11 DONE** (demo e11, `m2` pushed). Security follow-up: the agent tool has no annotations, so a child's answer reaches the parent without the untrusted-content wrapper (CP-SCR10-26) even after open-world tools — mark it OpenWorld when any definition allows an open-world tool (E10-S03 or E12). A `make test` run on `m2` failed once under load and passed four times after; watch for a flaky test (likely process or timeout based).. V-15 partly ✔; follow-up: current Claude Code PreToolUse scripts deny with `hookSpecificOutput.permissionDecision: "deny"` (+ `permissionDecisionReason`), which `hook/command` does not read, and the stdin payload omits `tool_use_id`, `cwd`, `transcript_path`, `permission_mode`.
 - Milestone: none reached. Next: M1 (v0.1.0) after E08.
 - E01, E05 and E07 DONE (2026-11-28); `make demo-e01`, `make demo-e05` and `make demo-e07` end `demo eNN: ok`.
@@ -63,7 +63,7 @@
 | E09 | Hooks and permissions | M2 | DONE | `make demo-e09` ✔ 2026-11-29 | |
 | E10 | Subagents | M2 | DONE | `make demo-e10` ✔ 2026-11-29 | |
 | E11 | MCP client | M2 | DONE | `make demo-e11` ✔ 2026-11-29 | |
-| E12 | Web tools | M2 | NOT STARTED | — | |
+| E12 | Web tools | M2 | DONE | `make demo-e12` ✔ 2026-11-29 | |
 | E13 | Interaction tools | M2 | DONE | `make demo-e13` ✔ 2026-11-29 | |
 | E14 | Coding workspace tools | M3 | NOT STARTED | — | |
 | E15 | Shell and sandbox | M3 | NOT STARTED | — | |
@@ -138,7 +138,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | DONE | docs/handoffs/E11-S03.md |
 | E12-S01 | WebFetch with an SSRF guard | strong | M1 | DONE | docs/handoffs/E12-S01.md |
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | DONE | docs/handoffs/E12-S02.md |
-| E12-S03 | Provider-native web search | medium | E12-S01, E02-S04, E03-S04 | IN PROGRESS | — |
+| E12-S03 | Provider-native web search | medium | E12-S01, E02-S04, E03-S04 | DONE | docs/handoffs/E12-S03.md |
 | E13-S01 | Ask the user | medium | M1 | DONE | docs/handoffs/E13-S01.md |
 | E13-S02 | Plan mode | medium | E09-S02 | DONE | docs/handoffs/E13-S02.md |
 | E13-S03 | Task list | medium | M1 | DONE | docs/handoffs/E13-S03.md |
@@ -495,6 +495,10 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 ### E12-S02 (2026-11-29)
 - E12-S02 AC-1…AC-3 ✔ tools/web/search_test.go::TestSearch_Format, TestSearch_Empty, TestSearch_ErrorReasons, TestSearch_Timeout; tools/web/exa_test.go::TestExa_Request, TestExa_Errors
 
+### E12-S03 (2026-11-29)
+- E12-S03 AC-1 ✔ tools/web/native_test.go::TestNative_OpenRouter
+- E12-S03 AC-2 ✔ tools/web/native_test.go::TestNative_Anthropic (EC-DATA-03)
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -627,6 +631,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | 2026-11-29 | E13 | `make demo-e13` | yes — `check: ok`, ask_user, tasks and plan-mode tests PASS, `demo e13: ok` | Coordinator on `m2`; `scripts/demo/e13.sh` written at epic close; `m2` pushed |
 | 2026-11-29 | E09 | `make demo-e09` | yes — `check: ok`, hook registry, command hooks, permission rules and settings tests PASS, `demo e09: ok` | Coordinator on `m2`; `scripts/demo/e09.sh` written at epic close; `m2` pushed |
 | 2026-11-29 | E10 | `make demo-e10` | yes — `check: ok`, agent tool, Markdown definitions and limits PASS, `demo e10: ok` | Coordinator on `m2`; `scripts/demo/e10.sh` written at epic close; `m2` pushed |
+| 2026-11-29 | E12 | `make demo-e12` | yes — `check: ok`, web_fetch, SSRF guard, web_search and native search PASS, `demo e12: ok` | Coordinator on `m2`; `scripts/demo/e12.sh` written at epic close; `m2` pushed |
 | 2026-11-29 | E04 | `make demo-e04` | yes — `check: ok`, `--- PASS: TestTurn_ToolRoundTrip`, `demo e04: ok` | Coordinator on `main`; `scripts/demo/e04.sh` written at epic close (no story owns it); switches to `examples/runner-seam -scripted` once E08-S04 exists |
 | 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
 | 2026-11-28 | E01 | `make demo-e01` | yes — `check: ok`, `demo e01: ok` | Run by the coordinator on `main` |

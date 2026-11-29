@@ -50,6 +50,14 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
 - Building tool specs takes 0.13 ms per run instead of 11.7 ms.
 - A file-store append on a long session takes 0.20 ms instead of 30.7 ms.
 - Gemini 3.8 Flash with explicit cache marks costs about half as much when OpenRouter routing prefers `google-ai-studio` (live A/B, docs/review/main.md).
+### Added in M2 (branch `m2`, 2026-11-29)
+- `hook`: a hook registry with tool-name matchers, failure isolation and timeouts; `hook/command`: Claude-Code-compatible command hooks (stdin JSON, exit 2 blocks, process-group kill) (E09).
+- `permission`: allow, ask and deny rules for paths, Bash, WebFetch domains, agents, skills and MCP servers; modes default, accept_edits, plan, dont_ask and bypass; `permission/bashrule` matches every simple command of a parsed shell line (E09).
+- The CLI reads permissions and hooks from `.claude/settings.json`, `.tack/settings.json`, `.tack/settings.local.json` and the user's settings file (E09).
+- `subagent`: the `agent` tool, definitions from Markdown files, concurrency and depth limits, and untrusted wrapping of child answers (E10).
+- `mcpclient`: MCP servers (stdio and streamable HTTP) as tack tools, `.mcp.json` loading with a restricted server environment, reconnect once, and an end-to-end run through the agent loop (E11).
+- `tools/web`: `web_fetch` behind an SSRF guard (DNS rebinding, redirects, NAT64), `web_search` with an Exa backend, and provider-native web search (E12).
+- `tools/interact`: `ask_user`, the `tasks` list and plan mode (E13).
 
 ### Measured (live, 2026-11-29)
 - `tack eval` suite v1, worst of 3: Claude Sonnet 5.5 95%, Gemini 3.8 Flash 85%, self-hosted Qwen 3.8 27B 75%; structured output 100% on Claude and Gemini.
