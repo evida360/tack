@@ -134,7 +134,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E10-S03 | Parallel subagents and limits | medium | E10-S01 | NOT STARTED | — |
 | E11-S01 | MCP servers as tools | medium | M1 | DONE | docs/handoffs/E11-S01.md |
 | E11-S02 | `.mcp.json` and the server manager | medium | E11-S01 | DONE | docs/handoffs/E11-S02.md |
-| E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | NOT STARTED | — |
+| E11-S03 | MCP end-to-end with a stdio test server | medium | E11-S02 | IN PROGRESS | — |
 | E12-S01 | WebFetch with an SSRF guard | strong | M1 | NOT STARTED | — |
 | E12-S02 | WebSearch with pluggable backends | medium | M1 | NOT STARTED | — |
 | E12-S03 | Provider-native web search | medium | E12-S01, E02-S04, E03-S04 | NOT STARTED | — |
