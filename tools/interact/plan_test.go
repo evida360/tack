@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/evida360/tack/permission"
@@ -223,5 +224,38 @@ func TestPlan_EnterAndCopy(t *testing.T) {
 	planRun(t, exit, `{"plan":"p"}`)
 	if p.Active("") {
 		t.Error("Active() = true after an approved exit")
+	}
+}
+
+func TestPlanMode_Exit(t *testing.T) {
+	// E17-S01 AC-1
+	p := interact.NewPlanMode(nil)
+	p.Exit("") // plan mode is off: a no-op
+	if p.Active("") {
+		t.Fatal("Active() = true after Exit() on an inactive PlanMode")
+	}
+	p.Enter("")
+	p.Exit("")
+	if p.Active("") {
+		t.Fatal("Active() = true after Enter() then Exit()")
+	}
+	next := &planNext{}
+	if d := planCheck(t, p.Checker(next), "Write", false); d.Behavior != permission.Allow || len(next.seen) != 1 {
+		t.Fatalf("Write after Exit() = %+v (next saw %v), want it passed to next and allowed", d, next.seen)
+	}
+	p.Exit("")
+	if p.Active("") {
+		t.Fatal("Active() = true after a second Exit()")
+	}
+
+	// Safe for concurrent use (the race detector checks it).
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { p.Enter(""); p.Exit("") })
+	}
+	wg.Wait()
+	p.Exit("")
+	if p.Active("") {
+		t.Fatal("Active() = true after the concurrent Enter/Exit pairs and a final Exit()")
 	}
 }

@@ -313,3 +313,25 @@ func TestTasksCommand(t *testing.T) {
 		t.Fatalf("task lines %q missing or repeated:\n%s", want, stdout)
 	}
 }
+
+func TestMode_LeavesPlan(t *testing.T) {
+	// E17-S01 AC-2
+	f := newCodeFixture(t)
+	p := tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("w", "Write", `{"file_path":"new.txt","content":"x"}`)), tacktest.TextStep("ok"))
+	code, stdout, stderr := f.run(t, p, "/plan\n/mode accept_edits\nwrite it\n/exit\n", "--no-sandbox")
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+	if !strings.Contains(stdout, "  Mode changed to plan\n") || !strings.Contains(stdout, "  Mode changed to accept_edits\n") {
+		t.Fatalf("CP-SCR07-12 with accept_edits missing:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "Allow Write?") {
+		t.Fatalf("the Write asked for permission:\n%s", stdout)
+	}
+	if got := toolResultText(p.Requests()[1]); strings.Contains(got, "permission denied") {
+		t.Fatalf("Write result = %q, want the Write to run", got)
+	}
+	if got := f.file(t, "new.txt"); got != "x" {
+		t.Fatalf("new.txt = %q, want x", got)
+	}
+}

@@ -2,10 +2,15 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"go.uber.org/goleak"
 
 	"github.com/evida360/tack/tacktest"
 )
@@ -120,4 +125,92 @@ func TestAsk_AskUser(t *testing.T) {
 	if got := toolResultText(p.Requests()[2]); strings.Contains(got, "approved") {
 		t.Fatalf("exit_plan_mode result in --print = %q, want an error, not an approval", got)
 	}
+}
+
+// watchedOutput is a stdout that a test can wait on: until blocks until the output so far satisfies cond.
+type watchedOutput struct {
+	mu   sync.Mutex
+	cond *sync.Cond
+	buf  strings.Builder
+}
+
+func newWatchedOutput() *watchedOutput {
+	w := &watchedOutput{}
+	w.cond = sync.NewCond(&w.mu)
+	return w
+}
+
+func (w *watchedOutput) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf.Write(b)
+	w.cond.Broadcast()
+	return len(b), nil
+}
+
+func (w *watchedOutput) until(cond func(string) bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for !cond(w.buf.String()) {
+		w.cond.Wait()
+	}
+}
+
+func (w *watchedOutput) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+func TestAsk_InterruptWhileWaiting(t *testing.T) {
+	// E17-S01 AC-3
+	f := newCodeFixture(t)
+	p := bashSteps("rm -rf build")
+	interrupts := make(chan os.Signal)
+	exits := make(chan int, 4)
+	stdin, typed := io.Pipe()
+	defer func() { _ = typed.Close() }()
+	out := newWatchedOutput()
+	var errb strings.Builder
+	cio := codeIO{
+		chatIO: chatIO{interrupts: interrupts, exit: func(c int) { exits <- c }},
+		cwd:    f.root,
+		env:    envMap(map[string]string{"HOME": f.home}),
+		load: func(func(string) string) envLoader {
+			return func(string) (agentEnv, error) {
+				return agentEnv{Provider: p, ProviderName: "scripted", Model: "scripted-model", Now: func() time.Time { return codeTime }}, nil
+			}
+		},
+	}
+	codes := make(chan int, 1)
+	go func() { codes <- runCode([]string{"--no-sandbox"}, stdin, out, &errb, cio) }()
+
+	if _, err := io.WriteString(typed, "clean\n"); err != nil {
+		t.Fatal(err)
+	}
+	out.until(func(s string) bool { return strings.Contains(s, "Allow Bash? rm -rf build") })
+	interrupts <- os.Interrupt      // no line is typed: the prompt must return on the interrupt alone
+	out.until(func(s string) bool { // the REPL prints its prompt again
+		_, after, _ := strings.Cut(s, "Allow Bash? rm -rf build")
+		return strings.Contains(after, "\n"+catalogue()["CP-SCR03-2"].EN+" ")
+	})
+	if _, err := io.WriteString(typed, "/exit\n"); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-codes; code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, errb.String(), out)
+	}
+	stdout := out.String()
+	reqs := p.Requests()
+	declined := len(reqs) > 1 && toolResultText(reqs[1]) == "Error: permission denied: the user declined"
+	if !declined && !chatPair("CP-SCR03-7").MatchString(stdout) {
+		t.Fatalf("want the CP-SCR10-3 denial (requests %d) or CP-SCR03-7:\n%s", len(reqs), stdout)
+	}
+	select {
+	case c := <-exits:
+		t.Fatalf("exit(%d) called after a single Ctrl+C", c)
+	default:
+	}
+	_ = typed.Close()
+	goleak.VerifyNone(t)
 }

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -122,7 +121,11 @@ type codeSession struct {
 	plan        *interact.PlanMode
 	tasks       *interact.TaskList
 	full        *tack.Agent         // the agent behind chat.agent, for /compact
-	in          *bufio.Scanner      // the input lines, shared by the REPL and the prompts
+	stdin       io.Reader           // read by readInput, started at the first read
+	inOnce      sync.Once           // starts readInput
+	lines       chan string         // the input lines, shared by the REPL and the prompts; closed at the end of input
+	stop        chan struct{}       // closed when runCode returns, so readInput stops
+	waiting     chan struct{}       // closed by a Ctrl+C while a prompt waits; under mu
 	inMu        sync.Mutex          // one prompt at a time
 	mode        permission.Mode     // the permission mode; under mu
 	checkpoints *checkpoint.Store   // the current session's; under mu
@@ -155,6 +158,7 @@ func runCode(args []string, stdin io.Reader, stdout, stderr io.Writer, cio codeI
 		return configExit(stderr, err)
 	}
 	defer func() { _ = pack.Close() }()
+	defer close(s.stop)
 
 	info := stdout
 	if f.print {
@@ -220,9 +224,9 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 	}
 	s := &codeSession{
 		chat: chat{stdout: stdout}, sessions: sessions, projectDir: projectDir, ws: ws, pol: pol, mode: pol.Mode,
-		now: ae.Now, tasks: interact.NewTaskList(nil), in: bufio.NewScanner(stdin), noticed: cio.noticed,
+		now: ae.Now, tasks: interact.NewTaskList(nil), noticed: cio.noticed,
+		stdin: stdin, lines: make(chan string), stop: make(chan struct{}),
 	}
-	s.in.Buffer(make([]byte, 0, 64*1024), maxChatLine)
 	s.plan = interact.NewPlanMode(nil) // --print prompts no one: exit_plan_mode reports an error
 	if !f.print {
 		s.plan = interact.NewPlanMode(s.approvePlan)
@@ -363,7 +367,9 @@ func (s *codeSession) newAgent(env func(string) string, ae agentEnv, pack *codin
 	if prompts {
 		cfg.Ask = s.askPermission
 	}
-	defs, err := subagent.Load(fsys, nil, ".claude/agents", ".tack/agents")
+	// Claude Code's model aliases run on the session's model, so its agent files load on any provider.
+	aliases := map[string]string{"sonnet": ae.Model, "opus": ae.Model, "haiku": ae.Model}
+	defs, err := subagent.Load(fsys, aliases, ".claude/agents", ".tack/agents")
 	if err != nil {
 		return nil, err
 	}
@@ -439,6 +445,31 @@ func (s *codeSession) openCheckpoints() (*checkpoint.Store, error) {
 		s.checkpoints = cp
 	}
 	return s.checkpoints, nil
+}
+
+// watchInterrupts is chat's, with prompts: a Ctrl+C makes the waiting prompt return as a refusal and
+// cancels the running run; a Ctrl+C with neither exits.
+func (s *codeSession) watchInterrupts(ci chatIO, done <-chan struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		case <-ci.interrupts:
+			s.mu.Lock()
+			cancel, waiting := s.cancel, s.waiting
+			s.cancel, s.waiting = nil, nil
+			s.mu.Unlock()
+			if waiting != nil {
+				close(waiting)
+			}
+			switch {
+			case cancel != nil:
+				cancel()
+			case waiting == nil && ci.exit != nil:
+				ci.exit(exitInterrupted)
+			}
+		}
+	}
 }
 
 // cancellable returns a context that Ctrl+C cancels until done is called.

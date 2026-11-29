@@ -59,7 +59,8 @@ func (s *codeSession) slash(line string) bool {
 	return false
 }
 
-// setMode switches the permission mode; plan turns PlanMode on, so exit_plan_mode can leave it.
+// setMode switches the permission mode; plan turns PlanMode on, so exit_plan_mode can leave it, and
+// any other mode turns it off.
 func (s *codeSession) setMode(name string) {
 	mode, ok := permissionModes[name]
 	if !ok {
@@ -69,6 +70,7 @@ func (s *codeSession) setMode(name string) {
 	if mode == permission.ModePlan {
 		s.plan.Enter(s.sessionID)
 	} else {
+		s.plan.Exit(s.sessionID)
 		s.mu.Lock()
 		s.mode = mode
 		s.mu.Unlock()
@@ -123,7 +125,7 @@ func (s *codeSession) rewind() {
 		}, "n", "files", "time")
 	}
 	say(s.stdout, "CP-SCR07-25", nil)
-	answer, _ := s.readLine()
+	answer, _, _ := s.answer() // the end of input or a Ctrl+C cancels
 	if answer == "" {
 		return
 	}

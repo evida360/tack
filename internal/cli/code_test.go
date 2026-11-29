@@ -368,3 +368,28 @@ func TestCode_Interrupt(t *testing.T) {
 	default:
 	}
 }
+
+func TestCode_AgentAliases(t *testing.T) {
+	// E17-S01 AC-4
+	f := newCodeFixture(t)
+	f.write(t, ".claude/agents/rev.md", "---\nname: rev\ndescription: Reviews code.\nmodel: sonnet\n---\nReview the code.\n")
+	p := tacktest.NewScriptedProvider(
+		tacktest.ToolStep(tacktest.Use("a", "agent", `{"name":"rev","task":"review main.go"}`)),
+		tacktest.TextStep("looks fine"),
+		tacktest.TextStep("reviewed"),
+	)
+	code, stdout, stderr := f.run(t, p, "review\n/exit\n", "--no-sandbox", "--mode", "bypass")
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+	reqs := p.Requests()
+	if len(reqs) != 3 {
+		t.Fatalf("%d requests, want 3 (parent, child, parent):\n%s", len(reqs), stdout)
+	}
+	if reqs[1].System != "Review the code." || reqs[1].Model != "scripted-model" {
+		t.Fatalf("child request system %q model %q, want the agent's prompt on the session's model scripted-model", reqs[1].System, reqs[1].Model)
+	}
+	if got := toolResultText(reqs[2]); !strings.Contains(got, "looks fine") {
+		t.Fatalf("agent result = %q, want the child's answer", got)
+	}
+}

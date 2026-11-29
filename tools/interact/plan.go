@@ -103,6 +103,10 @@ func (p *PlanMode) set(key string, on bool) {
 // themselves.
 func (p *PlanMode) Enter(sessionID string) { p.set(sessionID, true) }
 
+// Exit turns plan mode off for the session (or run ID), for hosts that leave it themselves; it does
+// nothing when plan mode is off.
+func (p *PlanMode) Exit(sessionID string) { p.set(sessionID, false) }
+
 // Active reports whether plan mode is on for the session (or run ID).
 func (p *PlanMode) Active(sessionID string) bool {
 	p.mu.Lock()
