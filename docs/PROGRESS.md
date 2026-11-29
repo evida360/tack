@@ -13,7 +13,8 @@
 - E04 DONE (2026-11-29): E04-S08 merged, `make demo-e04` green, `main` pushed at epic close.
 - E03-S01 and E06-S05 DONE (2026-11-29). E06 DONE: `make demo-e06` green, `main` pushed at epic close.
 - E08-S02 DONE (2026-11-29). Notes for E08-S03: `newProvider` returns a local `builtProvider{Name; Kind}` until E03-S02 gives `*anthropicmsg.Provider` a `Stream`; then change its return type to `llm.Provider` (one edit in `internal/cli/factory.go`, E08-S02's file — the coordinator extends E08-S03's owned paths or applies it). `settings.IdleTimeout` is parsed but no provider Config takes it; the loop's `ModelIdleTimeout` is the likely consumer. Error mapping for doctor: `errNoConfig` → CP-SCR02-3; `*missingKeyError` → CP-SCR02-7; others → `configExit` (exit 2). Load order follows §12.8 (`$XDG_CONFIG_HOME` before `~/.config`); a missing key is reported to the caller (AC-4), only for the chosen provider.
-- RESUMED (2026-11-29 ~03:40 UTC, after the 5-hour reset; weekly 47%): E03-S02 (builder G) in `../tack-E03-S02` ∥ E08-S03 (builder A) in `../tack-E08-S03`, branch `story/E08-S03-doctor`.
+- E08-S03 reviewed and committed on `story/E08-S03-doctor` (ea3e9f8), merge held: `make vuln` gets 403 from vuln.go.dev (network, not code); merge once `make check` is fully green. After merge the coordinator adds `"doctor": doctorCommand` to `commands()` in `internal/cli/cli.go` (owned by E08-S01; amendment).
+- RESUMED (2026-11-29 ~03:40 UTC, after the 5-hour reset; weekly 47%): E03-S02 (builder G) in `../tack-E03-S02` ∥ E08-S04 (builder A) in `../tack-E08-S04`, branch `story/E08-S04-chat-run`.
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
 - Notes for later: `hook/hook.go` `Output.Decision` comment should say a PreCompact Block skips compaction (comment-only, contract file; not yet applied). FF-17 assumes one segment per run; with compaction, check append-only per segment.
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
@@ -106,7 +107,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E08-S01 | CLI skeleton, copy catalogue, Persian numbers | medium | E01 | DONE | docs/handoffs/E08-S01.md |
 | E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | DONE | docs/handoffs/E08-S02.md |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | IN PROGRESS | — |
-| E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | NOT STARTED | — |
+| E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | IN PROGRESS | — |
 | E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | NOT STARTED | — |
 | E09-S01 | Hook registry | medium | M1 | NOT STARTED | — |
 | E09-S02 | Permission rules and modes | strong | E09-S01 | NOT STARTED | — |
