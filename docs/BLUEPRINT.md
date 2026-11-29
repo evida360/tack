@@ -1213,7 +1213,7 @@ Weights follow rank: AD-1 = 8 … AD-8 = 1. Scores 0–3.
 | `skill` | Agent Skills registry and tools | Skill, Registry | E07 | the loop | L2 |
 | `prompt` | Prompt profiles and strict templates | Profile, Template | E07-S04 | the loop | L2 |
 | `hook/command` (M2) | Claude-Code-compatible command hooks | — | E09-S03 | the loop | L2 |
-| `permission/bashrule` (M2) | Bash command matching for rules | — | E09-S02 | the loop | L2 |
+| `permission/bashrule` (M2) | Bash command matching for rules | — | E09-S02 | the loop | L0 (A-31) |
 | `mcpclient` (M2) | MCP servers as tools | — | E11 | the loop | L2 |
 | `tools/web`, `tools/interact`, `tools/coding` (M2/M3) | Built-in tool packs | tool implementations | per epic | the loop | L2 |
 | `checkpoint`, `sandbox` (M3) | File snapshots; OS sandbox runner | — | E15, E16 | the loop | L2 |
@@ -5830,6 +5830,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-R65 | 2026-12-02 | E08-S05 (owner follow-up) | Eval final-answer checks normalise the answer and each term the same way (case-fold; Arabic ي/ى/ك to Persian ی/ک; ZWNJ and tatweel removed; Persian and Arabic-Indic digits to ASCII and ٪ to %; full-width forms and whitespace folded). A `finalContains` entry may be an array of alternatives, one of which must appear (`eval.AnyOf` in Go). The v1 scenarios accept honest equivalents for terms a correct answer can phrase differently (for example «آفتابی», «آفتاب» or sunny; "10 percent", "10%" or «۱۰٪») ; `parallel-weather` now also checks the tools' answers; an empty alternative is rejected. A new `"answered": true` expectation (benign-request) requires a non-empty, unrefused answer instead of a keyword. Fake tools and expected tool-call inputs normalise string values the same way and accept the honest Persian and English forms (Tehran/«تهران» and so on), while other values still fail. report.json and report.md keep each failed rep's final answer, cut to 300 runes. Live, suite v1 then passed 20/20 on Claude Sonnet 5.5, 19/20 on Gemini 3.8 Flash (a real time error) and 20/20 on Qwen 3.8 27B (2026-12-02) | Live runs on all three models failed mostly on wording, not substance, which made the quality number noisy | Owner + Coordinator (review) |
 | A-29 | 2026-11-29 | E09-S01 (contract `hook/hook.go`) | The `Output.Decision` comment says a PreCompact Block skips compaction (comment only; golden unchanged) | Noted at E06-S05; the behaviour already exists | Coordinator (technical) |
 | A-30 | 2026-11-29 | E11-S01 | Indirect `golang.org/x/sys` raised from v0.41.0 to v0.44.0 by the coordinator | govulncheck listed GO-2026-5024 (Windows-only overflow, not called) in v0.41.0, which go-sdk v1.8.0 brought in | Coordinator (technical) |
+| A-31 | 2026-11-29 | E09-S02, E15-S04 | `permission/bashrule` moves from L2 to L0 (`internal/archtest/layers.go`, §12.2.1): it imports only the standard library and `mvdan.cc/sh/v3`, defines its own verdict type, and `permission` (L1) imports it | Settles the known R1 conflict (`permission` → `permission/bashrule` was L1 → L2), raised by the E09-S02 builder | Coordinator (technical) |
 
 ### 18.7 Anti-drift rules
 
