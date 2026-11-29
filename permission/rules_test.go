@@ -1,0 +1,180 @@
+package permission_test
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/evida360/tack/permission"
+	"github.com/evida360/tack/tool"
+)
+
+// rules parses each rule of the three lists, failing t on a parse error.
+func rules(t *testing.T, allow, ask, deny []string) permission.Rules {
+	t.Helper()
+	parse := func(list []string) []permission.Rule {
+		var out []permission.Rule
+		for _, s := range list {
+			r, err := permission.ParseRule(s)
+			if err != nil {
+				t.Fatalf("ParseRule(%q): %v", s, err)
+			}
+			out = append(out, r)
+		}
+		return out
+	}
+	return permission.Rules{Allow: parse(allow), Ask: parse(ask), Deny: parse(deny)}
+}
+
+// decide checks one call of the named tool with the JSON input in mode.
+func decide(t *testing.T, c permission.Checker, mode permission.Mode, name string, readOnly bool, input string) permission.Decision {
+	t.Helper()
+	d, err := c.Check(t.Context(), permission.Request{
+		Tool: tool.Spec{Name: name, Annotations: tool.Annotations{ReadOnly: readOnly}},
+		Call: tool.Call{Name: name, Input: json.RawMessage(input)},
+		Mode: mode,
+	})
+	if err != nil {
+		t.Fatalf("Check(%s %s) error = %v", name, input, err)
+	}
+	return d
+}
+
+func TestParseRule(t *testing.T) {
+	// E09-S02 AC-1
+	for in, want := range map[string]permission.Rule{
+		"Read":                         {Tool: "Read"},
+		"Read(./secrets/**)":           {Tool: "Read", Specifier: "./secrets/**"},
+		"Bash(npm run test *)":         {Tool: "Bash", Specifier: "npm run test *"},
+		"WebFetch(domain:example.com)": {Tool: "WebFetch", Specifier: "domain:example.com"},
+		"mcp__srv":                     {Tool: "mcp__srv"},
+		"mcp__srv__tool":               {Tool: "mcp__srv__tool"},
+	} {
+		got, err := permission.ParseRule(in)
+		if err != nil || got != want {
+			t.Errorf("ParseRule(%q) = %+v, %v; want %+v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"Read(", "(x)", "Read(!x)", "", "Read()", "Re ad", "Read(x)y"} {
+		if got, err := permission.ParseRule(in); err == nil {
+			t.Errorf("ParseRule(%q) = %+v, want an error", in, got)
+		}
+	}
+}
+
+func TestChecker_PathRules(t *testing.T) {
+	// E09-S02 AC-2
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	c := permission.NewChecker(rules(t, []string{"Read", "Edit(./src/**)"}, nil,
+		[]string{"Read(./.env)", "Read(//etc/**)", "Read(~/secret.txt)", "Read(**/id_rsa)"}), "/work")
+	for _, tc := range []struct {
+		name, input string
+		want        permission.Behavior
+	}{
+		{"Read", `{"file_path":"./.env"}`, permission.Deny},
+		{"Read", `{"file_path":"/work/.env"}`, permission.Deny},
+		{"Read", `{"file_path":"main.go"}`, permission.Allow},
+		{"Read", `{"file_path":"/etc/passwd"}`, permission.Deny},
+		{"Read", `{"file_path":"` + filepath.Join(home, "secret.txt") + `"}`, permission.Deny},
+		{"Read", `{"file_path":"/work/a/b/id_rsa"}`, permission.Deny},
+		{"Read", `{"file_path":"sub/../.env"}`, permission.Deny},
+		{"Edit", `{"file_path":"src/deep/main.go"}`, permission.Allow},
+		{"Edit", `{"file_path":"docs/readme.md"}`, permission.Ask},
+		{"Edit", `{"path":"src/main.go"}`, permission.Allow},
+	} {
+		if d := decide(t, c, permission.ModeDefault, tc.name, tc.name == "Read", tc.input); d.Behavior != tc.want {
+			t.Errorf("%s %s = %+v, want %s", tc.name, tc.input, d, tc.want)
+		}
+	}
+	if d := decide(t, c, permission.ModeDefault, "Read", true, `{"file_path":"./.env"}`); d.Reason != "Read(./.env)" {
+		t.Errorf("deny reason = %q, want the rule Read(./.env)", d.Reason)
+	}
+}
+
+func TestChecker_WebFetchDomain(t *testing.T) {
+	// E09-S02 AC-4
+	c := permission.NewChecker(rules(t, []string{"WebFetch(domain:example.com)"}, nil, nil), "/work")
+	for url, want := range map[string]permission.Behavior{
+		"https://docs.example.com/a":    permission.Allow,
+		"https://example.com/":          permission.Allow,
+		"https://example.com.evil.io":   permission.Ask,
+		"https://notexample.com/x":      permission.Ask,
+		"https://EXAMPLE.com:8443/a":    permission.Allow,
+		"not a url with no host at all": permission.Ask,
+	} {
+		if d := decide(t, c, permission.ModeDefault, "WebFetch", false, `{"url":"`+url+`"}`); d.Behavior != want {
+			t.Errorf("WebFetch %s = %+v, want %s", url, d, want)
+		}
+	}
+}
+
+func TestChecker_Modes(t *testing.T) {
+	// E09-S02 AC-5
+	c := permission.NewChecker(rules(t, []string{"Bash(go test *)", "Write(./out/**)"}, nil, []string{"Bash(rm *)"}), "/work")
+	for _, tc := range []struct {
+		mode     permission.Mode
+		name     string
+		readOnly bool
+		input    string
+		want     permission.Decision
+	}{
+		{permission.ModePlan, "Write", false, `{"file_path":"a.txt"}`, permission.Decision{Behavior: permission.Deny, Reason: "plan mode allows read-only tools only"}},
+		{permission.ModePlan, "Write", false, `{"file_path":"out/a.txt"}`, permission.Decision{Behavior: permission.Deny, Reason: "plan mode allows read-only tools only"}},
+		{permission.ModePlan, "Read", true, `{"file_path":"a.txt"}`, permission.Decision{Behavior: permission.Allow}},
+		{permission.ModeDontAsk, "Bash", false, `{"command":"make build"}`, permission.Decision{Behavior: permission.Deny, Reason: "not allowed without asking"}},
+		{permission.ModeDontAsk, "Bash", false, `{"command":"go test ./..."}`, permission.Decision{Behavior: permission.Allow}},
+		{permission.ModeBypass, "Bash", false, `{"command":"rm x"}`, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}},
+		{permission.ModeBypass, "Write", false, `{"file_path":"a.txt"}`, permission.Decision{Behavior: permission.Allow}},
+		{permission.ModeAcceptEdits, "Write", false, `{"file_path":"a.txt"}`, permission.Decision{Behavior: permission.Allow}},
+		{permission.ModeAcceptEdits, "Bash", false, `{"command":"make build"}`, permission.Decision{Behavior: permission.Ask, Reason: "make build"}},
+		{permission.ModeDefault, "Bash", false, `{"command":"go test ./... && rm -rf /"}`, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}},
+		{permission.ModeDefault, "Bash", false, `{"command":"go test ./... && curl x"}`, permission.Decision{Behavior: permission.Ask, Reason: "curl x"}},
+		{permission.ModeDefault, "Bash", false, `{"command":"go test \"unterminated"}`, permission.Decision{Behavior: permission.Ask}},
+	} {
+		d := decide(t, c, tc.mode, tc.name, tc.readOnly, tc.input)
+		if tc.input == `{"command":"go test \"unterminated"}` {
+			d.Reason = "" // the parser's message
+		}
+		if diff := cmp.Diff(tc.want, d); diff != "" {
+			t.Errorf("%s %s %s (-want +got):\n%s", tc.mode, tc.name, tc.input, diff)
+		}
+	}
+}
+
+func TestChecker_ReadOnlyDefault(t *testing.T) {
+	// E09-S02 AC-6
+	c := permission.NewChecker(permission.Rules{}, "/work")
+	if d := decide(t, c, permission.ModeDefault, "Grep", true, `{"pattern":"x"}`); d.Behavior != permission.Allow {
+		t.Errorf("unmatched ReadOnly tool = %+v, want allow", d)
+	}
+	if d := decide(t, c, permission.ModeDefault, "Write", false, `{"file_path":"a"}`); d.Behavior != permission.Ask {
+		t.Errorf("unmatched writing tool = %+v, want ask", d)
+	}
+}
+
+func TestChecker_OtherSpecifiers(t *testing.T) {
+	// E09-S02 AC-2 (the specifiers besides paths, Bash and WebFetch)
+	c := permission.NewChecker(rules(t, []string{"mcp__srv", "mcp__other__read", "Skill(pdf)", "Agent(reviewer)", "Bash"}, []string{"Bash(git push *)"}, nil), "/work")
+	for _, tc := range []struct {
+		name, input string
+		want        permission.Behavior
+	}{
+		{"mcp__srv__anything", `{}`, permission.Allow},
+		{"mcp__srv", `{}`, permission.Allow},
+		{"mcp__srvx__tool", `{}`, permission.Ask},
+		{"mcp__other__read", `{}`, permission.Allow},
+		{"mcp__other__write", `{}`, permission.Ask},
+		{"Skill", `{"name":"pdf"}`, permission.Allow},
+		{"Skill", `{"name":"docx"}`, permission.Ask},
+		{"Agent", `{"name":"reviewer","task":"t"}`, permission.Allow},
+		{"Bash", `{"command":"anything at all"}`, permission.Allow},
+		{"Bash", `{"command":"git push origin main"}`, permission.Ask},
+	} {
+		if d := decide(t, c, permission.ModeDefault, tc.name, false, tc.input); d.Behavior != tc.want {
+			t.Errorf("%s %s = %+v, want %s", tc.name, tc.input, d, tc.want)
+		}
+	}
+}

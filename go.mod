@@ -14,6 +14,7 @@ require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.0.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	go.yaml.in/yaml/v4 v4.0.0
+	mvdan.cc/sh/v3 v3.13.1
 )
 
 require (
