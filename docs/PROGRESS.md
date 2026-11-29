@@ -14,7 +14,8 @@
 - E03-S01 and E06-S05 DONE (2026-11-29). E06 DONE: `make demo-e06` green, `main` pushed at epic close.
 - E08-S02 DONE (2026-11-29). Notes for E08-S03: `newProvider` returns a local `builtProvider{Name; Kind}` until E03-S02 gives `*anthropicmsg.Provider` a `Stream`; then change its return type to `llm.Provider` (one edit in `internal/cli/factory.go`, E08-S02's file — the coordinator extends E08-S03's owned paths or applies it). `settings.IdleTimeout` is parsed but no provider Config takes it; the loop's `ModelIdleTimeout` is the likely consumer. Error mapping for doctor: `errNoConfig` → CP-SCR02-3; `*missingKeyError` → CP-SCR02-7; others → `configExit` (exit 2). Load order follows §12.8 (`$XDG_CONFIG_HOME` before `~/.config`); a missing key is reported to the caller (AC-4), only for the chosen provider.
 - E03-S02, E08-S03 and E08-S04 DONE (2026-11-29, ~04:10 UTC): `make vuln` passed once the owner fixed the network; merged in that order, then A-23. `tack doctor`, `tack run` and `tack chat` work on both wires.
-- E03-S03 DONE (2026-11-29): the SDK error is not kept as the cause (its text holds the raw body); 402 and other unlisted 4xx stay `unknown`. IN PROGRESS: E08-S05 in parts (A-24, builder A, `../tack-E08-S05`). E03-S04 DONE (2026-11-29): server tools a profile does not list are dropped silently; `llm.ServerTool.Options` is not mapped; V-10 (OpenRouter cost) open, for the owner's live recording. E03 now needs only E03-S05 (cassettes, same owner decision as E02-S05, OQ-07). M1 then needs E03-S04, E03-S05 and E02-S05 (owner's cassette decision).
+- E03-S03 DONE (2026-11-29): the SDK error is not kept as the cause (its text holds the raw body); 402 and other unlisted 4xx stay `unknown`.  E03-S04 DONE (2026-11-29): server tools a profile does not list are dropped silently; `llm.ServerTool.Options` is not mapped; V-10 (OpenRouter cost) open, for the owner's live recording. E03 now needs only E03-S05 (cassettes, same owner decision as E02-S05, OQ-07).
+- E08 DONE (2026-11-29): E08-S05 merged (A-24, A-26), `make demo-e08` green, `main` pushed at epic close. **M1 still needs:** E02-S05 and E03-S05 (cassettes, OQ-07), the owner's live `tack doctor` and one live `tack eval` on three models with `--max-usd 5` (report path and costs recorded here), V-10 and V-14 checked live, then CHANGELOG and tag `v0.1.0`. Follow-ups: `tack models --remote` prints ids unsanitised (strip control characters); the offline suite cannot exercise compaction or real skills. M1 then needs E03-S04, E03-S05 and E02-S05 (owner's cassette decision).
 - Copy gaps (owner): no catalogue line for a model-call failure other than auth/not found/network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
 - Note for E03-S05: E03-S02 binds reasoning and provider-data blocks to the requested model (ReplayFilter compares it), openaichat binds to the reported one; pick one rule. A refusal with a null category gives RefusalCategory "".
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
@@ -39,12 +40,12 @@
 | E00 | Foundation | — | DONE | `make demo-e00` ✔ 2026-11-28 (coordinator) | Pushed at epic close; E00-S04 AC-1/AC-2 checked on GitHub |
 | E01 | Contracts and test kit | — | DONE | `make demo-e01` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E02 | OpenAI-compatible provider | M1 | IN PROGRESS | — | S01–S04 DONE; S05 waits (see Current position) |
-| E03 | Anthropic Messages provider | M1 | NOT STARTED | — | |
+| E03 | Anthropic Messages provider | M1 | IN PROGRESS | — | |
 | E04 | Agent loop | M1 | DONE | `make demo-e04` ✔ 2026-11-29 | |
 | E05 | Tools and schema | M1 | DONE | `make demo-e05` ✔ 2026-11-28 (coordinator) | Demo script written by the coordinator at epic close (§17.0) |
 | E06 | Sessions and context | M1 | DONE | `make demo-e06` ✔ 2026-11-29 | |
 | E07 | Skills and prompt profiles | M1 | DONE | `make demo-e07` ✔ 2026-11-28 (coordinator) | Epic-level test `skill/agent_test.go::TestAgent_LoadSkill`; demo script by the coordinator (§17.0) |
-| E08 | CLI, doctor, eval and examples | M1 | IN PROGRESS | — | |
+| E08 | CLI, doctor, eval and examples | M1 | DONE (owner's live M1 runs pending) | `make demo-e08` ✔ 2026-11-29 | |
 | E09 | Hooks and permissions | M2 | NOT STARTED | — | |
 | E10 | Subagents | M2 | NOT STARTED | — | |
 | E11 | MCP client | M2 | NOT STARTED | — | |
@@ -110,7 +111,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E08-S02 | Configuration and provider factory | medium | E08-S01, E02-S01, E03-S01 | DONE | docs/handoffs/E08-S02.md |
 | E08-S03 | `tack doctor` | medium | E08-S02, E04-S02 | DONE | docs/handoffs/E08-S03.md |
 | E08-S04 | `tack chat`, `tack run` and host-integration examples | medium | E08-S02, E04-S08, E06-S03 | DONE | docs/handoffs/E08-S04.md |
-| E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | IN PROGRESS | — |
+| E08-S05 | `tack eval`, the v1 suite and `tack models` | medium | E08-S04 | DONE | docs/handoffs/E08-S05.md |
 | E09-S01 | Hook registry | medium | M1 | NOT STARTED | — |
 | E09-S02 | Permission rules and modes | strong | E09-S01 | NOT STARTED | — |
 | E09-S03 | Command hooks (Claude-Code-compatible) | medium | E09-S01 | NOT STARTED | — |
@@ -413,6 +414,13 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 - E03-S04 AC-3 ✔ provider/anthropicmsg/endpoints_test.go::TestServerWebSearch
 - E03-S04 AC-4 ✔ provider/anthropicmsg/endpoints_test.go::TestGenericServer (characterisation, as AC-1)
 
+### E08-S05 (2026-11-29)
+- E08-S05 AC-1 ✔ internal/cli/eval_test.go::TestEval_ScriptedSuite (+ eval/scenario_test.go::TestLoad, TestBuildTools)
+- E08-S05 AC-2 ✔ eval/runner_test.go::TestWorstOfThree (+ internal/cli/eval_test.go::TestEval_FailedCase)
+- E08-S05 AC-3 ✔ eval/runner_test.go::TestCostCap (+ internal/cli/eval_test.go::TestEval_CostCap)
+- E08-S05 AC-4 ✔ eval/report_test.go::TestReportFields
+- E08-S05 AC-5 ✔ internal/cli/models_test.go::TestModels_List
+
 ## VERIFY-AT-BUILD results (BLUEPRINT §18.9)
 | # | Item | First needed by | Checked (date) | Result | Notes |
 |---|---|---|---|---|---|
@@ -475,6 +483,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-23 | 2026-11-29 | E08-S02, E08-S03, E08-S04, E08-S01, E03-S03 | Coordinator after E03-S02: `builtProvider` in `internal/cli/factory.go` embeds `llm.Provider` (plus `Kind`); the "cannot stream yet" stop-gaps in `doctor.go`/`run.go` removed; `chat`, `doctor` and `run` registered in `commands()` (`internal/cli/cli.go`); `sayWithFA` folded into `sayFA`. E08-S04 landed as three commits (396, 208, 319 own lines). E03-S03 also owns `provider/anthropicmsg/stream.go` (its `callError` seam) | Stories could not edit `factory.go`/`cli.go` before `Stream` existed; E08-S04 exceeded 400 lines; error mapping lives in `Stream` | Coordinator (technical) |
 | A-24 | 2026-11-29 | E08-S05 | Built and committed in three parts in one worktree: S05a scenarios + runner (AC-2, AC-3), S05b report + suite + `eval` command (AC-1, AC-4), S05c `tack models` (AC-5, CCR-03). Conventions: `tack eval --out <dir>` (default `eval-out/`, already in .gitignore) holds `report.json` and `report.md`; `--models` is a comma list of `<provider>/<model>` names from the configuration, and `scripted` selects the scripted provider | Estimated ~670 own lines (over 400); the story did not say where reports go or what `--models` holds | Coordinator (technical) |
 | A-25 | 2026-11-29 | E03-S04 | E03-S04 also owns `provider/anthropicmsg/config.go` (OmitBetas needs `option.WithHeaderDel` where the client is built) and `provider/anthropicmsg/request.go` (server tools are appended to the tools array there). The OpenRouter cost VERIFY-AT-BUILD needs a live call with the owner's key: the builder leaves CostKnown false and records the item as open | The E03-S01 note: neither file was in the owned paths (like A-13); builders make no live calls | Coordinator (technical) |
+| A-26 | 2026-11-29 | E08-S05, E08-S01 | Coordinator: `eval` and `models` registered in `commands()` (`internal/cli/cli.go`); part S05c was built in a second worktree and cherry-picked onto the story branch, its handoff appended to `docs/handoffs/E08-S05.md`. `tack eval` exits 0 when cases fail (2 stays for usage/configuration); `tack models --remote` accepts only `--provider openrouter` with a constant URL | The story is silent on the exit code and the remote URL | Coordinator (technical) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
@@ -489,6 +498,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | Date | Epic | Command | Matched the expected output? | Notes |
 |---|---|---|---|---|
 | 2026-11-29 | E06 | `make demo-e06` | yes — `check: ok`, E2E-1 and E2E-4 PASS, `demo e06: ok` | Coordinator on `main`; `scripts/demo/e06.sh` written at epic close |
+| 2026-11-29 | E08 | `make demo-e08` | yes — `check: ok`, E2E-5, the scripted suite and both seam examples PASS, `tack eval` 20 of 20, `demo e08: ok` | Coordinator on `main`; `scripts/demo/e08.sh` written at epic close |
 | 2026-11-29 | E04 | `make demo-e04` | yes — `check: ok`, `--- PASS: TestTurn_ToolRoundTrip`, `demo e04: ok` | Coordinator on `main`; `scripts/demo/e04.sh` written at epic close (no story owns it); switches to `examples/runner-seam -scripted` once E08-S04 exists |
 | 2026-11-28 | E00 | `make demo-e00` | yes — `check: ok`, `demo e00: ok` | Run by the coordinator on `main` at 54bac04; the owner may re-run it |
 | 2026-11-28 | E01 | `make demo-e01` | yes — `check: ok`, `demo e01: ok` | Run by the coordinator on `main` |
