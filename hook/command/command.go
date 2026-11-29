@@ -4,10 +4,12 @@ package command
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -25,9 +27,13 @@ const (
 var errTimedOut = errors.New("hook command timed out")
 
 // New returns a hook that runs command with `sh -c`. The hook's input goes to the command as JSON
-// on stdin (Claude Code field names). Exit 0 continues, and stdout may hold a JSON object with
-// "decision", "reason" and "hookSpecificOutput": {"updatedInput", "additionalContext"}; exit 2
-// blocks with stderr as the reason; any other exit status is an error (which the registry turns
+// on stdin (Claude Code field names, including tool_use_id for tool events and cwd, the directory
+// the command runs in; transcript_path and permission_mode are not sent). Exit 0 continues, and
+// stdout may hold a JSON object with "decision", "reason" and "hookSpecificOutput":
+// {"updatedInput", "additionalContext", "permissionDecision", "permissionDecisionReason"}. Either
+// "decision": "block" or "permissionDecision": "deny" blocks, with permissionDecisionReason, else
+// reason, as the reason; "allow" and "ask" leave the decision to tack's own permission rules. Exit
+// 2 blocks with stderr as the reason; any other exit status is an error (which the registry turns
 // into Continue). A timeout of zero or less means 60 s. On timeout or cancellation the command's
 // whole process group is killed.
 func New(command string, timeout time.Duration) hook.RunnerFunc {
@@ -35,7 +41,8 @@ func New(command string, timeout time.Duration) hook.RunnerFunc {
 		timeout = defaultTimeout
 	}
 	return func(ctx context.Context, in hook.Input) (hook.Output, error) {
-		payload, err := json.Marshal(newPayload(in))
+		cwd, _ := os.Getwd() // "" when unknown: the field is then left out
+		payload, err := json.Marshal(newPayload(in, cwd))
 		if err != nil {
 			return hook.Output{}, fmt.Errorf("hook command: encode input: %w", err)
 		}
@@ -71,6 +78,8 @@ func New(command string, timeout time.Duration) hook.RunnerFunc {
 type payload struct {
 	HookEventName string          `json:"hook_event_name"`
 	SessionID     string          `json:"session_id"`
+	ToolUseID     string          `json:"tool_use_id,omitempty"`
+	Cwd           string          `json:"cwd,omitempty"`
 	ToolName      string          `json:"tool_name,omitempty"`
 	ToolInput     json.RawMessage `json:"tool_input,omitempty"`
 	ToolResponse  *toolResponse   `json:"tool_response,omitempty"`
@@ -82,8 +91,8 @@ type toolResponse struct {
 	IsError bool   `json:"is_error"`
 }
 
-func newPayload(in hook.Input) payload {
-	p := payload{HookEventName: claudeName(in.Event), SessionID: in.SessionID, ToolName: in.ToolName, ToolInput: in.ToolInput, Prompt: in.Prompt}
+func newPayload(in hook.Input, cwd string) payload {
+	p := payload{HookEventName: claudeName(in.Event), SessionID: in.SessionID, ToolUseID: in.ToolCallID, Cwd: cwd, ToolName: in.ToolName, ToolInput: in.ToolInput, Prompt: in.Prompt}
 	if in.Event == hook.PostToolUse || in.Event == hook.PostToolUseFailure {
 		p.ToolResponse = &toolResponse{Text: in.ResultText, IsError: in.ResultError}
 	}
@@ -107,16 +116,18 @@ func parseStdout(out []byte) hook.Output {
 		Decision           string `json:"decision"`
 		Reason             string `json:"reason"`
 		HookSpecificOutput struct {
-			UpdatedInput      json.RawMessage `json:"updatedInput"`
-			AdditionalContext string          `json:"additionalContext"`
+			UpdatedInput             json.RawMessage `json:"updatedInput"`
+			AdditionalContext        string          `json:"additionalContext"`
+			PermissionDecision       string          `json:"permissionDecision"`
+			PermissionDecisionReason string          `json:"permissionDecisionReason"`
 		} `json:"hookSpecificOutput"`
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(out), &v); err != nil {
 		return hook.Output{}
 	}
 	o := hook.Output{UpdatedInput: v.HookSpecificOutput.UpdatedInput, AdditionalContext: v.HookSpecificOutput.AdditionalContext}
-	if v.Decision == string(hook.Block) {
-		o.Decision, o.Reason = hook.Block, v.Reason
+	if v.Decision == string(hook.Block) || v.HookSpecificOutput.PermissionDecision == "deny" {
+		o.Decision, o.Reason = hook.Block, cmp.Or(v.HookSpecificOutput.PermissionDecisionReason, v.Reason)
 	}
 	return o
 }
