@@ -150,3 +150,58 @@ func TestWalk_SkipDir(t *testing.T) {
 		t.Errorf("rels = %v, err = %v", rels, err)
 	}
 }
+
+func TestWalk_ParentIgnoreFiles(t *testing.T) {
+	// E17-S02 AC-1
+	ws := newTree(t, map[string]string{
+		".gitignore": "*.log\n",
+		"sub/a.log":  "needle\n",
+		"sub/b.go":   "needle\n",
+	})
+	sub := filepath.Join(ws.Root(), "sub")
+	if got, want := strings.Join(walkRels(t, ws, sub), ","), "b.go"; got != want {
+		t.Errorf("walk = %s, want %s", got, want)
+	}
+	res := runGlobTool(t, newGlobTool(t, ws), map[string]any{"pattern": "**/*", "path": "sub"})
+	if text := res.Text; !strings.Contains(text, "b.go") || strings.Contains(text, "a.log") {
+		t.Errorf("Glob = %q, want only b.go", text)
+	}
+	gres := callGrep(t, newGrepTool(t, ws), map[string]any{"pattern": "needle", "path": "sub"})
+	if text := gres.Text; !strings.Contains(text, "b.go") || strings.Contains(text, "a.log") {
+		t.Errorf("Grep = %q, want only b.go", text)
+	}
+}
+
+func TestWalk_ParentIgnoreAnchored(t *testing.T) {
+	// E17-S02 AC-2
+	ws := newTree(t, map[string]string{
+		".gitignore":     "/build\n",
+		"build/y.go":     "",
+		"sub/build/x.go": "",
+	})
+	if got, want := strings.Join(walkRels(t, ws, filepath.Join(ws.Root(), "sub")), ","), "build/,build/x.go"; got != want {
+		t.Errorf("walk from sub = %s, want %s", got, want)
+	}
+	if got, want := strings.Join(walkRels(t, ws, ws.Root()), ","), ".gitignore,sub/,sub/build/,sub/build/x.go"; got != want {
+		t.Errorf("walk from root = %s, want %s", got, want)
+	}
+}
+
+func TestWalk_ParentIgnoreNegation(t *testing.T) {
+	// E17-S02 AC-3
+	ws := newTree(t, map[string]string{
+		".gitignore":      "*.log\n",
+		"sub/.gitignore":  "!keep.log\n",
+		"sub/keep.log":    "",
+		"sub/other.log":   "",
+		"sub/deep/d/x.go": "",
+	})
+	got := strings.Join(walkRels(t, ws, filepath.Join(ws.Root(), "sub", "deep")), ",")
+	if want := "d/,d/x.go"; got != want {
+		t.Errorf("walk from sub/deep = %s, want %s", got, want)
+	}
+	got = strings.Join(walkRels(t, ws, filepath.Join(ws.Root(), "sub")), ",")
+	if want := ".gitignore,deep/,deep/d/,deep/d/x.go,keep.log"; got != want {
+		t.Errorf("walk from sub = %s, want %s", got, want)
+	}
+}

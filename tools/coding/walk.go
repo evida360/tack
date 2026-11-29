@@ -40,11 +40,29 @@ func walk(ctx context.Context, ws *workspace.Workspace, dir string, fn func(abs,
 			layers = append(layers, ignoreLayer{base: root, rules: rules})
 		}
 	}
+	layers = append(layers, w.parentLayers(dir)...)
 	err := w.dir(dir, "", layers)
 	if errors.Is(err, fs.SkipDir) {
 		return nil
 	}
 	return err
+}
+
+// parentLayers loads the .gitignore of the workspace root and of every directory between it
+// and dir (dir itself excluded: walker.dir reads it), outermost first.
+func (w *walker) parentLayers(dir string) []ignoreLayer {
+	root := w.ws.Root()
+	var dirs []string
+	for cur := filepath.Dir(dir); cur != dir && strings.HasPrefix(cur+"/", strings.TrimSuffix(root, "/")+"/"); cur, dir = filepath.Dir(cur), cur {
+		dirs = append(dirs, cur)
+	}
+	var layers []ignoreLayer
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if rules := w.readIgnore(filepath.Join(dirs[i], ".gitignore")); rules != nil {
+			layers = append(layers, ignoreLayer{base: dirs[i], rules: rules})
+		}
+	}
+	return layers
 }
 
 // readIgnore parses an ignore file; a missing, unreadable or outside-pointing file gives nil.
