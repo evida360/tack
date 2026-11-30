@@ -3,6 +3,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,9 +15,11 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
+	"golang.org/x/net/html/charset"
 
 	"github.com/evida360/tack/tool"
 )
@@ -121,8 +124,9 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 		return tool.ErrorResult(fmt.Sprintf(textFetchFailed, in.URL, "HTTP "+strconv.Itoa(resp.StatusCode))), nil
 	}
 	mediaType := "application/octet-stream" // what a response without a type may be taken as (RFC 9110 §8.3)
-	if mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil {
-		mediaType = mt
+	var params map[string]string
+	if mt, p, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil {
+		mediaType, params = mt, p
 	}
 	switch mediaType {
 	case "text/html", "text/plain", "text/markdown", "application/json":
@@ -133,7 +137,7 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 	if err != nil {
 		return f.failed(ctx, in.URL, err)
 	}
-	text := string(body)
+	text := decodeDeclared(body, mediaType, params["charset"])
 	if mediaType == "text/html" {
 		if text, err = htmltomarkdown.ConvertString(text); err != nil {
 			return tool.Result{}, fmt.Errorf("web_fetch: convert HTML: %w", err)
@@ -174,4 +178,67 @@ func readBody(resp *http.Response) ([]byte, int64, error) {
 	}
 	rest, err := io.Copy(io.Discard, resp.Body)
 	return body, rest, err
+}
+
+// decodeDeclared converts body to UTF-8 when its encoding is declared, and drops a UTF-8 BOM. HTML
+// is declared by a BOM, the Content-Type charset or a meta tag in the first 1024 bytes; the other
+// types by a BOM or the Content-Type charset. Without a declaration, or with an unknown name, the
+// bytes stay as they are: no guessing.
+func decodeDeclared(body []byte, mediaType, label string) string {
+	decode, name := declaredDecoder(body, mediaType, label)
+	if decode != nil && name != "utf-8" {
+		if out, err := decode(body); err == nil {
+			body = out
+		}
+	}
+	return string(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
+}
+
+// declaredDecoder returns the decoder of body's declared encoding and its name, or nil when there is none.
+func declaredDecoder(body []byte, mediaType, label string) (func([]byte) ([]byte, error), string) {
+	if mediaType != "text/html" {
+		if enc, name := charset.Lookup(label); enc != nil {
+			return enc.NewDecoder().Bytes, name
+		}
+		if enc, name, certain := charset.DetermineEncoding(body, ""); certain { // only a BOM is certain here
+			return enc.NewDecoder().Bytes, name
+		}
+		return nil, ""
+	}
+	contentType := "text/html"
+	if label != "" {
+		contentType += "; charset=" + label
+	}
+	enc, name, certain := charset.DetermineEncoding(body, contentType)
+	if certain {
+		return enc.NewDecoder().Bytes, name
+	}
+	// DetermineEncoding reports its windows-1252 default the same way as a declared windows-1252.
+	if name == "windows-1252" && !metaDeclares1252(body) {
+		return nil, ""
+	}
+	return enc.NewDecoder().Bytes, name
+}
+
+// metaDeclares1252 reports whether the first 1024 bytes name a windows-1252 label after "charset".
+func metaDeclares1252(body []byte) bool {
+	head := strings.ToLower(string(body[:min(len(body), 1024)]))
+	for rest := head; ; {
+		i := strings.Index(rest, "charset")
+		if i < 0 {
+			return false
+		}
+		rest = strings.TrimLeft(rest[i+len("charset"):], " \t\r\n\f")
+		if !strings.HasPrefix(rest, "=") {
+			continue
+		}
+		rest = strings.TrimLeft(rest[1:], " \t\r\n\f\"'")
+		end := strings.IndexAny(rest, " \t\r\n\f\"';/>")
+		if end < 0 {
+			end = len(rest)
+		}
+		if _, name := charset.Lookup(rest[:end]); name == "windows-1252" {
+			return true
+		}
+	}
 }

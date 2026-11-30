@@ -224,3 +224,66 @@ func TestFetch_FailureReasons(t *testing.T) {
 		t.Errorf("cancelled: Call error = %v, want context.Canceled", err)
 	}
 }
+
+// salam is "سلام" in windows-1256.
+const salam = "\xd3\xe1\xc7\xe3"
+
+func TestFetch_DeclaredCharset(t *testing.T) {
+	// E27-S01 AC-1
+	srv := serveBody("text/html; charset=windows-1256", []byte("<p>"+salam+"</p>"), false)
+	defer srv.Close()
+	res := newFetchHarness(t, nil, srv).fetch(t, srv.URL)
+	if res.IsError || !strings.Contains(res.Text, "سلام") {
+		t.Fatalf("result = %+v, want text containing سلام", res)
+	}
+	// E27-S01 AC-2 (header charset on plain text)
+	txt := serveBody("text/plain; charset=iso-8859-1", []byte("caf\xe9"), false)
+	defer txt.Close()
+	res = newFetchHarness(t, nil, txt).fetch(t, txt.URL)
+	if res.IsError || !strings.HasSuffix(res.Text, "\n\ncafé") {
+		t.Fatalf("result = %+v, want text ending in café", res)
+	}
+}
+
+func TestFetch_MetaCharset(t *testing.T) {
+	// E27-S01 AC-2
+	srv := serveBody("text/html", []byte(`<html><head><meta charset="windows-1256"></head><body><p>`+salam+`</p></body></html>`), false)
+	defer srv.Close()
+	res := newFetchHarness(t, nil, srv).fetch(t, srv.URL)
+	if res.IsError || !strings.Contains(res.Text, "سلام") {
+		t.Fatalf("result = %+v, want text containing سلام", res)
+	}
+	latin := serveBody("text/html", []byte(`<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1"><p>caf`+"\xe9</p>"), false)
+	defer latin.Close()
+	res = newFetchHarness(t, nil, latin).fetch(t, latin.URL)
+	if res.IsError || !strings.Contains(res.Text, "café") {
+		t.Fatalf("result = %+v, want text containing café", res)
+	}
+}
+
+func TestFetch_NoDeclarationUnchanged(t *testing.T) {
+	// E27-S01 AC-3
+	utf8 := "<p>سلام café</p>"
+	cases := []struct {
+		name, contentType, body, want string
+	}{
+		{"html no declaration", "text/html", utf8, "سلام café"},
+		{"html unknown header charset", "text/html; charset=x-no-such", utf8, "سلام café"},
+		{"html unknown meta charset", "text/html", `<meta charset="x-no-such">` + utf8, "سلام café"},
+		{"text unknown charset", "text/plain; charset=x-no-such", "سلام café", "سلام café"},
+		{"text no declaration", "text/plain", "سلام café", "سلام café"},
+		{"text utf-8 bom", "text/plain; charset=utf-8", "\xef\xbb\xbfسلام", "\n\nسلام"},
+		{"text bom only", "text/plain", "\xef\xbb\xbfسلام", "\n\nسلام"},
+		{"html utf-8 bom", "text/html", "\xef\xbb\xbf<p>سلام</p>", "سلام"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := serveBody(tc.contentType, []byte(tc.body), false)
+			defer srv.Close()
+			res := newFetchHarness(t, nil, srv).fetch(t, srv.URL)
+			if res.IsError || !strings.Contains(res.Text, tc.want) || strings.Contains(res.Text, "\xef\xbb\xbf") || strings.Contains(res.Text, "�") {
+				t.Errorf("result = %q, want it to contain %q with no BOM or U+FFFD", res.Text, tc.want)
+			}
+		})
+	}
+}
