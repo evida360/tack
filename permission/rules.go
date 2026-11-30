@@ -178,14 +178,14 @@ func (c ruleChecker) find(list []Rule, req Request, some bool) (string, bool) {
 // specified reports whether the specifier spec of a rule for req's tool matches the call.
 func (c ruleChecker) specified(spec string, req Request) bool {
 	in := req.Call.Input
-	switch req.Tool.Name {
+	switch tackName(req.Tool.Name) {
 	case "Read", "Write", "Edit", "Glob", "Grep":
 		p := field(in, "file_path")
 		if p == "" {
 			p = field(in, "path")
 		}
 		return p != "" && c.pathMatch(spec, p)
-	case "WebFetch":
+	case "web_fetch":
 		domain, ok := strings.CutPrefix(spec, "domain:")
 		u, err := url.Parse(field(in, "url"))
 		if !ok || err != nil || u.Hostname() == "" {
@@ -193,7 +193,7 @@ func (c ruleChecker) specified(spec string, req Request) bool {
 		}
 		host, domain := strings.ToLower(u.Hostname()), strings.ToLower(domain)
 		return host == domain || strings.HasSuffix(host, "."+domain)
-	case "Agent", "Skill":
+	case "agent", "load_skill":
 		return field(in, "name") == spec
 	}
 	return false
@@ -247,10 +247,35 @@ func glob(pattern, segs []string) bool {
 	return err == nil && ok && glob(pattern[1:], segs[1:])
 }
 
-// sameTool reports whether a rule for ruleTool covers the tool name: the same name, or for an MCP
-// server rule such as mcp__srv, every tool of that server.
+// tackName returns tack's tool name for a name written the way Claude Code writes it, and any
+// other name unchanged (E25-S01).
+func tackName(name string) string {
+	switch name {
+	case "Agent", "Task":
+		return "agent"
+	case "WebFetch":
+		return "web_fetch"
+	case "WebSearch":
+		return "web_search"
+	case "Skill":
+		return "load_skill"
+	case "TodoWrite":
+		return "tasks"
+	case "AskUserQuestion":
+		return "ask_user"
+	case "EnterPlanMode":
+		return "enter_plan_mode"
+	case "ExitPlanMode":
+		return "exit_plan_mode"
+	}
+	return name
+}
+
+// sameTool reports whether a rule for ruleTool covers the tool name: the same tool under either
+// spelling (Claude Code's or tack's), or for an MCP server rule such as mcp__srv, every tool of
+// that server.
 func sameTool(ruleTool, name string) bool {
-	return name == ruleTool || (strings.HasPrefix(ruleTool, "mcp__") && strings.HasPrefix(name, ruleTool+"__"))
+	return tackName(name) == tackName(ruleTool) || (strings.HasPrefix(ruleTool, "mcp__") && strings.HasPrefix(name, ruleTool+"__"))
 }
 
 // ruleText writes r back in rule syntax, as the reason of a decision.

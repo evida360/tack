@@ -381,3 +381,72 @@ func TestChecker_RelativeDevNull(t *testing.T) {
 		}
 	}
 }
+
+// verdict checks one call of the named tool against a checker built from one allow and one deny list.
+func verdict(t *testing.T, allow, deny []string, name, input string) permission.Decision {
+	t.Helper()
+	c := permission.NewChecker(rules(t, allow, nil, deny), "/work")
+	return decide(t, c, permission.ModeDefault, name, false, input)
+}
+
+func TestChecker_ClaudeAgentNames(t *testing.T) {
+	// E25-S01 AC-1
+	for _, rule := range []string{"Agent(reviewer)", "Task(reviewer)"} {
+		d := verdict(t, nil, []string{rule}, "agent", `{"name":"reviewer","task":"t"}`)
+		if d.Behavior != permission.Deny || d.Reason != rule {
+			t.Errorf("deny %s on reviewer = %+v, want Deny with reason %q", rule, d, rule)
+		}
+		if d := verdict(t, nil, []string{rule}, "agent", `{"name":"writer","task":"t"}`); d.Behavior != permission.Ask {
+			t.Errorf("deny %s on writer = %+v, want Ask", rule, d)
+		}
+	}
+}
+
+func TestChecker_ClaudeWebNames(t *testing.T) {
+	// E25-S01 AC-2
+	if d := verdict(t, []string{"WebFetch(domain:example.com)"}, nil, "web_fetch", `{"url":"https://docs.example.com/x"}`); d.Behavior != permission.Allow {
+		t.Errorf("allow WebFetch on docs.example.com = %+v, want Allow", d)
+	}
+	if d := verdict(t, []string{"WebFetch(domain:example.com)"}, nil, "web_fetch", `{"url":"https://example.org/x"}`); d.Behavior != permission.Ask {
+		t.Errorf("allow WebFetch on example.org = %+v, want Ask", d)
+	}
+	if d := verdict(t, nil, []string{"WebSearch"}, "web_search", `{"query":"q"}`); d.Behavior != permission.Deny || d.Reason != "WebSearch" {
+		t.Errorf("deny WebSearch = %+v, want Deny with reason WebSearch", d)
+	}
+}
+
+func TestChecker_ClaudeOtherNames(t *testing.T) {
+	// E25-S01 AC-3
+	if d := verdict(t, []string{"Skill(pdf)"}, nil, "load_skill", `{"name":"pdf"}`); d.Behavior != permission.Allow {
+		t.Errorf("allow Skill(pdf) on pdf = %+v, want Allow", d)
+	}
+	if d := verdict(t, []string{"Skill(pdf)"}, nil, "load_skill", `{"name":"docx"}`); d.Behavior != permission.Ask {
+		t.Errorf("allow Skill(pdf) on docx = %+v, want Ask", d)
+	}
+	for claude, tack := range map[string]string{
+		"AskUserQuestion": "ask_user", "TodoWrite": "tasks", "ExitPlanMode": "exit_plan_mode", "EnterPlanMode": "enter_plan_mode",
+	} {
+		if d := verdict(t, nil, []string{claude}, tack, `{}`); d.Behavior != permission.Deny || d.Reason != claude {
+			t.Errorf("deny %s on %s = %+v, want Deny with the rule as written", claude, tack, d)
+		}
+	}
+}
+
+func TestChecker_TackNamesStillMatch(t *testing.T) {
+	// E25-S01 AC-4
+	if d := verdict(t, nil, []string{"agent(reviewer)"}, "agent", `{"name":"reviewer"}`); d.Behavior != permission.Deny {
+		t.Errorf("deny agent(reviewer) = %+v, want Deny", d)
+	}
+	if d := verdict(t, nil, []string{"agent(reviewer)"}, "agent", `{"name":"writer"}`); d.Behavior != permission.Ask {
+		t.Errorf("deny agent(reviewer) on writer = %+v, want Ask", d)
+	}
+	if d := verdict(t, []string{"web_fetch(domain:example.com)"}, nil, "web_fetch", `{"url":"https://docs.example.com/x"}`); d.Behavior != permission.Allow {
+		t.Errorf("allow web_fetch(domain:example.com) = %+v, want Allow", d)
+	}
+	if d := verdict(t, []string{"load_skill(pdf)"}, nil, "load_skill", `{"name":"pdf"}`); d.Behavior != permission.Allow {
+		t.Errorf("allow load_skill(pdf) = %+v, want Allow", d)
+	}
+	if d := verdict(t, nil, []string{"Bash(rm *)"}, "Bash", `{"command":"rm x"}`); d.Behavior != permission.Deny {
+		t.Errorf("deny Bash(rm *) = %+v, want Deny", d)
+	}
+}
