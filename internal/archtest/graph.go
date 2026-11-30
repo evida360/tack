@@ -129,6 +129,7 @@ func CheckSDKConfinement(g Graph) []string {
 		"github.com/JohannesKaufmann/html-to-markdown/v2": {"tools/web"},
 		"github.com/bmatcuk/doublestar/v4":                {"tools/coding"},
 		"mvdan.cc/sh/v3":                                  {"permission/bashrule", "tools/coding"},
+		"golang.org/x/net":                                {"internal/cli"}, // http/httpproxy for doctor (A-51)
 		"github.com/google/go-cmp":                        {"session/storetest", "llm/providertest", "tacktest", "_test.go files"},
 		"go.uber.org/goleak":                              {"_test.go files"},
 	}

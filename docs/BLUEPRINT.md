@@ -1250,6 +1250,7 @@ Weights follow rank: AD-1 = 8 … AD-8 = 1. Scores 0–3.
   - `github.com/JohannesKaufmann/html-to-markdown/v2` → `tools/web`
   - `github.com/bmatcuk/doublestar/v4` → `tools/coding`
   - `mvdan.cc/sh/v3` → `permission/bashrule`, `tools/coding`
+  - `golang.org/x/net` → `internal/cli` (only `http/httpproxy`, for doctor's network check; amended A-51)
   - `github.com/google/go-cmp` → `_test.go` files and the test kits `session/storetest`, `llm/providertest`, `tacktest` (amended A-08)
   - `go.uber.org/goleak` → `_test.go` files only
   - A module not listed here has no owner and may be imported only from `_test.go` files when R3 names it so; adding a module adds its owner row here and in `internal/archtest` through the amendment that approves the dependency (amended A-08).
