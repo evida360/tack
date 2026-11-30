@@ -119,10 +119,12 @@ func fetchModelIDs(client *http.Client) ([]string, error) {
 	return ids, nil
 }
 
-// stripControl drops every control rune (ESC, tab, newline included) so a listing cannot drive the terminal.
+// stripControl drops every control rune (ESC, tab, newline included) and the bidi embedding, override
+// and isolate runes (U+202A-U+202E, U+2066-U+2069), so a listing can neither drive the terminal nor
+// reorder what it shows. ZWNJ, ZWJ, LRM and RLM stay.
 func stripControl(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069') {
 			return -1
 		}
 		return r

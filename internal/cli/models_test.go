@@ -134,3 +134,24 @@ func TestModels_RemotePlainUnchanged(t *testing.T) {
 		t.Errorf("exit %d stdout %q, want both ids unchanged", code, stdout)
 	}
 }
+
+func TestModels_RemoteStripsBidi(t *testing.T) {
+	// E23-S01 AC-1
+	var urls []string
+	body := "{\"data\":[{\"id\":\"a\\u202eb\"},{\"id\":\"c\\u2066d\\u2069\"},{\"id\":\"\\u202a\\u202b\\u202c\\u202d\\u2067\\u2068\"}]}"
+	code, stdout, stderr := runModelsCapture(t, fakeRemote(200, body, &urls), "--provider", "openrouter", "--remote")
+	if code != 0 || stdout != "ab\ncd\n" || stderr != "" {
+		t.Errorf("exit %d stdout %q stderr %q, want 0, %q and empty stderr", code, stdout, stderr, "ab\ncd\n")
+	}
+}
+
+func TestModels_RemoteKeepsJoiners(t *testing.T) {
+	// E23-S01 AC-2
+	var urls []string
+	body := "{\"data\":[{\"id\":\"می\\u200cخواهم\"},{\"id\":\"x\\u200dy\"},{\"id\":\"p\\u200eq\"},{\"id\":\"r\\u200fs\"},{\"id\":\"google/gemini-3.8-flash\"}]}"
+	want := "می\u200cخواهم\nx\u200dy\np\u200eq\nr\u200fs\ngoogle/gemini-3.8-flash\n"
+	code, stdout, _ := runModelsCapture(t, fakeRemote(200, body, &urls), "--provider", "openrouter", "--remote")
+	if code != 0 || stdout != want {
+		t.Errorf("exit %d stdout %q, want %q", code, stdout, want)
+	}
+}
