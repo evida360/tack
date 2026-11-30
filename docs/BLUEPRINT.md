@@ -2123,6 +2123,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 17 | E26 Doctor behind a proxy | Doctor's network check goes through the same proxy as the providers | E08-S03 | 1 | S | False network failures behind a proxy (A-51) |
 | 18 | E27 Non-UTF-8 pages in web_fetch | Decode pages that declare another charset | E12-S01 | 1 | S | PROGRESS note "HTML is read as UTF-8 only" (A-52) |
 | 19 | E28 Parallel tool calls on the Anthropic wire | `ParallelToolCalls: false` reaches Claude | E03-S02 | 1 | S | PROGRESS note "`ParallelToolCalls` is not mapped" (A-53) |
+| 20 | E29 web_fetch extractor | The `WithExtractor` option E12-S01 names but did not build | E12-S01 | 1 | S | Unbuilt part of E12-S01 (A-54) |
 
 ### 16.2 Milestones (sprints)
 
@@ -5922,6 +5923,26 @@ Owned paths: `provider/anthropicmsg/request.go`, `provider/anthropicmsg/request_
 **Tests** — `request_test.go::TestBuildParams_DisableParallelToolUse`, `TestBuildParams_ParallelDefault`.
 **Story DoD** — Default DoD. Owner rule: targeted tests and the light gate on the Mac; the coordinator runs the full suite on the helper VM.
 
+## E29 — web_fetch extractor (A-54)
+**Goal** — Build the `WithExtractor` option that E12-S01 names but did not deliver ("WithExtractor unbuilt (no `prompt` input)" in PROGRESS). Decided by the coordinator under the owner's standing instruction to close M3 gaps (2026-11-30). No new catalogue text.
+
+### E29-S01 — `WithExtractor` and an optional `prompt` input
+**Story** — As **P2 (host developer)**, I want to pass a small-model extraction step to `web_fetch`, so that a long page reaches the main model as only the part it asked for.
+**Context** — E12-S01 (`tools/web/fetch.go`), E27-S01 (charset decoding happens before conversion).
+- `func WithExtractor(fn func(ctx context.Context, markdown, prompt string) (string, error)) Option`.
+- With an extractor, the tool's input schema adds an optional string property `prompt` (no description: no new model-facing text; `additionalProperties: false` stays). Without one, the schema is exactly as today (E12-S01's spec test unchanged).
+- After a successful fetch and conversion, when an extractor is set and `prompt` is non-empty, the text after the `URL:` line is the extractor's output. The truncation note (CP-SCR10-6) still follows when the body was cut. An empty `prompt` returns the page as today.
+- An extractor error is a Go error (the loop shows CP-SCR10-5); a cancelled context stays a Go error.
+Depends on: E12-S01. Builder: medium.
+Owned paths: `tools/web/fetch.go`, `tools/web/fetch_test.go`.
+**Acceptance Criteria**
+- AC-1 With `WithExtractor(fake)` and input `{"url": u, "prompt": "title?"}`, the fake receives the page's Markdown and `title?`, and the result is `URL: <u>\n\n<fake output>`.
+- AC-2 With an extractor and no or empty `prompt`, the result is the page as today and the fake is not called.
+- AC-3 Without an extractor, the schema has no `prompt` and `{"url": u, "prompt": "x"}` is rejected by validation as today (unknown property); with one, the schema lists `prompt` as optional.
+- AC-4 An extractor error gives a Go error from the tool.
+**Tests** — `fetch_test.go::TestFetch_Extractor`, `TestFetch_ExtractorNoPrompt`, `TestFetch_ExtractorSchema`, `TestFetch_ExtractorError`.
+**Story DoD** — Default DoD. Owner rule: targeted tests and the light gate on the Mac; full suite on the helper VM by the coordinator.
+
 ---
 
 ## 18. Session Protocol
@@ -6171,6 +6192,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-51 | 2026-11-30 | E26 | New epic E26 (1 story): doctor's network check is a HEAD request through the environment's proxy (x/net/http/httpproxy, already in the module graph, now direct) | Behind a proxy doctor reported the network as down and skipped its checks, while the providers (ProxyFromEnvironment) worked | Coordinator, on the owner's instruction (2026-11-30) |
 | A-52 | 2026-11-30 | E27 | New epic E27 (1 story): `web_fetch` converts a declared non-UTF-8 charset to UTF-8 (no guessing); R3 gives `tools/web` `golang.org/x/net` (`html/charset`) | PROGRESS note: HTML was read as UTF-8 only; no new module since x/text is already in go.mod | Coordinator, on the owner's instruction (2026-11-30) |
 | A-53 | 2026-11-30 | E28 | New epic E28 (1 story): the Anthropic provider maps `ParallelToolCalls: false` to `tool_choice.disable_parallel_tool_use` | PROGRESS note from E03; `Request.Extra` was already mapped (E03-S02), so the note was half stale | Coordinator, under the owner's standing instruction to close M3 gaps (2026-11-30) |
+| A-54 | 2026-11-30 | E29 | New epic E29 (1 story): `web_fetch` gets `WithExtractor` and, only with it, an optional undescribed `prompt` input | E12-S01 named the option but it was never built | Coordinator, under the owner's standing instruction to close M3 gaps (2026-11-30) |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |
