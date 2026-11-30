@@ -205,3 +205,94 @@ func TestWalk_ParentIgnoreNegation(t *testing.T) {
 		t.Errorf("walk from sub = %s, want %s", got, want)
 	}
 }
+
+// newTreeWithExtra creates files under a fresh root and under a fresh extra directory,
+// and returns a workspace holding both.
+func newTreeWithExtra(t *testing.T, rootFiles, extraFiles map[string]string) *workspace.Workspace {
+	t.Helper()
+	write := func(dir string, files map[string]string) {
+		for name, content := range files {
+			p := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	root, extra := t.TempDir(), t.TempDir()
+	write(root, rootFiles)
+	write(extra, extraFiles)
+	ws, err := workspace.New(root, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ws
+}
+
+func TestWalk_ExtraDirParentIgnore(t *testing.T) {
+	// E24-S01 AC-1
+	ws := newTreeWithExtra(t, nil, map[string]string{
+		".gitignore": "*.log\n",
+		"sub/a.log":  "needle\n",
+		"sub/b.go":   "needle\n",
+	})
+	sub := filepath.Join(ws.Dirs()[1], "sub")
+	if got, want := strings.Join(walkRels(t, ws, sub), ","), "b.go"; got != want {
+		t.Errorf("walk = %s, want %s", got, want)
+	}
+	res := runGlobTool(t, newGlobTool(t, ws), map[string]any{"pattern": "**/*", "path": sub})
+	if text := res.Text; !strings.Contains(text, "b.go") || strings.Contains(text, "a.log") {
+		t.Errorf("Glob = %q, want only b.go", text)
+	}
+}
+
+func TestWalk_ExtraDirExclude(t *testing.T) {
+	// E24-S01 AC-2
+	ws := newTreeWithExtra(t, nil, map[string]string{
+		".git/info/exclude": "secret.txt\n",
+		"sub/secret.txt":    "",
+		"sub/b.go":          "",
+	})
+	x := ws.Dirs()[1]
+	if got, want := strings.Join(walkRels(t, ws, filepath.Join(x, "sub")), ","), "b.go"; got != want {
+		t.Errorf("walk from sub = %s, want %s", got, want)
+	}
+	if got, want := strings.Join(walkRels(t, ws, x), ","), "sub/,sub/b.go"; got != want {
+		t.Errorf("walk from X = %s, want %s", got, want)
+	}
+}
+
+func TestWalk_ExtraDirIsolation(t *testing.T) {
+	// E24-S01 AC-3
+	ws := newTreeWithExtra(t,
+		map[string]string{".gitignore": "*.rootlog\n", "r/a.rootlog": "", "r/a.extralog": ""},
+		map[string]string{".gitignore": "*.extralog\n", "s/a.rootlog": "", "s/a.extralog": ""},
+	)
+	root, x := ws.Root(), ws.Dirs()[1]
+	if got, want := strings.Join(walkRels(t, ws, filepath.Join(x, "s")), ","), "a.rootlog"; got != want {
+		t.Errorf("walk in X = %s, want %s", got, want)
+	}
+	if got, want := strings.Join(walkRels(t, ws, filepath.Join(root, "r")), ","), "a.extralog"; got != want {
+		t.Errorf("walk in Root = %s, want %s", got, want)
+	}
+
+	// An extra directory inside Root keeps Root's chain.
+	inner := filepath.Join(root, "inner")
+	if err := os.MkdirAll(filepath.Join(inner, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"d/a.rootlog", "d/b.go"} {
+		if err := os.WriteFile(filepath.Join(inner, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws2, err := workspace.New(root, inner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(walkRels(t, ws2, filepath.Join(inner, "d")), ","), "b.go"; got != want {
+		t.Errorf("walk in X inside Root = %s, want %s", got, want)
+	}
+}

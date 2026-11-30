@@ -35,12 +35,12 @@ type walker struct {
 func walk(ctx context.Context, ws *workspace.Workspace, dir string, fn func(abs, rel string, d fs.DirEntry) error) error {
 	w := &walker{ctx: ctx, ws: ws, fn: fn}
 	var layers []ignoreLayer
-	if root := ws.Root(); dir == root || strings.HasPrefix(dir, strings.TrimSuffix(root, "/")+"/") {
-		if rules := w.readIgnore(filepath.Join(root, ".git", "info", "exclude")); rules != nil {
-			layers = append(layers, ignoreLayer{base: root, rules: rules})
+	if base := w.base(dir); base != "" {
+		if rules := w.readIgnore(filepath.Join(base, ".git", "info", "exclude")); rules != nil {
+			layers = append(layers, ignoreLayer{base: base, rules: rules})
 		}
+		layers = append(layers, w.parentLayers(base, dir)...)
 	}
-	layers = append(layers, w.parentLayers(dir)...)
 	err := w.dir(dir, "", layers)
 	if errors.Is(err, fs.SkipDir) {
 		return nil
@@ -48,12 +48,32 @@ func walk(ctx context.Context, ws *workspace.Workspace, dir string, fn func(abs,
 	return err
 }
 
-// parentLayers loads the .gitignore of the workspace root and of every directory between it
-// and dir (dir itself excluded: walker.dir reads it), outermost first.
-func (w *walker) parentLayers(dir string) []ignoreLayer {
+// within reports whether dir is base or below it.
+func within(dir, base string) bool {
+	return dir == base || strings.HasPrefix(dir, strings.TrimSuffix(base, "/")+"/")
+}
+
+// base returns the directory whose ignore files govern a walk from dir: the workspace root
+// when dir is in it, else the longest extra workspace directory containing dir, else "".
+func (w *walker) base(dir string) string {
 	root := w.ws.Root()
+	if within(dir, root) {
+		return root
+	}
+	best := ""
+	for _, d := range w.ws.Dirs()[1:] {
+		if within(dir, d) && len(d) > len(best) {
+			best = d
+		}
+	}
+	return best
+}
+
+// parentLayers loads the .gitignore of base and of every directory between it
+// and dir (dir itself excluded: walker.dir reads it), outermost first.
+func (w *walker) parentLayers(base, dir string) []ignoreLayer {
 	var dirs []string
-	for cur := filepath.Dir(dir); cur != dir && strings.HasPrefix(cur+"/", strings.TrimSuffix(root, "/")+"/"); cur, dir = filepath.Dir(cur), cur {
+	for cur := filepath.Dir(dir); cur != dir && within(cur, base); cur, dir = filepath.Dir(cur), cur {
 		dirs = append(dirs, cur)
 	}
 	var layers []ignoreLayer
