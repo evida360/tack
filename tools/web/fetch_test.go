@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/evida360/tack/tool"
 )
@@ -29,12 +30,18 @@ type fetchHarness struct {
 
 func newFetchHarness(t *testing.T, names map[string][]netip.Addr, servers ...*httptest.Server) *fetchHarness {
 	t.Helper()
+	return newFetchHarnessWith(t, names, nil, servers...)
+}
+
+// newFetchHarnessWith is newFetchHarness with extra options for the tool.
+func newFetchHarnessWith(t *testing.T, names map[string][]netip.Addr, extra []Option, servers ...*httptest.Server) *fetchHarness {
+	t.Helper()
 	allowed := map[netip.AddrPort]bool{}
 	for _, s := range servers {
 		allowed[netip.MustParseAddrPort(s.Listener.Addr().String())] = true
 	}
 	h := &fetchHarness{}
-	ft, err := NewFetch(
+	ft, err := NewFetch(append([]Option{
 		withAllow(func(ap netip.AddrPort) bool { return allowed[ap] }),
 		withLookup(func(_ context.Context, host string) ([]netip.Addr, error) {
 			if ips, ok := names[host]; ok {
@@ -51,7 +58,7 @@ func newFetchHarness(t *testing.T, names map[string][]netip.Addr, servers ...*ht
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, address)
 		}),
-	)
+	}, extra...)...)
 	if err != nil {
 		t.Fatalf("NewFetch = %v, want nil", err)
 	}
@@ -171,7 +178,49 @@ func TestFetch_Spec(t *testing.T) {
 	if res := h.fetch(t, redirects.URL+"/1"); res.IsError || res.Text != "URL: "+redirects.URL+"/6\n\nend" {
 		t.Errorf("5 redirects: result = %+v, want the page after them", res)
 	}
-	if _, err := h.tool.Call(t.Context(), tool.Call{Input: json.RawMessage(`{"url":"` + redirects.URL + `/0"}`)}); err == nil {
-		t.Error("6 redirects: Call error = nil, want the redirect limit")
+	if res := h.fetch(t, redirects.URL+"/0"); !res.IsError || !strings.HasSuffix(res.Text, ": too many redirects.") {
+		t.Errorf("6 redirects: result = %+v, want the redirect limit as an error result", res)
+	}
+}
+
+func TestFetch_FailureReasons(t *testing.T) {
+	// E22-S01 AC-1
+	status := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "gone", http.StatusNotFound)
+	}))
+	defer status.Close()
+	if res, want := newFetchHarness(t, nil, status).fetch(t, status.URL+"/missing"), "Error: could not fetch "+status.URL+"/missing: HTTP 404."; !res.IsError || res.Text != want {
+		t.Errorf("404: result = %+v, want %q", res, want)
+	}
+
+	// The handler answers only when the request ends, so the client's own timeout fires first.
+	stalled := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer stalled.Close()
+	h := newFetchHarnessWith(t, nil, []Option{withTimeout(20 * time.Millisecond)}, stalled)
+	if res, want := h.fetch(t, stalled.URL+"/slow"), "Error: could not fetch "+stalled.URL+"/slow: timeout."; !res.IsError || res.Text != want {
+		t.Errorf("stalled: result = %+v, want %q", res, want)
+	}
+
+	refused := httptest.NewServer(http.NotFoundHandler())
+	h = newFetchHarness(t, nil, refused)
+	refused.Close()
+	if res, want := h.fetch(t, refused.URL+"/x"), "Error: could not fetch "+refused.URL+"/x: network error."; !res.IsError || res.Text != want {
+		t.Errorf("refused: result = %+v, want %q", res, want)
+	}
+
+	loop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}))
+	defer loop.Close()
+	if res, want := newFetchHarness(t, nil, loop).fetch(t, loop.URL+"/loop"), "Error: could not fetch "+loop.URL+"/loop: too many redirects."; !res.IsError || res.Text != want {
+		t.Errorf("loop: result = %+v, want %q", res, want)
+	}
+
+	// Cancelling the run's context is still a Go error, not a result.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	input, _ := json.Marshal(map[string]string{"url": status.URL})
+	if _, err := newFetchHarness(t, nil, status).tool.Call(ctx, tool.Call{Input: input}); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: Call error = %v, want context.Canceled", err)
 	}
 }

@@ -154,8 +154,18 @@ func TestReadSkillFile_Limits(t *testing.T) {
 	if res := call(t, read, `{"name":"foo","path":"empty.txt"}`); res.IsError || res.Text != "" {
 		t.Errorf("empty.txt: result = %+v", res)
 	}
-	if _, err := read.Call(t.Context(), tool.Call{Input: json.RawMessage(`{"name":"foo","path":"missing.txt"}`)}); err == nil {
-		t.Error("missing file: error = nil, want an error")
+}
+
+func TestReadSkillFile_NotFound(t *testing.T) {
+	// E22-S01 AC-2
+	r := refRegistry(t, fstest.MapFS{"r/foo/references/guide.md": {Data: []byte("guide")}})
+	read := toolsOf(t, r, nil)["read_skill_file"]
+	for _, p := range []string{"missing.txt", "references/nope.md"} {
+		in, _ := json.Marshal(map[string]string{"name": "foo", "path": p})
+		res := call(t, read, string(in))
+		if want := "Error: cannot read " + p + ": file not found."; !res.IsError || res.Text != want {
+			t.Errorf("path %q: result = %+v, want %q", p, res, want)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"time"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
@@ -32,16 +33,22 @@ const (
 	textBlocked          = `Error: %s resolves to a private, loopback or link-local address, which is not allowed.`                                                          // CP-SCR10-50
 	textScheme           = `Error: only http and https URLs are supported.`                                                                                                  // CP-SCR10-51
 	textContentType      = `Error: unsupported content type %s.`                                                                                                             // CP-SCR10-57
+	textFetchFailed      = `Error: could not fetch %s: %s.`                                                                                                                  // CP-SCR10-102
 	textTruncated        = `[output truncated: %d more characters]`                                                                                                          // CP-SCR10-6
 )
 
 // Option configures the tool NewFetch returns.
 type Option func(*fetchConfig)
 
-type fetchConfig struct{ guard *guard }
+type fetchConfig struct {
+	guard   *guard
+	timeout time.Duration
+}
 
-// withAllow, withLookup and withDial are test hooks: an allowlist for the test servers, a fixed
-// resolver, and the raw dial behind the guard.
+// withTimeout, withAllow, withLookup and withDial are test hooks: the request timeout, an allowlist
+// for the test servers, a fixed resolver, and the raw dial behind the guard.
+func withTimeout(d time.Duration) Option { return func(c *fetchConfig) { c.timeout = d } }
+
 func withAllow(f func(netip.AddrPort) bool) Option { return func(c *fetchConfig) { c.guard.allow = f } }
 
 func withLookup(f func(ctx context.Context, host string) ([]netip.Addr, error)) Option {
@@ -52,21 +59,23 @@ func withDial(f func(ctx context.Context, network, address string) (net.Conn, er
 	return func(c *fetchConfig) { c.guard.dial = f }
 }
 
+var errRedirects = errors.New("redirect limit")
+
 // NewFetch returns the tool "web_fetch": a GET over http or https behind the address guard, with a
 // 15 s timeout, at most 5 redirects and 5 MiB of body. HTML becomes Markdown; plain text, Markdown
 // and JSON stay as they are. The tool is OpenWorld, so the loop wraps its result as untrusted.
 func NewFetch(opts ...Option) (tool.Tool, error) {
-	c := fetchConfig{guard: newGuard()}
+	c := fetchConfig{guard: newGuard(), timeout: fetchTimeout}
 	for _, opt := range opts {
 		opt(&c)
 	}
 	f := fetcher{client: &http.Client{
-		Timeout: fetchTimeout,
+		Timeout: c.timeout,
 		// No proxy (the zero Proxy): a proxy would resolve the target itself, out of the guard's reach.
 		Transport: &http.Transport{DialContext: c.guard.dialContext, DisableKeepAlives: true},
 		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
 			if len(via) > fetchRedirects {
-				return fmt.Errorf("web_fetch: more than %d redirects", fetchRedirects)
+				return fmt.Errorf("web_fetch: more than %d redirects: %w", fetchRedirects, errRedirects)
 			}
 			return nil
 		},
@@ -81,8 +90,9 @@ func NewFetch(opts ...Option) (tool.Tool, error) {
 
 type fetcher struct{ client *http.Client }
 
-// call fetches one URL. Refusals the model can act on are error results; anything else (network,
-// HTTP status, redirect limit) is a Go error, which the loop reports with CP-SCR10-5.
+// call fetches one URL. Refusals and fetch failures the model can act on (CP-SCR10-50, -51, -57,
+// -102) are error results; a cancelled run and internal faults are Go errors, which the loop reports
+// with CP-SCR10-5.
 func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 	var in struct {
 		URL string `json:"url"`
@@ -104,11 +114,11 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 		if errors.As(err, &blocked) {
 			return tool.ErrorResult(fmt.Sprintf(textBlocked, blocked.host)), nil
 		}
-		return tool.Result{}, fmt.Errorf("web_fetch: %w", err)
+		return f.failed(ctx, in.URL, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return tool.Result{}, fmt.Errorf("web_fetch: HTTP status %d", resp.StatusCode)
+		return tool.ErrorResult(fmt.Sprintf(textFetchFailed, in.URL, "HTTP "+strconv.Itoa(resp.StatusCode))), nil
 	}
 	mediaType := "application/octet-stream" // what a response without a type may be taken as (RFC 9110 §8.3)
 	if mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil {
@@ -121,7 +131,7 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 	}
 	body, more, err := readBody(resp)
 	if err != nil {
-		return tool.Result{}, fmt.Errorf("web_fetch: read body: %w", err)
+		return f.failed(ctx, in.URL, err)
 	}
 	text := string(body)
 	if mediaType == "text/html" {
@@ -134,6 +144,22 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 		out += "\n" + fmt.Sprintf(textTruncated, more)
 	}
 	return tool.TextResult(out), nil
+}
+
+// failed turns a transport failure into CP-SCR10-102 with its reason. A cancelled run stays a Go error.
+func (fetcher) failed(ctx context.Context, rawURL string, err error) (tool.Result, error) {
+	if ctx.Err() != nil {
+		return tool.Result{}, fmt.Errorf("web_fetch: %w", err)
+	}
+	var netErr net.Error
+	reason := "network error"
+	switch {
+	case errors.Is(err, errRedirects):
+		reason = "too many redirects"
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
+		reason = "timeout"
+	}
+	return tool.ErrorResult(fmt.Sprintf(textFetchFailed, rawURL, reason)), nil
 }
 
 // readBody reads at most fetchMaxBody bytes and says how many more the response had: from

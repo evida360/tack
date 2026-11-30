@@ -102,6 +102,39 @@ func TestChat_ResumeUnknownID(t *testing.T) {
 	}
 }
 
+func TestChat_NewSessionID(t *testing.T) {
+	// E22-S01 AC-4
+	dir := t.TempDir()
+	p1 := tacktest.NewScriptedProvider(tacktest.TextStep("one"))
+	code, stdout, stderr := chatCapture(t, p1, "hi\n/exit\n", chatIO{}, "--session-dir", dir)
+	entries, err := os.ReadDir(dir)
+	if code != 0 || err != nil || len(entries) != 1 {
+		t.Fatalf("exit %d stderr %q entries %d (%v)\n%s", code, stderr, len(entries), err, stdout)
+	}
+	id := entries[0].Name()
+	if !strings.Contains(stdout, "New session "+id+". Continue it later with --resume "+id+".") {
+		t.Fatalf("CP-SCR03-9 with the new id missing:\n%s", stdout)
+	}
+	chatWantInOrder(t, stdout, "CP-SCR03-1", "CP-SCR03-9", "CP-SCR03-5")
+	// A second message in the same chat does not print it again.
+	p1b := tacktest.NewScriptedProvider(tacktest.TextStep("one"), tacktest.TextStep("two"))
+	_, stdout, _ = chatCapture(t, p1b, "a\nb\n/exit\n", chatIO{}, "--session-dir", t.TempDir())
+	if n := len(chatPair("CP-SCR03-9").FindAllString(stdout, -1)); n != 1 {
+		t.Errorf("CP-SCR03-9 printed %d times for two messages, want 1:\n%s", n, stdout)
+	}
+
+	p2 := tacktest.NewScriptedProvider(tacktest.TextStep("again"))
+	_, stdout, _ = chatCapture(t, p2, "hi\n/exit\n", chatIO{}, "--session-dir", dir, "--resume", id)
+	if chatPair("CP-SCR03-9").MatchString(stdout) {
+		t.Errorf("CP-SCR03-9 printed with --resume:\n%s", stdout)
+	}
+	p3 := tacktest.NewScriptedProvider(tacktest.TextStep("x"))
+	_, stdout, _ = chatCapture(t, p3, "hi\n/exit\n", chatIO{})
+	if chatPair("CP-SCR03-9").MatchString(stdout) {
+		t.Errorf("CP-SCR03-9 printed without --session-dir:\n%s", stdout)
+	}
+}
+
 func TestChat_HistoryWithoutStore(t *testing.T) {
 	// E08-S04 AC-4 (without --session-dir the chat keeps its own history within one process)
 	p := tacktest.NewScriptedProvider(tacktest.TextStep("one"), tacktest.TextStep("two"))

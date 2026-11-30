@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/evida360/tack/llm"
+	"github.com/evida360/tack/tacktest"
 )
 
 func TestDoctor_CostLines(t *testing.T) {
@@ -110,5 +113,21 @@ func TestDoctorCommand_Handler(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := doctorCommand([]string{"--nope"}, strings.NewReader(""), &out, &errb, func(string) string { return "" }); code != 2 || !strings.Contains(errb.String(), "Bad flag: ") {
 		t.Fatalf("exit %d stderr %q, want 2 and CP-SCR09-3", code, errb.String())
+	}
+}
+
+func TestDoctor_ModelCallFailed(t *testing.T) {
+	// E22-S01 AC-3
+	var out bytes.Buffer
+	d := &doctor{out: &out, s: settings{Provider: "scripted", Model: "m-1"},
+		provider: tacktest.NewScriptedProvider(tacktest.ErrorStep(llm.ErrRateLimited))}
+	if d.checkModel() {
+		t.Fatal("checkModel = true, want false")
+	}
+	code := d.summary()
+	assertOrder(t, out.String(), "CP-SCR02-16", "CP-SCR02-15", "CP-SCR02-15", "CP-SCR02-13")
+	assertAbsent(t, out.String(), "CP-SCR04-2")
+	if code != 1 || !strings.Contains(out.String(), "✘ Model m-1 did not answer: rate_limited: rate_limited") {
+		t.Errorf("exit %d, output:\n%s", code, out.String())
 	}
 }

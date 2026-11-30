@@ -3,6 +3,7 @@ package skill
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -124,6 +125,9 @@ func (r *Registry) readFile(s Skill, p string) (tool.Result, error) {
 		return fileError(p, outside), nil
 	}
 	f, err := r.fsys.Open(full)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fileError(p, "file not found"), nil
+	}
 	if err != nil {
 		return tool.Result{}, fmt.Errorf("skill %s: open %s: %w", s.FullName(), p, err)
 	}

@@ -197,6 +197,9 @@ func (c *chat) turn(text string) {
 	newline()
 
 	if c.store != nil && out.SessionID != "" {
+		if c.sessionID == "" { // the run created the session: tell where to resume it
+			say(c.stdout, "CP-SCR03-9", map[string]string{"id": out.SessionID})
+		}
 		c.sessionID = out.SessionID
 	}
 	if f := core.FailureOf(err); f != nil {

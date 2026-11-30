@@ -240,7 +240,7 @@ func (d *doctor) reportModelError(err error) {
 		}
 		d.fail("CP-SCR02-5", map[string]string{"host": host, "reason": errorText(err)})
 	default:
-		d.fail("CP-SCR04-2", map[string]string{"code": string(code), "message": errorText(err)})
+		d.fail("CP-SCR02-16", map[string]string{"model": d.s.Model, "code": string(code), "message": errorText(err)})
 	}
 }
 
