@@ -116,6 +116,9 @@ func (c ruleChecker) check(_ context.Context, req Request) (Decision, error) {
 // bashWrites reports why cmd must ask before it runs: a redirection target outside the root or one
 // that cannot be known (outside is true), or input that does not parse (the parser's message).
 // The reason is "" when nothing is wrong. Targets are resolved lexically against the root.
+// A target that is exactly the absolute literal /dev/null, /dev/stdout or /dev/stderr is not a write
+// outside (E21-S01); the raw target is compared before it is joined with the root, so a relative
+// path that cleans to one of them, and every other /dev path, still counts as outside.
 func (c ruleChecker) bashWrites(cmd string) (reason string, outside bool) {
 	targets, err := bashrule.WritePaths(cmd)
 	if err != nil {
@@ -125,6 +128,9 @@ func (c ruleChecker) bashWrites(cmd string) (reason string, outside bool) {
 	for _, t := range targets {
 		if t == "?" {
 			return reasonWritesOutside, true
+		}
+		if t == "/dev/null" || t == "/dev/stdout" || t == "/dev/stderr" {
+			continue
 		}
 		if !filepath.IsAbs(t) {
 			t = filepath.Join(root, t)

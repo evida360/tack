@@ -302,3 +302,82 @@ func TestChecker_AutoAllowBash(t *testing.T) {
 		t.Errorf("Write = %+v", d)
 	}
 }
+
+// autoBash returns a checker with AutoAllowBash and no rules, rooted at root.
+func autoBash(t *testing.T, root string) permission.Checker {
+	t.Helper()
+	r := rules(t, nil, nil, nil)
+	r.AutoAllowBash = true
+	return permission.NewChecker(r, root)
+}
+
+// bashIn checks one Bash command in mode.
+func bashIn(t *testing.T, c permission.Checker, mode permission.Mode, cmd string) permission.Decision {
+	t.Helper()
+	in, _ := json.Marshal(map[string]string{"command": cmd})
+	return decide(t, c, mode, "Bash", false, string(in))
+}
+
+func TestChecker_DevNullNotOutside(t *testing.T) {
+	// E21-S01 AC-1
+	c := autoBash(t, "/r")
+	for _, cmd := range []string{
+		"go vet ./... 2>/dev/null",
+		"make >/dev/null 2>&1",
+		"echo hi >/dev/stderr",
+		"echo hi >/dev/stdout",
+		"make &>/dev/null",
+		"make >>/dev/null",
+	} {
+		if d := bashIn(t, c, permission.ModeDefault, cmd); d.Behavior != permission.Allow {
+			t.Errorf("%q = %+v, want Allow", cmd, d)
+		}
+	}
+}
+
+func TestChecker_OtherDevicesOutside(t *testing.T) {
+	// E21-S01 AC-2
+	c := autoBash(t, "/r")
+	for _, cmd := range []string{
+		"echo x >/dev/sda",
+		"echo x >/dev/tcp/1.2.3.4/80",
+		"echo x >/dev/null/x",
+		"echo x >/dev//null",
+		"echo x >/dev/./null",
+		"echo x >/tmp/out",
+		"cat a >~/f",
+	} {
+		if d := bashIn(t, c, permission.ModeDefault, cmd); d.Behavior != permission.Ask {
+			t.Errorf("default %q = %+v, want Ask", cmd, d)
+		}
+		if d := bashIn(t, c, permission.ModeDontAsk, cmd); d.Behavior != permission.Deny {
+			t.Errorf("dont_ask %q = %+v, want Deny", cmd, d)
+		}
+	}
+}
+
+func TestChecker_DevNullWithOutside(t *testing.T) {
+	// E21-S01 AC-3
+	c := autoBash(t, "/r")
+	for _, cmd := range []string{
+		"echo x >/dev/null; echo y >/etc/passwd",
+		"echo y >/etc/passwd 2>/dev/null",
+	} {
+		if d := bashIn(t, c, permission.ModeDefault, cmd); d.Behavior != permission.Ask {
+			t.Errorf("%q = %+v, want Ask", cmd, d)
+		}
+	}
+}
+
+func TestChecker_RelativeDevNull(t *testing.T) {
+	// E21-S01 AC-4
+	c := autoBash(t, "/a/b")
+	for _, cmd := range []string{
+		"echo x >../../dev/null",
+		"cd /a && echo x >dev/null",
+	} {
+		if d := bashIn(t, c, permission.ModeDefault, cmd); d.Behavior != permission.Ask {
+			t.Errorf("%q = %+v, want Ask", cmd, d)
+		}
+	}
+}
