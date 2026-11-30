@@ -2117,6 +2117,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 12 | E21 Device redirections | `>/dev/null` and friends are not writes outside the workspace | E15-S04 | 1 | S | Settles the E15-S04 owner decision (A-46) |
 | 13 | E22 Missing copy | Four texts the code lacked: fetch failure, skill file not found, doctor model failure, new chat session | E08, E12-S01, E07-S03 | 1 | S | Owner approved the texts (A-47) |
 | 14 | E23 Bidi controls in model ids | `tack models --remote` also drops bidi embedding, override and isolate characters | E18-S02 | 1 | S | Follow-up of E18-S02 (A-48) |
+| 15 | E24 Ignore files of extra workspace directories | Glob and Grep below an `--add-dir` directory honour that directory's ignore files | E17-S02 | 1 | S | Follow-up of E17-S02 (A-49) |
 
 ### 16.2 Milestones (sprints)
 
@@ -5812,6 +5813,24 @@ Owned paths: `internal/cli/models.go`, `internal/cli/models_test.go`.
 **Tests** — `models_test.go::TestModels_RemoteStripsBidi`, `TestModels_RemoteKeepsJoiners`.
 **Story DoD** — Default DoD.
 
+## E24 — Ignore files of extra workspace directories (A-49)
+**Goal** — Close the E17-S02 follow-up: a walk below an extra workspace directory (`--add-dir`, `workspace.New(root, extra...)`) loads that directory's ignore files the way a walk below Root loads Root's. Decided by the coordinator on the owner's instruction (2026-11-30).
+
+### E24-S01 — Walks below an extra workspace directory load its ignore files
+**Story** — As **P4**, I want Glob and Grep inside a directory I added with `--add-dir` to skip what its own `.gitignore` files ignore, as they do in the project root.
+**Context** — E17-S02 (`walk`, `parentLayers`), E14-S01 (`Workspace.Dirs`).
+- The base of a walk is Root when the start directory is Root or below it; otherwise the extra workspace directory that contains it (the longest match among `ws.Dirs()`). A start in no workspace directory has no base (today's behaviour).
+- From the base, the walk loads `<base>/.git/info/exclude` (when it exists) and the `.gitignore` of the base and of every directory down to the start's parent, outermost first, with the same rules as for Root today.
+Depends on: E17-S02. Builder: medium.
+Owned paths: `tools/coding/walk.go`, `tools/coding/walk_test.go`.
+**Acceptance Criteria**
+- AC-1 An extra directory `X` with `.gitignore` `*.log` and files `X/sub/a.log`, `X/sub/b.go`: a walk (and Glob) from `X/sub` returns only `b.go`.
+- AC-2 `X/.git/info/exclude` with `secret.txt` hides `X/sub/secret.txt` from a walk from `X/sub` and from `X`.
+- AC-3 Root's ignore files do not apply inside `X`, and `X`'s do not apply inside Root (unless `X` is inside Root, where Root's chain applies as today).
+- AC-4 The E17-S02 tests still pass.
+**Tests** — `walk_test.go::TestWalk_ExtraDirParentIgnore`, `TestWalk_ExtraDirExclude`, `TestWalk_ExtraDirIsolation`.
+**Story DoD** — Default DoD.
+
 ---
 
 ## 18. Session Protocol
@@ -6056,6 +6075,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-46 | 2026-11-30 | E21 | New epic E21 (1 story): redirections to absolute `/dev/null`, `/dev/stdout` and `/dev/stderr` are not writes outside the workspace; every other target keeps EC-SEC-06 | Settles the E15-S04 owner decision: `cmd 2>/dev/null` asked even under the sandbox's auto-allow | Coordinator, on the owner's instruction (2026-11-30) |
 | A-47 | 2026-11-30 | E22 | New catalogue lines CP-SCR02-16, CP-SCR03-9, CP-SCR10-102 and the CP-SCR10-28 reason `file not found`; epic E22 (1 story) uses them | Copy gaps recorded in PROGRESS since M1/M2; texts drafted by the coordinator | Owner (texts approved 2026-11-30) |
 | A-48 | 2026-11-30 | E23 | New epic E23 (1 story): `tack models --remote` also drops the bidi embedding, override and isolate characters U+202A–U+202E and U+2066–U+2069, keeping ZWNJ, ZWJ, LRM and RLM | E18-S02 follow-up: bidi controls could disguise one id as another | Coordinator, on the owner's instruction (2026-11-30) |
+| A-49 | 2026-11-30 | E24 | New epic E24 (1 story): a walk below an extra workspace directory loads that directory's `.git/info/exclude` and `.gitignore` chain, as for Root | E17-S02 follow-up | Coordinator, on the owner's instruction (2026-11-30) |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |

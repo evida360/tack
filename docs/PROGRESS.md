@@ -76,6 +76,7 @@
 | E21 | Device redirections (A-46) | M3 | DONE | — (one story; checked by `make check`) | |
 | E22 | Missing copy (A-47) | M3 | DONE | — (one story; checked by `make check`) | |
 | E23 | Bidi controls in model ids (A-48) | M3 | DONE | — (one story; checked by `make check`) | |
+| E24 | Ignore files of extra workspace directories (A-49) | M3 | IN PROGRESS | — | |
 
 ## Story status
 One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from the handoff) go under the epic heading below when a story is DONE.
@@ -176,6 +177,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E21-S01 | Redirections to /dev/null, /dev/stdout and /dev/stderr are not writes outside | medium | E15-S04 | DONE | docs/handoffs/E21-S01.md |
 | E22-S01 | Fetch failures, missing skill files, doctor model failures and new chat sessions get their texts | medium | E08, E12-S01, E07-S03 | DONE | docs/handoffs/E22-S01.md |
 | E23-S01 | `tack models --remote` drops bidi embedding, override and isolate characters | medium | E18-S02 | DONE | docs/handoffs/E23-S01.md |
+| E24-S01 | Walks below an extra workspace directory load its ignore files | medium | E17-S02 | IN PROGRESS | — |
 
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.
@@ -688,6 +690,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-46 | 2026-11-30 | E21 | New epic E21 (1 story): redirections to absolute `/dev/null`, `/dev/stdout` and `/dev/stderr` are not writes outside the workspace; every other target keeps EC-SEC-06 | Settles the E15-S04 owner decision: `cmd 2>/dev/null` asked even under the sandbox's auto-allow | Coordinator, on the owner's instruction (2026-11-30) |
 | A-47 | 2026-11-30 | E22 | New catalogue lines CP-SCR02-16, CP-SCR03-9, CP-SCR10-102 and the CP-SCR10-28 reason `file not found`; epic E22 (1 story) uses them | Copy gaps recorded in PROGRESS since M1/M2; texts drafted by the coordinator | Owner (texts approved 2026-11-30) |
 | A-48 | 2026-11-30 | E23 | New epic E23 (1 story): `tack models --remote` also drops the bidi embedding, override and isolate characters U+202A–U+202E and U+2066–U+2069, keeping ZWNJ, ZWJ, LRM and RLM | E18-S02 follow-up: bidi controls could disguise one id as another | Coordinator, on the owner's instruction (2026-11-30) |
+| A-49 | 2026-11-30 | E24 | New epic E24 (1 story): a walk below an extra workspace directory loads that directory's `.git/info/exclude` and `.gitignore` chain, as for Root | E17-S02 follow-up | Coordinator, on the owner's instruction (2026-11-30) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
