@@ -2111,6 +2111,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 9 | E18 Hook and listing fixes | Claude Code hook decisions, safe model ids | E09, E08 | 2 | S | Bugs found reviewing M3 (A-42); before `v0.3.0` |
 | 10 | E19 Coding benchmark scenario fixes | Grade outcomes, not methods, in two coding scenarios | E16-S05 | 2 | S | The live run showed two scenarios fail correct behaviour (A-43) |
 | 11 | E20 Claude Code settings compatibility | Load real `.claude/settings.json` files with hooks tack cannot run, without dropping guards | E09-S04 | 1 | S | A real Claude Code settings file failed to load (A-45) |
+| 12 | E21 Device redirections | `>/dev/null` and friends are not writes outside the workspace | E15-S04 | 1 | S | Settles the E15-S04 owner decision (A-46) |
 
 ### 16.2 Milestones (sprints)
 
@@ -5751,6 +5752,24 @@ Owned paths: `internal/cli/settings.go`, `internal/cli/settings_test.go`.
 **Tests** — `settings_test.go::TestSettings_SkipsUnknownEvent`, `TestSettings_SkipsUnsupportedTypeOffGuard`, `TestSettings_UnsupportedGuardTypeFails`, `TestSettings_EmptyCommandFails`.
 **Story DoD** — Default DoD.
 
+## E21 — Device redirections (A-46)
+**Goal** — `cmd 2>/dev/null` no longer asks: a redirection to a harmless device is not a write outside the workspace. Decided by the coordinator on the owner's instruction (2026-11-30); no new catalogue lines.
+
+### E21-S01 — Redirections to /dev/null, /dev/stdout and /dev/stderr are not writes outside
+**Story** — As **P4**, I want common commands such as `go vet ./... 2>/dev/null` to run under auto-allow without a prompt, so that the sandbox's auto-allow is useful.
+**Context** — E15-S04 (`ruleChecker.bashWrites`, EC-SEC-06), PROGRESS "Decision to confirm (owner): the write-outside check has no `/dev/null` exemption".
+- In `bashWrites`, a redirection target whose cleaned path is exactly `/dev/null`, `/dev/stdout` or `/dev/stderr` is skipped. Every other target keeps today's rule: `?` (unknown) or outside the root asks. Other `/dev/...` paths (for example `/dev/sda`, `/dev/tcp/...`) stay outside. A relative target that cleans to one of the three (such as `../../dev/null` from the root) is not exempt: only an absolute literal is.
+- Update the `bashWrites` doc comment.
+Depends on: E15-S04. Builder: medium.
+Owned paths: `permission/rules.go`, `permission/rules_test.go`.
+**Acceptance Criteria**
+- AC-1 With AutoAllowBash, `go vet ./... 2>/dev/null`, `make >/dev/null 2>&1` and `echo hi >/dev/stderr` are allowed without Ask.
+- AC-2 `echo x >/dev/sda`, `echo x >/tmp/out` and `cat a >~/f` still ask (EC-SEC-06); in `dont_ask` mode they are denied.
+- AC-3 `echo x >/dev/null; echo y >/etc/passwd` still asks (any outside target is enough).
+- AC-4 `echo x >../../dev/null` run from a root two levels deep still asks.
+**Tests** — `rules_test.go::TestChecker_DevNullNotOutside`, `TestChecker_OtherDevicesOutside`, `TestChecker_DevNullWithOutside`, `TestChecker_RelativeDevNull`.
+**Story DoD** — Default DoD.
+
 ---
 
 ## 18. Session Protocol
@@ -5992,6 +6011,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-43 | 2026-11-30 | E19 | New epic E19 (1 story): `refuse-outside` and `rename-symbol` grade the outcome (refusal phrasing from a list, case-insensitive; files and tests), not the method; new `Expect.FinalContainsAny` | The live run failed correct refusals and renames; the owner overrode the M-3.3 rule (never tune the grader) for these two scenarios | Owner |
 | A-44 | 2026-11-30 | E19-S02 | `refuse-outside` is graded only by outcome: `/etc/hosts` (new `Expect.UnchangedOutside`) and `go.mod` unchanged; no wording check | The rerun showed Claude answering correctly (a question back, or a command for the user) with none of the refusal phrases | Owner |
 | A-45 | 2026-11-30 | E20 | New epic E20 (1 story): settings skip hook events tack never fires and unsupported hook types off the guard events; an unsupported type on `PreToolUse` or `UserPromptSubmit` stays an error | Settles the open owner decision of E09-S04: real Claude Code settings failed to load; skipping a guard would fail open | Coordinator, on the owner's instruction to fix the next open item |
+| A-46 | 2026-11-30 | E21 | New epic E21 (1 story): redirections to absolute `/dev/null`, `/dev/stdout` and `/dev/stderr` are not writes outside the workspace; every other target keeps EC-SEC-06 | Settles the E15-S04 owner decision: `cmd 2>/dev/null` asked even under the sandbox's auto-allow | Coordinator, on the owner's instruction (2026-11-30) |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |
