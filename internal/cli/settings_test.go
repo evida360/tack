@@ -213,7 +213,6 @@ func TestInvalidFile(t *testing.T) {
 		"invalid JSON":     {".claude/settings.json", `{"permissions":`},
 		"bad rule":         {".tack/settings.json", `{"permissions":{"allow":["Bash("]}}`},
 		"bad hook type":    {".tack/settings.json", `{"hooks":{"PreToolUse":[{"hooks":[{"type":"prompt","command":"x"}]}]}}`},
-		"unknown event":    {".tack/settings.local.json", `{"hooks":{"WhenItRains":[{"hooks":[{"type":"command","command":"x"}]}]}}`},
 		"bad matcher":      {".tack/settings.json", `{"hooks":{"PreToolUse":[{"matcher":"[","hooks":[{"type":"command","command":"x"}]}]}}`},
 		"hook has no cmd":  {".tack/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command"}]}]}}`},
 		"negative timeout": {".tack/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x","timeout":-1}]}]}}`},
@@ -232,6 +231,83 @@ func TestInvalidFile(t *testing.T) {
 			code := configExit(&out, err)
 			if err == nil || code != 2 || !strings.Contains(out.String(), "Bad flag: ") || !strings.Contains(out.String(), tc.file) {
 				t.Fatalf("error %v, exit %d, output %q; want exit 2 with CP-SCR09-3 naming %s", err, code, out.String(), tc.file)
+			}
+		})
+	}
+}
+
+// loadSettingsText loads a policy whose only settings file is .claude/settings.json holding body.
+func loadSettingsText(t *testing.T, body string) (*policy, error) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, claudeSettings)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return loadPolicy(envMap(map[string]string{"HOME": filepath.Join(dir, "nohome")}), dir, nil)
+}
+
+func TestSettings_SkipsUnknownEvent(t *testing.T) {
+	// E20-S01 AC-1
+	p, err := loadSettingsText(t, `{"hooks":{
+		"Notification":[{"hooks":[{"type":"command","command":"echo notified >&2; exit 2"}]}],
+		"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo guard-ran >&2; exit 2"}]}]}}`)
+	if err != nil {
+		t.Fatalf("loadPolicy() error = %v, want the file to load", err)
+	}
+	out, err := p.Hooks.Run(t.Context(), hook.Input{Event: hook.PreToolUse, ToolName: "Bash", ToolInput: json.RawMessage(`{}`)})
+	if err != nil || out.Decision != hook.Block || !strings.Contains(out.Reason, "guard-ran") {
+		t.Fatalf("PreToolUse output = %+v, %v; want the guard's block", out, err)
+	}
+	out, err = p.Hooks.Run(t.Context(), hook.Input{Event: hook.Event("Notification")})
+	if err != nil || out.Decision == hook.Block || strings.Contains(out.Reason, "notified") {
+		t.Fatalf("Notification output = %+v, %v; want nothing registered", out, err)
+	}
+}
+
+func TestSettings_SkipsUnsupportedTypeOffGuard(t *testing.T) {
+	// E20-S01 AC-2
+	for _, event := range []string{"Stop", "PostToolUse"} {
+		t.Run(event, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "ran")
+			body := `{"hooks":{"` + event + `":[{"hooks":[
+				{"type":"prompt","prompt":"check it"},{"type":"agent"},{"type":"http","url":"http://x"},
+				{"type":"command","command":"touch ` + marker + `"}]}]}}`
+			p, err := loadSettingsText(t, body)
+			if err != nil {
+				t.Fatalf("loadPolicy() error = %v, want the file to load", err)
+			}
+			if _, err := p.Hooks.Run(t.Context(), hook.Input{Event: hookEvents[event], ToolName: "Bash", ToolInput: json.RawMessage(`{}`)}); err != nil {
+				t.Fatalf("Run() error = %v", err)
+			}
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("command hook did not run: %v", err)
+			}
+		})
+	}
+}
+
+func TestSettings_UnsupportedGuardTypeFails(t *testing.T) {
+	// E20-S01 AC-3
+	for _, event := range []string{"PreToolUse", "UserPromptSubmit"} {
+		t.Run(event, func(t *testing.T) {
+			_, err := loadSettingsText(t, `{"hooks":{"`+event+`":[{"hooks":[{"type":"prompt","prompt":"x"}]}]}}`)
+			if err == nil || !strings.Contains(err.Error(), claudeSettings) {
+				t.Fatalf("error = %v, want one naming %s", err, claudeSettings)
+			}
+		})
+	}
+}
+
+func TestSettings_EmptyCommandFails(t *testing.T) {
+	// E20-S01 AC-4
+	for _, event := range []string{"Stop", "PreToolUse"} {
+		t.Run(event, func(t *testing.T) {
+			if _, err := loadSettingsText(t, `{"hooks":{"`+event+`":[{"hooks":[{"type":"command","command":""}]}]}}`); err == nil {
+				t.Fatal("error = nil, want one for an empty command")
 			}
 		})
 	}

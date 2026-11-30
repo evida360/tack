@@ -117,7 +117,14 @@ func userConfigHome(env func(string) string) string {
 	return ""
 }
 
-// merge adds the settings file at path to p; a missing file adds nothing.
+// merge adds the settings file at path to p; a missing file adds nothing. Hooks follow these rules:
+//   - an event not in hookEvents (Claude Code's Notification, PermissionRequest, ...) is skipped with
+//     all its hooks, because tack never fires it;
+//   - a hook whose type is not "command" (prompt, agent, http, ...) is skipped, except on PreToolUse
+//     and UserPromptSubmit, where it is an error: a guard tack cannot run must fail closed;
+//   - a "command" hook with an empty command or a negative timeout is an error on every event.
+//
+// Skips print nothing.
 func (p *policy) merge(path string) error {
 	data, err := os.ReadFile(path) //nolint:gosec // the standard settings locations are the purpose [E09-S04]
 	if errors.Is(err, fs.ErrNotExist) {
@@ -160,10 +167,14 @@ func (p *policy) merge(path string) error {
 	for _, name := range slices.Sorted(maps.Keys(f.Hooks)) {
 		event, ok := hookEvents[name]
 		if !ok {
-			return fmt.Errorf("unknown hook event %q", name)
+			continue
 		}
+		guard := event == hook.PreToolUse || event == hook.UserPromptSubmit
 		for _, group := range f.Hooks[name] {
 			for _, h := range group.Hooks {
+				if h.Type != "command" && !guard {
+					continue
+				}
 				if h.Type != "command" || h.Command == "" || h.Timeout < 0 {
 					return fmt.Errorf("hook of %s: want type \"command\", a command and a timeout of 0 or more seconds", name)
 				}
