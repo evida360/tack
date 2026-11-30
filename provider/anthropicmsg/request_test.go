@@ -432,3 +432,49 @@ func TestBuildParams_CacheNeedsExplicitProfile(t *testing.T) {
 		t.Errorf("Opus 5.5 params %s carry cache_control %d times, want 2 (system and the user text)", got, n)
 	}
 }
+
+func parallelReq(parallel *bool, tools ...llm.ToolSpec) llm.Request {
+	return llm.Request{
+		Model:             "claude-opus-5-5",
+		Messages:          []llm.Message{llm.UserMessage(llm.TextBlock("a"))},
+		Tools:             tools,
+		ParallelToolCalls: parallel,
+	}
+}
+
+func TestBuildParams_DisableParallelToolUse(t *testing.T) {
+	// E28-S01 AC-1
+	off := false
+	tool := llm.ToolSpec{Name: "t", Description: "d", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	got := marshal(t, newProvider(t, Config{}), parallelReq(&off, tool), capsFor(t, "claude-opus-5-5"))
+	var body struct {
+		ToolChoice map[string]any `json:"tool_choice"`
+	}
+	if err := json.Unmarshal([]byte(got), &body); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"type": "auto", "disable_parallel_tool_use": true}
+	if diff := cmp.Diff(want, body.ToolChoice); diff != "" {
+		t.Errorf("tool_choice in %s (-want +got):\n%s", got, diff)
+	}
+}
+
+func TestBuildParams_ParallelDefault(t *testing.T) {
+	// E28-S01 AC-2
+	on, off := true, false
+	tool := llm.ToolSpec{Name: "t", Description: "d", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	for _, tc := range []struct {
+		name string
+		req  llm.Request
+	}{
+		{"nil with a tool", parallelReq(nil, tool)},
+		{"true with a tool", parallelReq(&on, tool)},
+		{"false without tools", parallelReq(&off)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := marshal(t, newProvider(t, Config{}), tc.req, capsFor(t, "claude-opus-5-5")); strings.Contains(got, "tool_choice") {
+				t.Errorf("params %s contain tool_choice, want none", got)
+			}
+		})
+	}
+}
