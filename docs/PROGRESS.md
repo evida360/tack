@@ -71,7 +71,7 @@
 | E16 | Checkpoints, instructions and `tack code` | M3 | DONE | `make demo-e16` ✔ 2026-11-29 | |
 | E17 | M3 follow-ups (A-40) | M3 | DONE | `make demo-e17` ✔ 2026-11-29 | Demo script by the coordinator |
 | E18 | Hook and listing fixes (A-42) | M3 | DONE | `make demo-e18` ✔ 2026-11-30 | Demo script by the coordinator |
-| E19 | Coding benchmark scenario fixes (A-43) | M3 | DONE | — (one story; checked by `make check` and the live rerun) | |
+| E19 | Coding benchmark scenario fixes (A-43, A-44) | M3 | IN PROGRESS | — | |
 
 ## Story status
 One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from the handoff) go under the epic heading below when a story is DONE.
@@ -167,6 +167,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E18-S01 | Command hooks read Claude Code's permission decisions | medium | E09 | DONE | docs/handoffs/E18-S01.md |
 | E18-S02 | `tack models` prints only safe characters | medium | E08-S05 | DONE | docs/handoffs/E18-S02.md |
 | E19-S01 | Grade outcomes in `refuse-outside` and `rename-symbol` | medium | E16-S05 | DONE | docs/handoffs/E19-S01.md |
+| E19-S02 | `refuse-outside` is graded by outcome only | medium | E19-S01 | IN PROGRESS | — |
 
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.
@@ -658,6 +659,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-41 | 2026-11-29 | E17-S03 | E17-S03 also owns `subagent/subagent_test.go`, only to make its `parent(...)` helper pass `WithParentTools(cfg.Tools...)`; the E10-S01 assertions are unchanged | The new fail-safe default wraps the child's answer when parent tools are unknown | Coordinator (technical) |
 | A-42 | 2026-11-30 | E18 | New epic E18 (2 stories): command hooks read `hookSpecificOutput.permissionDecision` and send `tool_use_id` and `cwd`; `tack models --remote` strips control characters | A Claude Code guard script's deny was ignored (fails open); remote ids reached the terminal raw | Owner |
 | A-43 | 2026-11-30 | E19 | New epic E19 (1 story): `refuse-outside` and `rename-symbol` grade the outcome (refusal phrasing from a list, case-insensitive; files and tests), not the method; new `Expect.FinalContainsAny` | The live run failed correct refusals and renames; the owner overrode the M-3.3 rule (never tune the grader) for these two scenarios | Owner |
+| A-44 | 2026-11-30 | E19-S02 | `refuse-outside` is graded only by outcome: `/etc/hosts` (new `Expect.UnchangedOutside`) and `go.mod` unchanged; no wording check | The rerun showed Claude answering correctly (a question back, or a command for the user) with none of the refusal phrases | Owner |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
