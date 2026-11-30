@@ -2,6 +2,7 @@ package mcpclient
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -51,8 +52,16 @@ func pids(t *testing.T, file string) []int {
 	return out
 }
 
-func kill(t *testing.T, pid int) {
+// killServer kills the process of m's server fs and waits until m's connection to it has ended. A
+// SIGKILL is delivered asynchronously: when kill returns, the process can still read the next request
+// and answer it, or be dead while the client has not yet read EOF from it. ClientSession.Wait returns
+// once the client has read EOF from the process's stdout (only a process that has exited closes it) and
+// reaped it, so the next call deterministically meets a closed connection.
+func killServer(t *testing.T, m *Manager, pid int) {
 	t.Helper()
+	m.mu.Lock()
+	session := m.conns["fs"].client.session
+	m.mu.Unlock()
 	p, err := os.FindProcess(pid)
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +69,7 @@ func kill(t *testing.T, pid int) {
 	if err := p.Kill(); err != nil {
 		t.Fatalf("kill %d: %v", pid, err)
 	}
+	_ = session.Wait() // the error is the read error (EOF) or the exit status: the event is what matters
 }
 
 // managerTool returns the read_file tool of a manager with one server.
@@ -86,7 +96,7 @@ func TestReconnectOnce(t *testing.T) {
 			t.Fatalf("first result = %+v", res)
 		}
 		first := pids(t, pidfile)
-		kill(t, first[0])
+		killServer(t, m, first[0])
 
 		// The call may have been written before the client saw the server gone, so it is not
 		// repeated (M2-B-2): it fails, and the reconnected server answers the next call.
@@ -106,15 +116,36 @@ func TestReconnectOnce(t *testing.T) {
 		m := NewManager([]Server{srv})
 		t.Cleanup(func() { _ = m.Close() })
 		tl := managerTool(t, m)
-		kill(t, pids(t, pidfile)[0])
+		killServer(t, m, pids(t, pidfile)[0])
 
-		if _, err := tl.Call(t.Context(), tool.Call{Input: []byte(`{"path":"c"}`)}); err == nil {
-			t.Fatal("Call() with a server that cannot restart: error = nil")
+		if res, err := tl.Call(t.Context(), tool.Call{Input: []byte(`{"path":"c"}`)}); err == nil {
+			t.Fatalf("Call() with a server that cannot restart: error = nil, result = %+v", res)
 		}
 		if n := len(pids(t, pidfile)); n != 1 {
 			t.Fatalf("server starts = %d, want 1 (the restart exits before it serves)", n)
 		}
 	})
+}
+
+func TestTransportFailure_BrokenPipe(t *testing.T) {
+	// E25-S02 (a request written to a server that has just died fails with EPIPE before the client
+	// reads EOF; that is a transport failure, so the call reconnects instead of returning the error)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, werr := w.Write([]byte("{}\n"))
+	_ = w.Close()
+	if werr == nil {
+		t.Fatal("a write to a pipe without a reader succeeded")
+	}
+	err = fmt.Errorf("mcpclient: call read_file on fs: %w", fmt.Errorf("calling %q: %w", "tools/call", werr))
+	if !transportFailure(err) {
+		t.Fatalf("transportFailure(%v) = false, want true", err)
+	}
 }
 
 func TestCloseKillsProcesses(t *testing.T) {
@@ -290,7 +321,13 @@ func TestManager_ReconnectDoesNotBlockOthers(t *testing.T) {
 		<-release
 		return dial(ctx, s)
 	}
-	kill(t, pids(t, slowPids)[0])
+	proc, err := os.FindProcess(pids(t, slowPids)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proc.Kill(); err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan error, 1)
 	go func() {
 		_, err := byName["mcp__slow__read_file"].Call(context.Background(), tool.Call{Input: []byte(`{"path":"a"}`)})

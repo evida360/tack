@@ -11,6 +11,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -235,9 +236,11 @@ func (m *Manager) reconnect(ctx context.Context, s Server, failed *Client) error
 	return nil
 }
 
-// transportFailure reports whether err means the connection to the server is gone.
+// transportFailure reports whether err means the connection to the server is gone. EPIPE is a request
+// written to a stdio server that died before the client read EOF from it.
 func transportFailure(err error) bool {
-	return errors.Is(err, mcp.ErrConnectionClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed)
+	return errors.Is(err, mcp.ErrConnectionClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) ||
+		errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.EPIPE)
 }
 
 // Close closes every server connection, ending the stdio server processes. It is safe to call twice.
