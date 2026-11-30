@@ -80,6 +80,7 @@
 | E25 | Rule names and a flaky test (A-50) | M3 | DONE | — (checked by `make check`; AC-1 stress on the helper VM) | |
 | E26 | Doctor behind a proxy (A-51) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
 | E27 | Non-UTF-8 pages in web_fetch (A-52) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
+| E28 | Parallel tool calls on the Anthropic wire (A-53) | M3 | IN PROGRESS | — | |
 
 ## Story status
 One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from the handoff) go under the epic heading below when a story is DONE.
@@ -185,6 +186,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E25-S02 | `TestReconnectOnce` is deterministic | strong | E11-S02 | DONE | docs/handoffs/E25-S02.md |
 | E26-S01 | The network check uses the proxy from the environment | medium | E08-S03 | DONE | docs/handoffs/E26-S01.md |
 | E27-S01 | web_fetch decodes the declared charset | medium | E12-S01 | DONE | docs/handoffs/E27-S01.md |
+| E28-S01 | Anthropic maps ParallelToolCalls false to disable_parallel_tool_use | medium | E03-S02 | IN PROGRESS | — |
 
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.
@@ -716,6 +718,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-50 | 2026-11-30 | E25 | New epic E25 (2 stories): permission rules accept Claude Code's tool names through an alias table (Agent/Task, WebFetch, WebSearch, Skill, TodoWrite, AskUserQuestion, Enter/ExitPlanMode); `TestReconnectOnce` made deterministic at its root cause; E25-S02 may edit E11-S02's test | Rules written for Claude Code silently matched nothing; the MCP test flaked under load | Coordinator, on the owner's instruction (2026-11-30) |
 | A-51 | 2026-11-30 | E26 | New epic E26 (1 story): doctor's network check is a HEAD request through the environment's proxy (x/net/http/httpproxy, already in the module graph, now direct) | Behind a proxy doctor reported the network as down and skipped its checks, while the providers (ProxyFromEnvironment) worked | Coordinator, on the owner's instruction (2026-11-30) |
 | A-52 | 2026-11-30 | E27 | New epic E27 (1 story): `web_fetch` converts a declared non-UTF-8 charset to UTF-8 (no guessing); R3 gives `tools/web` `golang.org/x/net` (`html/charset`) | PROGRESS note: HTML was read as UTF-8 only; no new module since x/text is already in go.mod | Coordinator, on the owner's instruction (2026-11-30) |
+| A-53 | 2026-11-30 | E28 | New epic E28 (1 story): the Anthropic provider maps `ParallelToolCalls: false` to `tool_choice.disable_parallel_tool_use` | PROGRESS note from E03; `Request.Extra` was already mapped (E03-S02), so the note was half stale | Coordinator, under the owner's standing instruction to close M3 gaps (2026-11-30) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |
