@@ -689,6 +689,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 |---|---|---|---|---|---|
 | R-01 | E07-S03 | Symlinks inside a skill folder: `read_skill_file` confines paths lexically (EC-SEC-04), so `os.DirFS` follows a symlink out of the folder | Skill folders are host-supplied; EC-SEC-04 specifies lexical confinement | Coordinator | Before skills from untrusted sources are supported, or a `fs.ReadLinkFS` check is wanted |
 | R-02 | E15-S01 | `TestBash_TimeoutKillsGroup` and its `gone(pid)` helper use the wall clock (a bounded 1 s poll with 5 ms sleeps) | AC-4 asks for a real process group to be gone "within 1 s"; a killed grandchild is reaped asynchronously | Coordinator | If the test flakes on CI, or a process-exit notification becomes available |
+| R-03 | E22-S01 | `TestFetch_FailureReasons` timeout case uses a real 20 ms client timeout against a server that blocks until the request ends | `http.Client.Timeout` runs on the wall clock and the package has no clock seam; the outcome is certain, only the duration is real | Coordinator | If the test flakes on CI, or `web_fetch` gains a clock seam |
 
 ## Demo log (M-6.2)
 | Date | Epic | Command | Matched the expected output? | Notes |

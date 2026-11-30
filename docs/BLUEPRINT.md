@@ -1091,7 +1091,7 @@ These are sent to the model, not shown to people. Tests compare them byte for by
 | CP-SCR10-99 | instructions block | — | `<instructions source="{path}">\n{content}\n</instructions>` | follow project rules | system prompt | — | one per file (E16-S02) |
 | CP-SCR10-100 | coding system prompt | — | see block CP-SCR10-100 below | work like a careful engineer | `tack code` system prompt | 6000 | E16-S03 |
 | CP-SCR10-101 | environment reminder | — | `Environment: today is {date}; {git}.` | know the context | first run of a session | 200 | `{git}` = `git branch {branch}` or `not a git repository`; date `YYYY-MM-DD` (E16-S03) |
-| CP-SCR10-102 | fetch failed | — | `Error: could not fetch {url}: {reason}.` | retry or skip | web_fetch error | 300 | reasons: `HTTP {status}`, `timeout`, `network error`, `too many redirects`, `response too large` (A-47) |
+| CP-SCR10-102 | fetch failed | — | `Error: could not fetch {url}: {reason}.` | retry or skip | web_fetch error | 300 | reasons: `HTTP {status}`, `timeout`, `network error`, `too many redirects` (A-47; a large body is truncated with CP-SCR10-6, E12-S01) |
 
 **CP-SCR10-14 — summary wrapper** (`{summary}` is the summarizer's text):
 ```
@@ -5780,7 +5780,7 @@ Owned paths: `permission/rules.go`, `permission/rules_test.go`.
 ### E22-S01 — Fetch failures, missing skill files, doctor model failures and new chat sessions get their texts
 **Story** — As **P1/P4**, I want precise messages where tack now prints a generic one or nothing, so that I and the model know what went wrong and how to resume.
 **Context** — §11 CP-SCR10-102, CP-SCR10-28, CP-SCR02-16, CP-SCR03-9; E12-S01 (`web_fetch`), E07-S03 (`read_skill_file`), E08-S03 (doctor), E08-S04 (chat REPL).
-- `web_fetch`: a non-2xx status, a timeout, a network failure, a redirect-limit stop and a body over the size cap become error results with CP-SCR10-102 (`{url}` is the requested URL; reasons exactly as §11 lists) instead of Go errors. Cancellation of the run's context stays a Go error. Other refusals keep their lines (CP-SCR10-50, -51, -57).
+- `web_fetch`: a non-2xx status, a timeout, a network failure, and a redirect-limit stop become error results (a body over the cap stays truncated with CP-SCR10-6, E12-S01 AC-4) with CP-SCR10-102 (`{url}` is the requested URL; reasons exactly as §11 lists) instead of Go errors. Cancellation of the run's context stays a Go error. Other refusals keep their lines (CP-SCR10-50, -51, -57).
 - `read_skill_file`: a path inside the skill folder that does not exist → CP-SCR10-28 with reason `file not found` (error result, not a Go error).
 - `tack doctor`: a model-call failure that is not auth, not found and not network/timeout prints CP-SCR02-16 (`{code}` the failure code, `{message}` as the CP-SCR04-2 path does today) and exits 1.
 - `tack chat --session-dir`: when the first run creates a new session, print CP-SCR03-9 once with its id. Not printed with `--resume`, nor without `--session-dir`.
