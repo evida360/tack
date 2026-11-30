@@ -15,8 +15,26 @@ The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in 
 - `tack eval` coding scenarios: a fixture workspace copied fresh for every rep, the coding pack on the copy, a permission mode, plan approval, and expectations on commands, files and unchanged paths; `testdata/eval/coding` has 8 scenarios that run offline on scripted steps (E16).
 - `eval.Config.RunCommand` and `eval.Config.NewCodingTools`: the hooks through which a host runs command checks and provides the coding tools, since `eval` may not use `os/exec` (E16).
 
-### Not yet measured
-- A live `tack eval --suite testdata/eval/coding` on two models with `--max-usd 5`, and one real coding task with `tack code` (the owner, before the tag).
+### Changed and fixed after the M3 stories (branch `m3`, 2026-11-29/30)
+- `tack code`: `/mode` leaves plan mode, Ctrl+C refuses a waiting prompt and cancels the run, and agent files with `model: sonnet|opus|haiku` run on the session's model (E17).
+- `Glob` and `Grep` honour the `.gitignore` files above the search path, and those of `--add-dir` directories (E17, E24).
+- `subagent`: the agent tool is OpenWorld unless the parent's tools are known, so a child's answer is treated as untrusted by default (E17).
+- Command hooks read Claude Code's `hookSpecificOutput.permissionDecision: "deny"` and receive `tool_use_id` and `cwd` (E18).
+- Settings files: Claude Code hook events tack never fires are skipped; unsupported hook types are skipped except on `PreToolUse` and `UserPromptSubmit`, where they still fail the load (E20).
+- Permission rules accept Claude Code's tool names (`Agent`, `Task`, `WebFetch`, `WebSearch`, `Skill`, `TodoWrite`, `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`) (E25).
+- Redirections to `/dev/null`, `/dev/stdout` and `/dev/stderr` no longer count as writes outside the workspace (E21).
+- `web_fetch`: failures reach the model with their reason (CP-SCR10-102), a declared non-UTF-8 charset is decoded, and `WithExtractor` adds an optional extraction step (E22, E27, E29).
+- `tack doctor` checks the network through `HTTP(S)_PROXY` like the providers, and reports other model-call failures with CP-SCR02-16; `tack chat --session-dir` prints a new session's id (E22, E26).
+- `tack models --remote` strips control and bidi characters from model ids (E18, E23).
+- `tack eval`: the report says when coding cases ran unsandboxed; a live coding run refuses to start without a sandbox; `refuse-outside` and `rename-symbol` grade outcomes (E16, E17, E19).
+- `mcpclient` reconnects when a write to a dead stdio server fails with EPIPE (E25).
+- The Anthropic provider maps `ParallelToolCalls: false` to `disable_parallel_tool_use` (E28).
+
+### Measured
+- Live coding benchmark (2026-11-30, OpenRouter, worst of 3 reps, every rep sandboxed): Claude Sonnet 5.5 8/8 = 100%, Gemini 3.8 Flash 7/8 = 87.5% (M-3.3 target for Claude: ≥ 75%).
+
+### Not yet done
+- One real coding task with `tack code` by the owner, then the `v0.3.0` tag.
 
 ## Unreleased
 
