@@ -2,18 +2,19 @@ package cli
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/net/http/httpproxy"
 
 	"github.com/evida360/tack"
 	"github.com/evida360/tack/core"
@@ -144,37 +145,36 @@ func (d *doctor) target() (*url.URL, error) {
 	return url.Parse(raw)
 }
 
-// checkNetwork resolves, connects and handshakes with the base URL's host (F-01 step 2).
+// checkNetwork sends one HEAD request to the base URL, through the environment's proxy when there is one (F-01 step 2).
 func (d *doctor) checkNetwork() bool {
 	u, err := d.target()
 	if err != nil || u.Hostname() == "" {
 		d.fail("CP-SCR02-5", map[string]string{"host": d.s.Entry.BaseURL, "reason": "invalid base URL"})
 		return false
 	}
-	port := u.Port()
-	if port == "" {
-		port = "80"
-		if u.Scheme == "https" {
-			port = "443"
-		}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), networkTimeout)
 	defer cancel()
 
 	start := time.Now()
-	addr := net.JoinHostPort(u.Hostname(), port)
-	var conn net.Conn
-	if u.Scheme == "https" {
-		dialer := &tls.Dialer{Config: &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}}
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	// One HEAD request through the environment's proxy, read at call time; any HTTP response counts as reached.
+	proxyFor := httpproxy.FromEnvironment().ProxyFunc()
+	transport := &http.Transport{
+		Proxy:               func(r *http.Request) (*url.URL, error) { return proxyFor(r.URL) },
+		TLSHandshakeTimeout: networkTimeout,
+		DisableKeepAlives:   true,
 	}
+	defer transport.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u.String(), nil)
 	if err != nil {
 		d.fail("CP-SCR02-5", map[string]string{"host": u.Host, "reason": err.Error()})
 		return false
 	}
-	_ = conn.Close()
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		d.fail("CP-SCR02-5", map[string]string{"host": u.Host, "reason": err.Error()})
+		return false
+	}
+	_ = resp.Body.Close()
 
 	ms := time.Since(start).Milliseconds()
 	sayFA(d.out, "CP-SCR02-4",
