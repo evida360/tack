@@ -44,8 +44,16 @@ const (
 type Option func(*fetchConfig)
 
 type fetchConfig struct {
-	guard   *guard
-	timeout time.Duration
+	guard     *guard
+	timeout   time.Duration
+	extractor func(ctx context.Context, markdown, prompt string) (string, error)
+}
+
+// WithExtractor sets a function that reduces a fetched page to the part a prompt asks for (E29-S01).
+// With it, the tool takes an optional "prompt" input; when the prompt is non-empty, the extractor's
+// output replaces the page text. An extractor error is returned as a Go error.
+func WithExtractor(fn func(ctx context.Context, markdown, prompt string) (string, error)) Option {
+	return func(c *fetchConfig) { c.extractor = fn }
 }
 
 // withTimeout, withAllow, withLookup and withDial are test hooks: the request timeout, an allowlist
@@ -72,7 +80,11 @@ func NewFetch(opts ...Option) (tool.Tool, error) {
 	for _, opt := range opts {
 		opt(&c)
 	}
-	f := fetcher{client: &http.Client{
+	schemaJSON := `{"additionalProperties":false,"properties":{"url":{"type":"string"}},"required":["url"],"type":"object"}`
+	if c.extractor != nil {
+		schemaJSON = `{"additionalProperties":false,"properties":{"prompt":{"type":"string"},"url":{"type":"string"}},"required":["url"],"type":"object"}`
+	}
+	f := fetcher{extractor: c.extractor, client: &http.Client{
 		Timeout: c.timeout,
 		// No proxy (the zero Proxy): a proxy would resolve the target itself, out of the guard's reach.
 		Transport: &http.Transport{DialContext: c.guard.dialContext, DisableKeepAlives: true},
@@ -86,19 +98,23 @@ func NewFetch(opts ...Option) (tool.Tool, error) {
 	return tool.NewRaw(tool.Spec{
 		Name:        "web_fetch",
 		Description: textFetchDescription,
-		InputSchema: json.RawMessage(`{"additionalProperties":false,"properties":{"url":{"type":"string"}},"required":["url"],"type":"object"}`),
+		InputSchema: json.RawMessage(schemaJSON),
 		Annotations: tool.Annotations{ReadOnly: true, ConcurrencySafe: true, OpenWorld: true},
 	}, f.call)
 }
 
-type fetcher struct{ client *http.Client }
+type fetcher struct {
+	client    *http.Client
+	extractor func(ctx context.Context, markdown, prompt string) (string, error)
+}
 
 // call fetches one URL. Refusals and fetch failures the model can act on (CP-SCR10-50, -51, -57,
 // -102) are error results; a cancelled run and internal faults are Go errors, which the loop reports
 // with CP-SCR10-5.
 func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 	var in struct {
-		URL string `json:"url"`
+		URL    string `json:"url"`
+		Prompt string `json:"prompt"`
 	}
 	if err := json.Unmarshal(c.Input, &in); err != nil {
 		return tool.Result{}, fmt.Errorf("web_fetch: decode input: %w", err)
@@ -141,6 +157,11 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 	if mediaType == "text/html" {
 		if text, err = htmltomarkdown.ConvertString(text); err != nil {
 			return tool.Result{}, fmt.Errorf("web_fetch: convert HTML: %w", err)
+		}
+	}
+	if f.extractor != nil && in.Prompt != "" {
+		if text, err = f.extractor(ctx, text, in.Prompt); err != nil {
+			return tool.Result{}, fmt.Errorf("web_fetch: extract: %w", err)
 		}
 	}
 	out := "URL: " + resp.Request.URL.String() + "\n\n" + text

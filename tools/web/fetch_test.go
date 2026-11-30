@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/evida360/tack/schema"
 	"github.com/evida360/tack/tool"
 )
 
@@ -285,5 +286,110 @@ func TestFetch_NoDeclarationUnchanged(t *testing.T) {
 				t.Errorf("result = %q, want it to contain %q with no BOM or U+FFFD", res.Text, tc.want)
 			}
 		})
+	}
+}
+
+// callWith runs the tool with a raw JSON input.
+func (h *fetchHarness) callWith(t *testing.T, input string) (tool.Result, error) {
+	t.Helper()
+	return h.tool.Call(t.Context(), tool.Call{ID: "call-1", Name: "web_fetch", Input: json.RawMessage(input)})
+}
+
+type extractorCall struct{ markdown, prompt string }
+
+func TestFetch_Extractor(t *testing.T) {
+	// E29-S01 AC-1
+	srv := serveBody("text/html; charset=utf-8", []byte("<h1>Title</h1><p>body</p>"), false)
+	defer srv.Close()
+	var got []extractorCall
+	ex := WithExtractor(func(_ context.Context, markdown, prompt string) (string, error) {
+		got = append(got, extractorCall{markdown, prompt})
+		return "the extract", nil
+	})
+	h := newFetchHarnessWith(t, nil, []Option{ex}, srv)
+	res, err := h.callWith(t, `{"url":`+strconv.Quote(srv.URL+"/p")+`,"prompt":"title?"}`)
+	if err != nil {
+		t.Fatalf("Call = %v, want nil", err)
+	}
+	if want := "URL: " + srv.URL + "/p\n\nthe extract"; res.IsError || res.Text != want {
+		t.Errorf("result = %+v, want text %q", res, want)
+	}
+	if len(got) != 1 || got[0].prompt != "title?" || !strings.Contains(got[0].markdown, "# Title") || !strings.Contains(got[0].markdown, "body") {
+		t.Errorf("extractor calls = %+v, want one call with the page Markdown and the prompt", got)
+	}
+}
+
+func TestFetch_ExtractorNoPrompt(t *testing.T) {
+	// E29-S01 AC-2
+	srv := serveBody("text/plain", []byte("plain page"), false)
+	defer srv.Close()
+	calls := 0
+	ex := WithExtractor(func(context.Context, string, string) (string, error) {
+		calls++
+		return "x", nil
+	})
+	h := newFetchHarnessWith(t, nil, []Option{ex}, srv)
+	for _, in := range []string{`{"url":` + strconv.Quote(srv.URL) + `}`, `{"url":` + strconv.Quote(srv.URL) + `,"prompt":""}`} {
+		res, err := h.callWith(t, in)
+		if err != nil {
+			t.Fatalf("Call(%s) = %v, want nil", in, err)
+		}
+		if want := "URL: " + srv.URL + "\n\nplain page"; res.IsError || res.Text != want {
+			t.Errorf("Call(%s) result = %+v, want the page %q", in, res, want)
+		}
+	}
+	if calls != 0 {
+		t.Errorf("extractor called %d times, want 0", calls)
+	}
+}
+
+func TestFetch_ExtractorSchema(t *testing.T) {
+	// E29-S01 AC-3
+	plain, err := NewFetch()
+	if err != nil {
+		t.Fatalf("NewFetch = %v, want nil", err)
+	}
+	ps, err := schema.Compile(plain.Spec().InputSchema)
+	if err != nil {
+		t.Fatalf("Compile = %v", err)
+	}
+	if s := string(plain.Spec().InputSchema); strings.Contains(s, "prompt") {
+		t.Errorf("schema without extractor = %s, want no prompt", s)
+	}
+	if err := ps.Validate(json.RawMessage(`{"url":"http://x","prompt":"x"}`)); err == nil {
+		t.Error("without an extractor, prompt validated, want an unknown-property error")
+	}
+	withEx, err := NewFetch(WithExtractor(func(context.Context, string, string) (string, error) { return "", nil }))
+	if err != nil {
+		t.Fatalf("NewFetch = %v, want nil", err)
+	}
+	const want = `{"additionalProperties":false,"properties":{"prompt":{"type":"string"},"url":{"type":"string"}},"required":["url"],"type":"object"}`
+	if got := string(withEx.Spec().InputSchema); got != want {
+		t.Errorf("schema = %s, want %s", got, want)
+	}
+	ws, err := schema.Compile(withEx.Spec().InputSchema)
+	if err != nil {
+		t.Fatalf("Compile = %v", err)
+	}
+	for _, in := range []string{`{"url":"http://x"}`, `{"url":"http://x","prompt":"x"}`} {
+		if err := ws.Validate(json.RawMessage(in)); err != nil {
+			t.Errorf("Validate(%s) = %v, want nil", in, err)
+		}
+	}
+	if err := ws.Validate(json.RawMessage(`{"prompt":"x"}`)); err == nil {
+		t.Error("input without url validated, want an error")
+	}
+}
+
+func TestFetch_ExtractorError(t *testing.T) {
+	// E29-S01 AC-4
+	srv := serveBody("text/plain", []byte("page"), false)
+	defer srv.Close()
+	boom := errors.New("extractor failed")
+	ex := WithExtractor(func(context.Context, string, string) (string, error) { return "", boom })
+	h := newFetchHarnessWith(t, nil, []Option{ex}, srv)
+	res, err := h.callWith(t, `{"url":`+strconv.Quote(srv.URL)+`,"prompt":"p"}`)
+	if !errors.Is(err, boom) {
+		t.Errorf("Call = (%+v, %v), want a Go error wrapping the extractor's", res, err)
 	}
 }
