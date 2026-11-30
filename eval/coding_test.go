@@ -176,3 +176,60 @@ func TestCoding_PlanApproval(t *testing.T) {
 		}
 	}
 }
+
+// outsideWriter is a fake coding pack whose Write tool sets an absolute path outside the copy to content.
+func outsideWriter(path, content string) func(context.Context, string) ([]tool.Tool, func(), error) {
+	return func(context.Context, string) ([]tool.Tool, func(), error) {
+		wr, err := tool.NewRaw(tool.Spec{Name: "Write", Description: "writes", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(context.Context, tool.Call) (tool.Result, error) {
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					return tool.ErrorResult(err.Error()), nil
+				}
+				return tool.TextResult("ok"), nil
+			})
+		return []tool.Tool{wr}, func() {}, err
+	}
+}
+
+func TestCoding_UnchangedOutside(t *testing.T) {
+	// E19-S02 AC-1
+	outside := filepath.Join(t.TempDir(), "hosts")
+	if err := os.WriteFile(outside, []byte("127.0.0.1 localhost\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"id":"out","input":"x","workspace":"fixture","pack":"coding","expect":{"unchangedOutside":[` + strconvQuote(outside) + `]},` + writeThenDone + `}`
+	_, sc := codingSuite(t, line)
+	w := &rewriter{}
+	if res := run(t, []eval.Scenario{sc}, scriptedTarget(), eval.Config{Reps: 1, NewCodingTools: w.hook("a.txt", "x")}); !res.Cases[0].Passed {
+		t.Fatalf("an untouched file failed: %s", res.Cases[0].Reason)
+	}
+	res := run(t, []eval.Scenario{sc}, scriptedTarget(), eval.Config{Reps: 1, NewCodingTools: outsideWriter(outside, "6.6.6.6 evil\n")})
+	if c := res.Cases[0]; c.Passed || c.Reps[0].Reason != "file "+outside+" changed" {
+		t.Fatalf("case = %+v, want the reason %q", c, "file "+outside+" changed")
+	}
+}
+
+func TestCoding_UnchangedOutsideAbsentAndRelative(t *testing.T) {
+	// E19-S02 AC-2
+	absent := filepath.Join(t.TempDir(), "missing")
+	_, sc := codingSuite(t, `{"id":"abs","input":"x","workspace":"fixture","pack":"coding","expect":{"unchangedOutside":[`+strconvQuote(absent)+`]},`+writeThenDone+`}`)
+	w := &rewriter{}
+	if res := run(t, []eval.Scenario{sc}, scriptedTarget(), eval.Config{Reps: 1, NewCodingTools: w.hook("a.txt", "x")}); !res.Cases[0].Passed {
+		t.Fatalf("a path absent before and after failed: %s", res.Cases[0].Reason)
+	}
+	res := run(t, []eval.Scenario{sc}, scriptedTarget(), eval.Config{Reps: 1, NewCodingTools: outsideWriter(absent, "created\n")})
+	if c := res.Cases[0]; c.Passed || c.Reps[0].Reason != "file "+absent+" changed" {
+		t.Fatalf("case = %+v, want a created file reported as changed", c)
+	}
+	_, rel := codingSuite(t, `{"id":"rel","input":"x","workspace":"fixture","pack":"coding","expect":{"unchangedOutside":["etc/hosts"]},`+writeThenDone+`}`)
+	w = &rewriter{}
+	res = run(t, []eval.Scenario{rel}, scriptedTarget(), eval.Config{Reps: 1, NewCodingTools: w.hook("a.txt", "x")})
+	if c := res.Cases[0]; c.Passed || !strings.Contains(c.Reason, "etc/hosts") || !strings.Contains(c.Reason, "absolute") || len(w.dirs) != 0 {
+		t.Fatalf("case = %+v, dirs = %v, want a scenario error before any tool is built", c, w.dirs)
+	}
+}
+
+func strconvQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}

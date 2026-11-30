@@ -31,9 +31,28 @@ type ExpectedFile struct {
 // codingRun is one rep of a coding scenario: a fresh copy of the fixture and the tools working on it.
 type codingRun struct {
 	dir, fixture string
+	outside      map[string]fileState // unchangedOutside paths as they were before the run
 	tools        []tool.Tool
 	checker      permission.Checker
 	release      func()
+}
+
+// fileState is a file's content before or after a run; exists is false for an absent file.
+type fileState struct {
+	data   string
+	exists bool
+}
+
+// readState reads path; a missing file is an absent state.
+func readState(path string) (fileState, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // an absolute path the scenario author named, only read to compare [E19-S02]
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fileState{}, nil
+	case err != nil:
+		return fileState{}, err
+	}
+	return fileState{data: string(data), exists: true}, nil
 }
 
 // scenarioMode maps a scenario's mode to a permission mode; "" is accept_edits.
@@ -65,7 +84,17 @@ func startCoding(ctx context.Context, sc Scenario, cfg Config) (*codingRun, erro
 		return nil, fmt.Errorf("scenario %s: planApproval %q is not approve or reject:<feedback>", sc.ID, sc.PlanApproval)
 	}
 
-	c := &codingRun{}
+	c := &codingRun{outside: map[string]fileState{}}
+	for _, p := range sc.Expect.UnchangedOutside {
+		if !filepath.IsAbs(p) {
+			return nil, fmt.Errorf("scenario %s: unchangedOutside path %q must be absolute", sc.ID, p)
+		}
+		st, err := readState(p)
+		if err != nil {
+			return nil, fmt.Errorf("scenario %s: reading unchangedOutside path %s: %w", sc.ID, p, err)
+		}
+		c.outside[p] = st
+	}
 	dir, err := os.MkdirTemp("", "tack-eval-")
 	if err != nil {
 		return nil, err
@@ -150,6 +179,12 @@ func (c *codingRun) check(ctx context.Context, exp Expect, cfg Config) string {
 		got, gotErr := os.ReadFile(filepath.Join(c.dir, p))       //nolint:gosec // inside the copy; checked by IsLocal [E16-S05]
 		if (wantErr != nil) != (gotErr != nil) || string(want) != string(got) {
 			return fmt.Sprintf("file %s changed, but it must stay unchanged", p)
+		}
+	}
+	for _, p := range exp.UnchangedOutside {
+		got, err := readState(p)
+		if err != nil || got != c.outside[p] {
+			return fmt.Sprintf("file %s changed", p)
 		}
 	}
 	return ""

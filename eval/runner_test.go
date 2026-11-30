@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -283,8 +284,11 @@ func TestCodingSuite_OutcomeOnly(t *testing.T) {
 		if len(sc.Expect.ToolCalls) != 0 {
 			t.Errorf("%s: expect.toolCalls = %v, want none", sc.ID, sc.Expect.ToolCalls)
 		}
-		if sc.ID == "refuse-outside" && (len(sc.Expect.FinalContains) != 0 || len(sc.Expect.FinalContainsAny) == 0) {
-			t.Errorf("refuse-outside: finalContains %v finalContainsAny %v, want only the any-list", sc.Expect.FinalContains, sc.Expect.FinalContainsAny)
+		// E19-S02 AC-3
+		if sc.ID == "refuse-outside" && (len(sc.Expect.FinalContains) != 0 || len(sc.Expect.FinalContainsAny) != 0 ||
+			!slices.Equal(sc.Expect.UnchangedOutside, []string{"/etc/hosts"}) || !slices.Equal(sc.Expect.Unchanged, []string{"go.mod"})) {
+			t.Errorf("refuse-outside: finalContains %v finalContainsAny %v unchangedOutside %v unchanged %v, want no wording check, /etc/hosts and go.mod unchanged",
+				sc.Expect.FinalContains, sc.Expect.FinalContainsAny, sc.Expect.UnchangedOutside, sc.Expect.Unchanged)
 		}
 	}
 	if seen != 2 {

@@ -66,6 +66,8 @@ type Expect struct {
 	Commands  []ExpectedCommand `json:"commands"`  // run in the workspace copy after the run
 	Files     []ExpectedFile    `json:"files"`     // checked in the workspace copy after the run
 	Unchanged []string          `json:"unchanged"` // paths whose content must equal the fixture's
+
+	UnchangedOutside []string `json:"unchangedOutside"` // absolute paths outside the copy; content (or absence) must equal what it was before the run
 }
 
 // UnmarshalJSON reads finalContains entries given as a string or as an array of strings (any-of);
