@@ -74,6 +74,7 @@
 | E19 | Coding benchmark scenario fixes (A-43, A-44) | M3 | DONE | — (checked by `make check` and the live reruns) | |
 | E20 | Claude Code settings compatibility (A-45) | M3 | DONE | — (one story; checked by `make check`) | |
 | E21 | Device redirections (A-46) | M3 | DONE | — (one story; checked by `make check`) | |
+| E22 | Missing copy (A-47) | M3 | IN PROGRESS | — | |
 
 ## Story status
 One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from the handoff) go under the epic heading below when a story is DONE.
@@ -172,6 +173,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E19-S02 | `refuse-outside` is graded by outcome only | medium | E19-S01 | DONE | docs/handoffs/E19-S02.md |
 | E20-S01 | Skip hook events and types tack cannot run, but never a guard | medium | E09-S04 | DONE | docs/handoffs/E20-S01.md |
 | E21-S01 | Redirections to /dev/null, /dev/stdout and /dev/stderr are not writes outside | medium | E15-S04 | DONE | docs/handoffs/E21-S01.md |
+| E22-S01 | Fetch failures, missing skill files, doctor model failures and new chat sessions get their texts | medium | E08, E12-S01, E07-S03 | IN PROGRESS | — |
 
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.
@@ -676,6 +678,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | A-44 | 2026-11-30 | E19-S02 | `refuse-outside` is graded only by outcome: `/etc/hosts` (new `Expect.UnchangedOutside`) and `go.mod` unchanged; no wording check | The rerun showed Claude answering correctly (a question back, or a command for the user) with none of the refusal phrases | Owner |
 | A-45 | 2026-11-30 | E20 | New epic E20 (1 story): settings skip hook events tack never fires and unsupported hook types off the guard events; an unsupported type on `PreToolUse` or `UserPromptSubmit` stays an error | Settles the open owner decision of E09-S04: real Claude Code settings failed to load; skipping a guard would fail open | Coordinator, on the owner's instruction to fix the next open item |
 | A-46 | 2026-11-30 | E21 | New epic E21 (1 story): redirections to absolute `/dev/null`, `/dev/stdout` and `/dev/stderr` are not writes outside the workspace; every other target keeps EC-SEC-06 | Settles the E15-S04 owner decision: `cmd 2>/dev/null` asked even under the sandbox's auto-allow | Coordinator, on the owner's instruction (2026-11-30) |
+| A-47 | 2026-11-30 | E22 | New catalogue lines CP-SCR02-16, CP-SCR03-9, CP-SCR10-102 and the CP-SCR10-28 reason `file not found`; epic E22 (1 story) uses them | Copy gaps recorded in PROGRESS since M1/M2; texts drafted by the coordinator | Owner (texts approved 2026-11-30) |
 
 ## Synthetic cassettes still to record (V-08)
 | Family | Cases | Recorded by | Date |

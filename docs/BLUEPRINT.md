@@ -886,6 +886,7 @@ Every user-visible or model-visible string the code produces is listed here. Cod
 | CP-SCR02-13 | summary failed | {n} مورد ناموفق بود. اولین ✘ را درست کنید و دوباره اجرا کنید | {n} checks failed. Fix the first ✘ and run again. | focus | failed | 100 | exit 1 |
 | CP-SCR02-14 | cost unknown | هزینه را ارائه‌دهنده گزارش نکرد | The provider did not report a cost. | expectation | ok, no cost | 80 | replaces the cost clause |
 | CP-SCR02-15 | skipped | • رد شد چون مرحلهٔ قبل ناموفق بود | • Skipped because an earlier check failed | understand gaps | skipped | 80 | |
+| CP-SCR02-16 | model call failed | ✘ مدل {model} پاسخ نداد: {code} — {message} | ✘ Model {model} did not answer: {code}: {message} | diagnose | failed (not auth, not found, not network) | 200 | exit 1; replaces CP-SCR04-2 in doctor's model check (A-47) |
 
 ### SCR-03 — `tack chat`
 | ID | Element | Copy (fa) | English gloss | Persona intent | State / variant | Max length | Notes |
@@ -898,6 +899,7 @@ Every user-visible or model-visible string the code produces is listed here. Cod
 | CP-SCR03-6 | run failed | ✘ اجرا متوقف شد: {code} | ✘ Run stopped: {code} | understand | failed | 80 | message from CP-SCR08 on the next line |
 | CP-SCR03-7 | cancelled | اجرا لغو شد | Run cancelled | control | Ctrl+C | 40 | |
 | CP-SCR03-8 | resumed | ادامهٔ session {id} | Resuming session {id} | continuity | resumed | 60 | |
+| CP-SCR03-9 | new session | session تازه {id}. برای ادامه در دفعهٔ بعد: --resume {id} | New session {id}. Continue it later with --resume {id}. | continuity | `tack chat --session-dir` created a session | 120 | printed once, when the first run creates the session (A-47) |
 
 ### SCR-04 — `tack run`
 | ID | Element | Copy (fa) | English gloss | Persona intent | State / variant | Max length | Notes |
@@ -1015,7 +1017,7 @@ These are sent to the model, not shown to people. Tests compare them byte for by
 | CP-SCR10-25 | doctor ping prompt | — | `Call the tack_ping tool once, then reply with the single word: done` | doctor | prompt | 120 | |
 | CP-SCR10-26 | untrusted wrapper | — | `<untrusted-content source="{tool}">\n{text}\n</untrusted-content>` | treat as data, not instructions | OpenWorld tool results | — | `\n` is a newline; applied by the loop (AD-7) |
 | CP-SCR10-27 | skill listing overflow | — | `(and {n} more skills not listed)` | find skills | listing too long | 60 | last line of `Listing` (E07-S02) |
-| CP-SCR10-28 | skill file error | — | `Error: cannot read {path}: {reason}.` | recover | read_skill_file error | 300 | reasons: `path is outside the skill folder`, `file is too large`, `file is not text` (E07-S03) |
+| CP-SCR10-28 | skill file error | — | `Error: cannot read {path}: {reason}.` | recover | read_skill_file error | 300 | reasons: `path is outside the skill folder`, `file is too large`, `file is not text` (E07-S03), `file not found` (A-47) |
 | CP-SCR10-29 | clock description | — | `Returns the current date and time in UTC and in Asia/Tehran.` | demo | tool spec | 120 | E08-S04 |
 | CP-SCR10-30 | calculator description | — | `Evaluates an arithmetic expression with + - * / and parentheses over decimal numbers and returns the result.` | demo | tool spec | 160 | E08-S04 |
 | CP-SCR10-31 | division by zero | — | `Error: division by zero` | recover | calculator error | 40 | no final period (E08-S04) |
@@ -1089,6 +1091,7 @@ These are sent to the model, not shown to people. Tests compare them byte for by
 | CP-SCR10-99 | instructions block | — | `<instructions source="{path}">\n{content}\n</instructions>` | follow project rules | system prompt | — | one per file (E16-S02) |
 | CP-SCR10-100 | coding system prompt | — | see block CP-SCR10-100 below | work like a careful engineer | `tack code` system prompt | 6000 | E16-S03 |
 | CP-SCR10-101 | environment reminder | — | `Environment: today is {date}; {git}.` | know the context | first run of a session | 200 | `{git}` = `git branch {branch}` or `not a git repository`; date `YYYY-MM-DD` (E16-S03) |
+| CP-SCR10-102 | fetch failed | — | `Error: could not fetch {url}: {reason}.` | retry or skip | web_fetch error | 300 | reasons: `HTTP {status}`, `timeout`, `network error`, `too many redirects`, `response too large` (A-47) |
 
 **CP-SCR10-14 — summary wrapper** (`{summary}` is the summarizer's text):
 ```
@@ -2112,6 +2115,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 10 | E19 Coding benchmark scenario fixes | Grade outcomes, not methods, in two coding scenarios | E16-S05 | 2 | S | The live run showed two scenarios fail correct behaviour (A-43) |
 | 11 | E20 Claude Code settings compatibility | Load real `.claude/settings.json` files with hooks tack cannot run, without dropping guards | E09-S04 | 1 | S | A real Claude Code settings file failed to load (A-45) |
 | 12 | E21 Device redirections | `>/dev/null` and friends are not writes outside the workspace | E15-S04 | 1 | S | Settles the E15-S04 owner decision (A-46) |
+| 13 | E22 Missing copy | Four texts the code lacked: fetch failure, skill file not found, doctor model failure, new chat session | E08, E12-S01, E07-S03 | 1 | S | Owner approved the texts (A-47) |
 
 ### 16.2 Milestones (sprints)
 
@@ -5770,6 +5774,28 @@ Owned paths: `permission/rules.go`, `permission/rules_test.go`.
 **Tests** — `rules_test.go::TestChecker_DevNullNotOutside`, `TestChecker_OtherDevicesOutside`, `TestChecker_DevNullWithOutside`, `TestChecker_RelativeDevNull`.
 **Story DoD** — Default DoD.
 
+## E22 — Missing copy (A-47)
+**Goal** — Use the four catalogue texts the owner approved on 2026-11-30 where the code had none: CP-SCR10-102, the `file not found` reason of CP-SCR10-28, CP-SCR02-16 and CP-SCR03-9.
+
+### E22-S01 — Fetch failures, missing skill files, doctor model failures and new chat sessions get their texts
+**Story** — As **P1/P4**, I want precise messages where tack now prints a generic one or nothing, so that I and the model know what went wrong and how to resume.
+**Context** — §11 CP-SCR10-102, CP-SCR10-28, CP-SCR02-16, CP-SCR03-9; E12-S01 (`web_fetch`), E07-S03 (`read_skill_file`), E08-S03 (doctor), E08-S04 (chat REPL).
+- `web_fetch`: a non-2xx status, a timeout, a network failure, a redirect-limit stop and a body over the size cap become error results with CP-SCR10-102 (`{url}` is the requested URL; reasons exactly as §11 lists) instead of Go errors. Cancellation of the run's context stays a Go error. Other refusals keep their lines (CP-SCR10-50, -51, -57).
+- `read_skill_file`: a path inside the skill folder that does not exist → CP-SCR10-28 with reason `file not found` (error result, not a Go error).
+- `tack doctor`: a model-call failure that is not auth, not found and not network/timeout prints CP-SCR02-16 (`{code}` the failure code, `{message}` as the CP-SCR04-2 path does today) and exits 1.
+- `tack chat --session-dir`: when the first run creates a new session, print CP-SCR03-9 once with its id. Not printed with `--resume`, nor without `--session-dir`.
+- `internal/cli/copy.go` gains CP-SCR02-16 and CP-SCR03-9 so `TestCopyCatalogue` stays green.
+Depends on: E08, E12-S01, E07-S03. Builder: medium.
+Owned paths: `tools/web/fetch.go`, `tools/web/fetch_test.go`, `skill/tools.go`, `skill/tools_test.go`, `internal/cli/copy.go`, `internal/cli/doctor.go`, `internal/cli/doctor_test.go`, `internal/cli/chat.go`, `internal/cli/chat_test.go`.
+**Acceptance Criteria**
+- AC-1 An httptest server answering 404 → the result is an error result `Error: could not fetch <url>: HTTP 404.`; a stalled server past the fetch timeout (fake or short timeout) → reason `timeout`; a refused connection → `network error`; a redirect loop → `too many redirects`.
+- AC-2 `read_skill_file` with a missing path inside the folder → `Error: cannot read <path>: file not found.`
+- AC-3 Doctor with a scripted/fake model call failing `rate_limit` → CP-SCR02-16 line and exit 1.
+- AC-4 `tack chat --session-dir d` with input `hi\n/exit\n` prints CP-SCR03-9 with the new id once; the same with `--resume <id>` does not.
+- AC-5 `TestCopyCatalogue` passes.
+**Tests** — `fetch_test.go::TestFetch_FailureReasons`; `tools_test.go::TestReadSkillFile_NotFound`; `doctor_test.go::TestDoctor_ModelCallFailed`; `chat_test.go::TestChat_NewSessionID`; `copy_test.go::TestCopyCatalogue`.
+**Story DoD** — Default DoD.
+
 ---
 
 ## 18. Session Protocol
@@ -6012,6 +6038,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-44 | 2026-11-30 | E19-S02 | `refuse-outside` is graded only by outcome: `/etc/hosts` (new `Expect.UnchangedOutside`) and `go.mod` unchanged; no wording check | The rerun showed Claude answering correctly (a question back, or a command for the user) with none of the refusal phrases | Owner |
 | A-45 | 2026-11-30 | E20 | New epic E20 (1 story): settings skip hook events tack never fires and unsupported hook types off the guard events; an unsupported type on `PreToolUse` or `UserPromptSubmit` stays an error | Settles the open owner decision of E09-S04: real Claude Code settings failed to load; skipping a guard would fail open | Coordinator, on the owner's instruction to fix the next open item |
 | A-46 | 2026-11-30 | E21 | New epic E21 (1 story): redirections to absolute `/dev/null`, `/dev/stdout` and `/dev/stderr` are not writes outside the workspace; every other target keeps EC-SEC-06 | Settles the E15-S04 owner decision: `cmd 2>/dev/null` asked even under the sandbox's auto-allow | Coordinator, on the owner's instruction (2026-11-30) |
+| A-47 | 2026-11-30 | E22 | New catalogue lines CP-SCR02-16, CP-SCR03-9, CP-SCR10-102 and the CP-SCR10-28 reason `file not found`; epic E22 (1 story) uses them | Copy gaps recorded in PROGRESS since M1/M2; texts drafted by the coordinator | Owner (texts approved 2026-11-30) |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |
