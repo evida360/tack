@@ -2119,6 +2119,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 14 | E23 Bidi controls in model ids | `tack models --remote` also drops bidi embedding, override and isolate characters | E18-S02 | 1 | S | Follow-up of E18-S02 (A-48) |
 | 15 | E24 Ignore files of extra workspace directories | Glob and Grep below an `--add-dir` directory honour that directory's ignore files | E17-S02 | 1 | S | Follow-up of E17-S02 (A-49) |
 | 16 | E25 Rule names and a flaky test | Claude Code tool names in permission rules; a deterministic MCP reconnect test | E09-S02, E11-S02 | 2 | S | Open items after M3 (A-50) |
+| 17 | E26 Doctor behind a proxy | Doctor's network check goes through the same proxy as the providers | E08-S03 | 1 | S | False network failures behind a proxy (A-51) |
 
 ### 16.2 Milestones (sprints)
 
@@ -5864,6 +5865,25 @@ Owned paths: `mcpclient/manager_test.go`, `mcpclient/manager.go`, `mcpclient/cli
 **Tests** — `manager_test.go::TestReconnectOnce` (fixed); a new test if the cause is in the code.
 **Story DoD** — Default DoD.
 
+## E26 — Doctor behind a proxy (A-51)
+**Goal** — `tack doctor`'s network check reaches the provider the way the providers do: through `HTTPS_PROXY`/`HTTP_PROXY` (honouring `NO_PROXY`) when set. Today it dials the host directly, so behind a proxy it reports CP-SCR02-5 and skips every later check while tack itself works. Decided by the coordinator on the owner's instruction (2026-11-30).
+
+### E26-S01 — The network check uses the proxy from the environment
+**Story** — As **P1** (often behind a proxy or VPN), I want `tack doctor` to tell me the truth about reachability, so that it does not send me to fix a network that works.
+**Context** — E08-S03 (`checkNetwork`, CP-SCR02-4/5, EC-NET-01, EC-IR-01), `provider/*/config.go` (`Proxy: http.ProxyFromEnvironment`).
+- `checkNetwork` sends one `HEAD` request to the base URL through an `http.Transport` whose proxy is `httpproxy.FromEnvironment().ProxyFunc()` (`golang.org/x/net/http/httpproxy`, read at call time so tests can set the variables), with the same `networkTimeout`. Any HTTP response, whatever its status, counts as reached (CP-SCR02-4 with the elapsed ms); an error prints CP-SCR02-5 with the error text, as today. `{host}` stays the target host.
+- Without proxy variables the behaviour is as before (a direct connection and TLS handshake to the host).
+- `golang.org/x/net` becomes a direct requirement at the version already in `go.mod` (v0.62.0); no new module.
+Depends on: E08-S03. Builder: medium.
+Owned paths: `internal/cli/doctor.go`, `internal/cli/doctor_test.go`, `go.mod`, `go.sum`.
+**Acceptance Criteria**
+- AC-1 Base URL `http://api.example.test` (a name that does not resolve) with `HTTP_PROXY` pointing at an httptest proxy that answers 200: the check prints CP-SCR02-4 for `api.example.test`, and the proxy saw a request for that host.
+- AC-2 The same with `NO_PROXY=api.example.test` → CP-SCR02-5 (direct, unresolvable).
+- AC-3 Without proxy variables, a reachable httptest base URL → CP-SCR02-4; a closed port → CP-SCR02-5 (existing tests still pass).
+- AC-4 A 401 or 404 from the base URL still counts as reached.
+**Tests** — `doctor_test.go::TestDoctor_NetworkThroughProxy`, `TestDoctor_NetworkNoProxy`, `TestDoctor_NetworkAnyStatus`.
+**Story DoD** — Default DoD.
+
 ---
 
 ## 18. Session Protocol
@@ -6110,6 +6130,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-48 | 2026-11-30 | E23 | New epic E23 (1 story): `tack models --remote` also drops the bidi embedding, override and isolate characters U+202A–U+202E and U+2066–U+2069, keeping ZWNJ, ZWJ, LRM and RLM | E18-S02 follow-up: bidi controls could disguise one id as another | Coordinator, on the owner's instruction (2026-11-30) |
 | A-49 | 2026-11-30 | E24 | New epic E24 (1 story): a walk below an extra workspace directory loads that directory's `.git/info/exclude` and `.gitignore` chain, as for Root | E17-S02 follow-up | Coordinator, on the owner's instruction (2026-11-30) |
 | A-50 | 2026-11-30 | E25 | New epic E25 (2 stories): permission rules accept Claude Code's tool names through an alias table (Agent/Task, WebFetch, WebSearch, Skill, TodoWrite, AskUserQuestion, Enter/ExitPlanMode); `TestReconnectOnce` made deterministic at its root cause; E25-S02 may edit E11-S02's test | Rules written for Claude Code silently matched nothing; the MCP test flaked under load | Coordinator, on the owner's instruction (2026-11-30) |
+| A-51 | 2026-11-30 | E26 | New epic E26 (1 story): doctor's network check is a HEAD request through the environment's proxy (x/net/http/httpproxy, already in the module graph, now direct) | Behind a proxy doctor reported the network as down and skipped its checks, while the providers (ProxyFromEnvironment) worked | Coordinator, on the owner's instruction (2026-11-30) |
 | A-33 | 2026-11-29 | E10-S03 | E10-S03 also marks the agent tool OpenWorld when any definition can reach an open-world tool (an empty allowlist inherits the parent's tools), so the loop wraps a child's answer as untrusted content (CP-SCR10-26) | Security follow-up raised by the E10-S01 builder | Coordinator (security) |
 | A-34 | 2026-11-29 | E12-S01 | Indirect `golang.org/x/net` raised to v0.62.0 (GO-2026-6866, GO-2026-6860 reachable through html-to-markdown v2.5.2); the SSRF guard also blocks 224.0.0.0/4, 240.0.0.0/4, ff00::/8 and NAT64 64:ff9b::/96, 64:ff9b:1::/48 (coordinator hardening, with tests) | govulncheck; NAT64 maps to internal IPv4 on NAT64 networks | Coordinator (security) |
 | A-R33 | 2026-12-01 | E09-S02 (review M2-A-1, M2-F-1) | Bash deny patterns also match through wrappers (`command`, `builtin`, `exec`, `env`, `nice`, `nohup`, `time`, `timeout`, `sudo`, `xargs`, `doas`, `stdbuf`, `setsid`, `ionice`, `taskset`, `chroot`, `nsenter`, `busybox`), through a command path (its base name), through `sh`/`bash`/`zsh`/`dash -c` and `eval` scripts (4 levels), through `find -exec`/`-execdir`/`-ok`/`-okdir` (and `find -delete` as `rm`), and through ANSI-C quoting. While Bash deny patterns exist, a command word that is not a plain word is denied in every mode with the reason "the command name is not a plain word, so the deny rules cannot be checked" (m3 refines this to ask or deny by mode) | `command rm -rf /` passed a deny `Bash(rm *)`; in bypass mode it was allowed (M2-A-1) | Coordinator (review) |
