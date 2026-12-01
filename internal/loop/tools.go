@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -227,6 +228,9 @@ func (r *run) callTool(c *call) {
 	case ctx.Err() == context.DeadlineExceeded && r.ctx.Err() == nil:
 		seconds := int((r.cfg.ToolTimeout + time.Second - 1) / time.Second)
 		c.res, c.synthetic = tool.ErrorResult(fmt.Sprintf(TextToolTimeout, seconds)), true
+	case errors.Is(err, tool.ErrInvalidInput):
+		_, decoder, _ := strings.Cut(err.Error(), "decode input: ")
+		c.res, c.synthetic = tool.ErrorResult(fmt.Sprintf(TextInvalidInput, decoder)), true
 	case err != nil:
 		r.cfg.Logger.Warn("tack.tool.error", "run_id", r.id, "tool", c.use.Name, "call_id", c.use.ID)
 		c.res, c.synthetic = tool.ErrorResult(TextToolCrashed), true

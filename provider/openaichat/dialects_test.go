@@ -151,6 +151,31 @@ func TestOpenRouter_CacheControl(t *testing.T) {
 	mustNotContain(t, body(t, p, req), "cache_control")
 }
 
+func TestOpenRouter_CacheControlToolRoundTrip(t *testing.T) {
+	// ENGINE-3 / PROVIDERS-2: a marked tool result and a marked assistant text keep their
+	// cache_control, so OpenRouter Claude caches the history of a tool loop.
+	explicit := caps(func(c *llm.Capabilities) { c.Cache = llm.CacheExplicit })
+	marked := resultBlock("t2", "sunny")
+	marked.CacheBreakpoint = true
+	text := llm.TextBlock("checking")
+	text.CacheBreakpoint = true
+	req := llm.Request{
+		System: "S", SystemCacheBreakpoint: true,
+		Messages: []llm.Message{
+			llm.UserMessage(llm.TextBlock("weather?")),
+			llm.AssistantMessage(text, toolBlock("t1", "get_time", `{}`), toolBlock("t2", "get_weather", `{"city":"تهران"}`)),
+			llm.UserMessage(resultBlock("t1", "12:00"), marked),
+		},
+	}
+	p := dialectProvider(t, DialectOpenRouter, explicit, nil, nil)
+	if got, want := body(t, p, req), string(golden(t, "openrouter_cache_tool_round_trip.golden.json")); got != want {
+		t.Errorf("body mismatch\n got: %s\nwant: %s", got, want)
+	}
+	// Without explicit caching the same history is sent as plain strings.
+	p = dialectProvider(t, DialectOpenRouter, caps(nil), nil, nil)
+	mustNotContain(t, body(t, p, req), "cache_control", `"content":[`)
+}
+
 func TestVLLM_TemplateThinking(t *testing.T) {
 	// E02-S04 AC-5
 	c := caps(func(c *llm.Capabilities) {
@@ -246,5 +271,79 @@ func TestOpenRouter_WebSearchStream(t *testing.T) {
 	)
 	if diff := cmp.Diff(want, resp.Message); diff != "" {
 		t.Errorf("message (-want +got):\n%s", diff)
+	}
+}
+
+func TestOpenRouter_ReasoningDetailsByIndexAndType(t *testing.T) {
+	// A-R01 (PROVIDERS-1): the live openrouter-gemini stream sends a reasoning.text item and a
+	// reasoning.encrypted item that share index 0; they stay two items, the encrypted one byte-equal.
+	data, err := os.ReadFile("testdata/cassettes/openrouter-gemini/reasoning_stream.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Interactions []struct {
+			Response struct {
+				Body string `json:"body"`
+			} `json:"response"`
+		} `json:"interactions"`
+	}
+	if err := json.Unmarshal(data, &c); err != nil {
+		t.Fatal(err)
+	}
+	sse := c.Interactions[0].Response.Body
+	var sent string
+	for _, line := range strings.Split(sse, "\n") {
+		if i := strings.Index(line, `{"type":"reasoning.encrypted"`); i >= 0 {
+			rest := line[i:]
+			sent = rest[:strings.Index(rest, "}")+1]
+		}
+	}
+	if sent == "" {
+		t.Fatal("cassette has no reasoning.encrypted item")
+	}
+	p := serve(t, func(w http.ResponseWriter, r *http.Request) { writeSSE(w, sse) },
+		func(c *Config) { c.Name, c.Dialect = "openrouter", DialectOpenRouter })
+	req := llm.Request{Model: "m", Messages: []llm.Message{llm.UserMessage(llm.TextBlock("q"))}}
+	resp, err := p.Stream(t.Context(), req, func(llm.StreamEvent) {})
+	if err != nil {
+		t.Fatalf("Stream = %v, want nil", err)
+	}
+	var items []json.RawMessage
+	for _, b := range resp.Message.Blocks {
+		if b.Kind == llm.KindReasoning {
+			if err := json.Unmarshal(b.Reasoning.Opaque, &items); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(items) != 2 {
+		t.Fatalf("reasoning_details items = %d (%s), want 2", len(items), items)
+	}
+	if !strings.Contains(string(items[0]), `"type":"reasoning.text"`) || strings.Contains(string(items[0]), `"data"`) {
+		t.Errorf("item 0 = %s, want the reasoning.text item without data", items[0])
+	}
+	if string(items[1]) != sent {
+		t.Errorf("item 1 = %s, want the received %s", items[1], sent)
+	}
+}
+
+func TestOpenRouter_ReasoningDetailsNeverConcatenatesData(t *testing.T) {
+	// A-R01 (PROVIDERS-1)
+	var m detailsMerger
+	for _, item := range []string{
+		`{"index":0,"type":"reasoning.encrypted","data":"QQ"}`,
+		`{"index":0,"type":"reasoning.encrypted","data":"Qg"}`,
+		`{"index":0,"type":"reasoning.summary","summary":"s"}`,
+		`{"index":0,"type":"reasoning.summary","summary":"t"}`,
+	} {
+		if err := m.add(json.RawMessage(item)); err != nil {
+			t.Fatalf("add(%s) = %v, want nil", item, err)
+		}
+	}
+	want := `[{"index":0,"type":"reasoning.encrypted","data":"QQ"},{"index":0,"type":"reasoning.encrypted","data":"Qg"},` +
+		`{"index":0,"type":"reasoning.summary","summary":"st"}]`
+	if got := string(m.opaque()); got != want {
+		t.Errorf("opaque = %s, want %s", got, want)
 	}
 }

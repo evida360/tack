@@ -12,7 +12,7 @@ import (
 // when the run completed successfully. The call's context comes from r.ctx, which Run derived
 // from the caller's context (C.13), so contextcheck skips this function.
 //
-//nolint:contextcheck // r.ctx is derived from Run's ctx
+//nolint:contextcheck // r.ctx is derived from Run's ctx [E04-S02]
 func (r *run) turn() (done bool, f *core.Failure) {
 	if r.turns >= r.budget.MaxTurns {
 		return false, &core.Failure{Code: core.FailMaxTurns, Message: MsgMaxTurns}
@@ -43,7 +43,7 @@ func (r *run) turn() (done bool, f *core.Failure) {
 		}
 		return false, &core.Failure{Code: core.FailRefused, Message: text}
 	}
-	msg := bind(resp.Message, r.binding)
+	msg := compactInputs(bind(resp.Message, r.binding))
 	if f := r.appendMessage(msg, resp.Provider, resp.Model, &resp.Usage); f != nil {
 		return false, f
 	}

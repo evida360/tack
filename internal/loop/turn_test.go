@@ -185,7 +185,7 @@ func TestTurn_InvalidInput(t *testing.T) {
 	for _, tt := range []struct{ name, input, want string }{
 		{"missing property", "{}", ""},
 		// EC-INT-03, EC-INT-07: invalid JSON is quoted, at most 500 characters of it.
-		{"invalid JSON", `{"city": "Teh`, `; input: {"city": "Teh`}, //nolint:misspell // truncated JSON on purpose
+		{"invalid JSON", `{"city": "Teh`, `; input: {"city": "Teh`}, //nolint:misspell // truncated JSON on purpose [E04-S02]
 		{"long invalid JSON", `{"city": "` + strings.Repeat("ت", 600), `; input: {"city": "` + strings.Repeat("ت", 490)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

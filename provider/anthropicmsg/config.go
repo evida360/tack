@@ -59,11 +59,7 @@ func New(cfg Config) (*Provider, error) {
 		cfg.Name = kind
 	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = &http.Client{Transport: &http.Transport{
-			Proxy:               http.ProxyFromEnvironment,
-			DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
-			TLSHandshakeTimeout: dialTimeout,
-		}}
+		cfg.HTTPClient = &http.Client{Transport: newTransport()}
 	}
 	if cfg.Profiles == nil {
 		r, err := models.Default()
@@ -111,6 +107,23 @@ func clientOptions(cfg Config) []option.RequestOption {
 
 // Name returns cfg.Name.
 func (p *Provider) Name() string { return p.cfg.Name }
+
+// newTransport builds the default transport: a clone of http.DefaultTransport with HTTP/2, 32 idle
+// connections per host (many concurrent runs share one endpoint) and the 30 s dial and TLS timeouts.
+func newTransport() *http.Transport {
+	tr, ok := http.DefaultTransport.(*http.Transport)
+	if ok {
+		tr = tr.Clone()
+	} else {
+		tr = &http.Transport{Proxy: http.ProxyFromEnvironment}
+	}
+	tr.DialContext = (&net.Dialer{Timeout: dialTimeout, KeepAlive: dialTimeout}).DialContext
+	tr.TLSHandshakeTimeout = dialTimeout
+	tr.ForceAttemptHTTP2 = true
+	tr.MaxIdleConnsPerHost = 32
+	tr.IdleConnTimeout = 90 * time.Second
+	return tr
+}
 
 // Kind returns "anthropicmsg", the wire kind used to look up model profiles.
 func (p *Provider) Kind() string { return kind }

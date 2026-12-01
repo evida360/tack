@@ -3,10 +3,15 @@ package tool
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/evida360/tack/schema"
 )
+
+// ErrInvalidInput is wrapped by the error of a typed tool whose input does not decode into its In
+// type. The loop answers it with the invalid-input text (CP-SCR10-2), not "failed unexpectedly".
+var ErrInvalidInput = errors.New("tool: invalid input")
 
 type options struct {
 	annotations Annotations
@@ -28,7 +33,7 @@ func WithSchema(raw json.RawMessage) Option { return func(o *options) { o.schema
 
 // New builds a tool from a typed function. The input schema is inferred from In
 // with schema.Infer unless WithSchema overrides it. Call decodes call.Input into
-// In with json.Unmarshal; a decoding error is returned to the loop.
+// In with json.Unmarshal; a decoding error wraps ErrInvalidInput and is returned to the loop.
 func New[In any](name, description string,
 	fn func(ctx context.Context, in In, call Call) (Result, error),
 	opts ...Option) (Tool, error) {
@@ -54,7 +59,7 @@ func New[In any](name, description string,
 	return NewRaw(spec, func(ctx context.Context, call Call) (Result, error) {
 		var v In
 		if err := json.Unmarshal(call.Input, &v); err != nil {
-			return Result{}, fmt.Errorf("tool %s: decode input: %w", name, err)
+			return Result{}, fmt.Errorf("%w: tool %s: decode input: %w", ErrInvalidInput, name, err)
 		}
 		return fn(ctx, v, call)
 	})

@@ -58,7 +58,7 @@ func TestWorstOfThree(t *testing.T) {
 	sc := eval.Scenario{ID: "c1", Input: "q", Expect: eval.Expect{FinalContains: []string{"right"}}}
 
 	t.Run("a failing second rep fails the case", func(t *testing.T) {
-		res := run(t, []eval.Scenario{sc}, textTarget("right", "wrong", "right"), eval.Config{Reps: 3, Concurrency: 1})
+		res := run(t, []eval.Scenario{sc}, textTarget("right", "wrong", "right"), eval.Config{Reps: 3, Concurrency: 1, AllReps: true})
 		c := res.Cases[0]
 		if c.Passed || len(c.Reps) != 3 {
 			t.Fatalf("case = %+v, want failed with 3 reps", c)
@@ -79,6 +79,26 @@ func TestWorstOfThree(t *testing.T) {
 			t.Fatalf("done %d cap %v", res.Done, res.CapReached)
 		}
 	})
+}
+
+func TestRun_StopsAtFirstFailingRep(t *testing.T) {
+	// M-P07 (SURFACE-7, A-R05): the default stops a case at its first failing rep; AllReps runs them all
+	sc := eval.Scenario{ID: "c1", Input: "q", Expect: eval.Expect{FinalContains: []string{"right"}}}
+	var calls atomic.Int32
+	target := eval.Target{Name: "fake", Model: "m", Provider: func(eval.Scenario) (llm.Provider, error) {
+		calls.Add(1)
+		return tacktest.NewScriptedProvider(tacktest.TextStep("wrong")), nil
+	}}
+	res := run(t, []eval.Scenario{sc}, target, eval.Config{Reps: 3, Concurrency: 1})
+	if c := res.Cases[0]; c.Passed || len(c.Reps) != 1 || !strings.Contains(c.Reason, "rep 1") || calls.Load() != 1 {
+		t.Fatalf("case = %+v with %d provider calls, want a failed case with exactly one rep and call", c, calls.Load())
+	}
+
+	calls.Store(0)
+	res = run(t, []eval.Scenario{sc}, target, eval.Config{Reps: 3, Concurrency: 1, AllReps: true})
+	if c := res.Cases[0]; len(c.Reps) != 3 || calls.Load() != 3 {
+		t.Fatalf("AllReps: %d reps, %d calls, want 3 and 3", len(c.Reps), calls.Load())
+	}
 }
 
 func TestCostCap(t *testing.T) {
@@ -110,6 +130,37 @@ func TestCostCap(t *testing.T) {
 	res = run(t, scs, scriptedTarget(), eval.Config{Reps: 1})
 	if res.Done != 4 || res.Cases[0].Scenario != "a" || res.Cases[3].Scenario != "d" {
 		t.Fatalf("parallel run: done %d first %s last %s", res.Done, res.Cases[0].Scenario, res.Cases[3].Scenario)
+	}
+}
+
+func TestCostCap_UnknownCostStopsScheduling(t *testing.T) {
+	// M-P03 (SURFACE-3): a finished case with unknown cost stops scheduling when a cap is set
+	var scs []eval.Scenario
+	for _, id := range []string{"a", "b", "c"} {
+		scs = append(scs, eval.Scenario{
+			ID: id, Input: "q", Scripted: []eval.ScriptedStep{{Text: "ok"}},
+			Expect: eval.Expect{FinalContains: []string{"ok"}},
+		})
+	}
+	res := run(t, scs, scriptedTarget(), eval.Config{Reps: 1, MaxUSD: 1, Concurrency: 1})
+	if !res.CapReached || !res.UnknownCost || res.Done != 1 {
+		t.Fatalf("done %d cap %v unknown %v, want 1 done, cap reached, unknown cost", res.Done, res.CapReached, res.UnknownCost)
+	}
+	if res.Cases[0].CostKnown {
+		t.Fatalf("case CostKnown = true, want false")
+	}
+	rep := eval.BuildReport(res)
+	if rep.Models[0].CostKnown || !strings.Contains(rep.Markdown(), "| ? |") {
+		t.Fatalf("report cost known = %v, markdown:\n%s", rep.Models[0].CostKnown, rep.Markdown())
+	}
+	js, _ := rep.JSON()
+	if !strings.Contains(string(js), `"costKnown": false`) {
+		t.Fatalf("report.json lacks costKnown:\n%s", js)
+	}
+
+	res = run(t, scs, scriptedTarget(), eval.Config{Reps: 1, Concurrency: 1})
+	if res.CapReached || res.Done != 3 {
+		t.Fatalf("without a cap: done %d cap %v, want 3 and false", res.Done, res.CapReached)
 	}
 }
 

@@ -167,7 +167,10 @@ func (r *run) begin() *core.Failure {
 	if f := r.persistRunStart(); f != nil {
 		return f
 	}
-	if f := r.appendUser(llm.UserMessage(append(repair, r.req.Input...)...)); f != nil {
+	// The blocks are a copy; host cache breakpoints are cleared so they are never stored (ENGINE-2).
+	repair = append(repair, r.req.Input...)
+	clearMarks(repair)
+	if f := r.appendUser(llm.UserMessage(repair...)); f != nil {
 		return f
 	}
 	r.em.send(coreEvent(core.EventStarted, r.turns, func(ev *core.Event) { ev.Model = r.model }))

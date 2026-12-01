@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/evida360/tack/llm"
@@ -93,6 +94,140 @@ func TestRun_TextMode(t *testing.T) {
 	}
 	if got := p.Requests()[0].Messages[0].Text(); got != "say hi" {
 		t.Fatalf("model got %q, want the trimmed stdin", got)
+	}
+}
+
+func TestRun_JSONInvalidToolInput(t *testing.T) {
+	// M-P02 (SURFACE-1): every --json line parses and the last one is the outcome
+	p := tacktest.NewScriptedProvider(
+		tacktest.ToolStep(tacktest.Use("c1", "calculator", `{"expression":"1+`)),
+		tacktest.TextStep("done"),
+	)
+	code, stdout, stderr := runRunCapture(t, p, "", "--json", "hi")
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q", code, stderr)
+	}
+	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	for i, l := range lines {
+		var v map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(l), &v); err != nil {
+			t.Errorf("line %d %q is not JSON: %v", i, l, err)
+		}
+	}
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, `{"outcome":`) {
+		t.Errorf("last line is not the outcome: %q", last)
+	}
+	if !strings.Contains(stdout, `"{\"expression\":\"1+"`) {
+		t.Errorf("the raw invalid input is not kept as a JSON string:\n%s", stdout)
+	}
+}
+
+func TestRun_TextModePrintsFinalTextOnly(t *testing.T) {
+	// M-P08 (SURFACE-5): narration before a tool call is not printed
+	u := tacktest.Use("c1", "calculator", `{"expression":"2+2"}`)
+	first := tacktest.Step{
+		Events: []llm.StreamEvent{
+			{Kind: llm.StreamTextDelta, Text: "Let me compute."},
+			{Kind: llm.StreamToolUseStart, Index: 1, ToolUseID: u.ID, ToolName: u.Name},
+			{Kind: llm.StreamToolInputDelta, Index: 1, ToolUseID: u.ID, Text: string(u.Input)},
+		},
+		Response: llm.Response{
+			Message:    llm.AssistantMessage(llm.TextBlock("Let me compute."), llm.Block{Kind: llm.KindToolUse, ToolUse: &u}),
+			StopReason: llm.StopToolUse,
+			Usage:      tacktest.DefaultUsage(),
+		},
+	}
+	p := tacktest.NewScriptedProvider(first, tacktest.TextStep("It is 4."))
+	code, stdout, stderr := runRunCapture(t, p, "", "what is 2+2")
+	if code != 0 || stdout != "It is 4.\n" {
+		t.Fatalf("exit %d stdout %q stderr %q, want only the final text", code, stdout, stderr)
+	}
+}
+
+func TestRun_AppliesIdleTimeout(t *testing.T) {
+	// M-P09 (SURFACE-4): the configured idleTimeout, not the 90 s default, ends a stalled model call
+	synctest.Test(t, func(t *testing.T) {
+		p := tacktest.NewScriptedProvider(tacktest.Step{Gate: make(chan struct{})}, tacktest.TextStep("ok"))
+		load := func(string) (agentEnv, error) {
+			return agentEnv{Provider: p, ProviderName: "scripted", Model: "scripted-model", IdleTimeout: 30 * time.Millisecond}, nil
+		}
+		var out, errb bytes.Buffer
+		start := time.Now()
+		code := runRun([]string{"--json", "hi"}, strings.NewReader(""), &out, &errb, load)
+		if code != 0 || !strings.Contains(out.String(), `"type":"retry"`) || time.Since(start) >= 30*time.Second {
+			t.Fatalf("exit %d after %v, stderr %q\n%s", code, time.Since(start), errb.String(), out.String())
+		}
+	})
+}
+
+func TestCommands_Help(t *testing.T) {
+	// M-P10 (SURFACE-12): --help prints CP-SCR09-1 and the flag defaults on stdout, exit 0
+	p := tacktest.NewScriptedProvider()
+	cases := map[string]struct {
+		run  func(out, errb *bytes.Buffer) int
+		flag string
+	}{
+		"run": {func(out, errb *bytes.Buffer) int {
+			return runRun([]string{"--help"}, strings.NewReader(""), out, errb, scriptedLoader(p))
+		}, "-output-schema"},
+		"chat": {func(out, errb *bytes.Buffer) int {
+			return runChat([]string{"-h"}, strings.NewReader(""), out, errb, scriptedLoader(p), chatIO{})
+		}, "-session-dir"},
+		"doctor": {func(out, errb *bytes.Buffer) int {
+			return runDoctor([]string{"--help"}, out, errb, envMap(nil), t.TempDir())
+		}, "-init"},
+		"eval": {func(out, errb *bytes.Buffer) int {
+			return runEval([]string{"--help"}, out, errb, envMap(nil), t.TempDir())
+		}, "-all-reps"},
+		"models": {func(out, errb *bytes.Buffer) int {
+			return runModels([]string{"--help"}, out, errb, nil)
+		}, "-remote"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			code := tc.run(&out, &errb)
+			if code != 0 || errb.Len() != 0 {
+				t.Fatalf("exit %d stderr %q, want 0 and empty", code, errb.String())
+			}
+			if !strings.HasPrefix(out.String(), "استفاده: tack <فرمان>") || !strings.Contains(out.String(), "Usage: tack <command> [flags]") {
+				t.Fatalf("stdout lacks CP-SCR09-1:\n%s", out.String())
+			}
+			if !strings.Contains(out.String(), tc.flag) {
+				t.Fatalf("stdout lacks the flag defaults (%s):\n%s", tc.flag, out.String())
+			}
+		})
+	}
+}
+
+func TestRun_FlagAfterTextIsRejected(t *testing.T) {
+	// M-P10: a flag after the text is Bad flag (CP-SCR09-3), not part of the input
+	p := tacktest.NewScriptedProvider()
+	code, stdout, stderr := runRunCapture(t, p, "", "hello", "--json")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "Bad flag: flag after the text: --json") {
+		t.Fatalf("exit %d stdout %q stderr %q, want 2 and CP-SCR09-3", code, stdout, stderr)
+	}
+	if len(p.Requests()) != 0 {
+		t.Fatalf("the model was called %d times", len(p.Requests()))
+	}
+	// "--" ends the flags, so text that starts with a dash is allowed
+	p = tacktest.NewScriptedProvider(tacktest.TextStep("ok"))
+	if code, _, stderr := runRunCapture(t, p, "", "--", "-5", "plus", "3"); code != 0 {
+		t.Fatalf("exit %d stderr %q, want 0 after --", code, stderr)
+	}
+}
+
+func TestChatEval_PositionalArgumentIsRejected(t *testing.T) {
+	// M-P10: `tack chat x` and `tack eval x --reps 5` must not silently ignore what follows
+	var out, errb bytes.Buffer
+	if code := runChat([]string{"x", "--resume", "id"}, strings.NewReader(""), &out, &errb, scriptedLoader(tacktest.NewScriptedProvider()), chatIO{}); code != 2 ||
+		!strings.Contains(errb.String(), "Bad flag: unexpected argument") {
+		t.Fatalf("chat: exit %d stderr %q", code, errb.String())
+	}
+	errb.Reset()
+	if code := runEval([]string{"x", "--reps", "5"}, &out, &errb, envMap(nil), t.TempDir()); code != 2 ||
+		!strings.Contains(errb.String(), "Bad flag: unexpected argument") {
+		t.Fatalf("eval: exit %d stderr %q", code, errb.String())
 	}
 }
 

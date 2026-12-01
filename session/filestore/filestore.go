@@ -213,17 +213,18 @@ func (s *Store) Append(_ context.Context, id string, expectedNextSeq int64, entr
 	if err != nil {
 		return err
 	}
+	// One line per entry. Without HTML escaping, raw JSON (tool inputs, reasoning) is stored byte for
+	// byte once it is compact (TOOLS-STATE-1). Encode writes nothing for an entry it cannot encode.
 	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
 	for i, e := range entries {
 		if want := expectedNextSeq + int64(i); e.Seq != want {
 			return fmt.Errorf("append %q: entries[%d].Seq = %d, want %d: %w", id, i, e.Seq, want, session.ErrInvalid)
 		}
-		line, err := json.Marshal(e)
-		if err != nil {
+		if err := enc.Encode(e); err != nil {
 			return fmt.Errorf("append %q: encode entries[%d]: %w: %w", id, i, err, session.ErrInvalid)
 		}
-		buf.Write(line)
-		buf.WriteByte('\n')
 	}
 	f, err := openEntries(dir, id, os.O_RDWR, syscall.LOCK_EX)
 	if err != nil {

@@ -116,7 +116,7 @@ func script(name string) []tacktest.Step {
 	case "tool_id_missing":
 		return []tacktest.Step{tacktest.ToolStep(tacktest.Use("call_0123456789abcdef", "get_weather", `{"city":"Tehran"}`))}
 	case "tool_args_invalid_json":
-		return []tacktest.Step{tacktest.ToolStep(tacktest.Use("call_1", "get_weather", `{"city": "Teh`))} //nolint:misspell // C.12 data
+		return []tacktest.Step{tacktest.ToolStep(tacktest.Use("call_1", "get_weather", `{"city": "Teh`))} //nolint:misspell // C.12 data [E01-S08]
 	case "usage_cache":
 		return []tacktest.Step{
 			answer(llm.StopEndTurn, llm.Usage{InputTokens: 5, CacheWriteTokens: 7000, OutputTokens: 1, Calls: 1}, "hello"),
@@ -435,7 +435,7 @@ func TestSuite_DetectsMismatch(t *testing.T) {
 			edit: func(s []tacktest.Step) {
 				s[0] = tacktest.ToolStep(tacktest.Use("call_1", "get_weather", `{"city": "Tehran"}`))
 			},
-			want: []string{`tool_args_invalid_json: ToolUse.Input = "{\"city\": \"Tehran\"}", want "{\"city\": \"Teh"`}}, //nolint:misspell // C.12 data
+			want: []string{`tool_args_invalid_json: ToolUse.Input = "{\"city\": \"Tehran\"}", want "{\"city\": \"Teh"`}}, //nolint:misspell // C.12 data [E01-S08]
 		{label: "cache read", name: "usage_cache",
 			edit: func(s []tacktest.Step) { s[1].Response.Usage.CacheReadTokens = 0 },
 			want: []string{`usage_cache: Usage.CacheReadTokens = 0, want > 0`}},

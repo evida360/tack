@@ -120,7 +120,7 @@ func TestConformance(t *testing.T) {
 // replayModel is the model a family's cassettes were recorded with: the first line of model.txt
 // (written by a recording run), else the family's default.
 func replayModel(dir, def string) string {
-	b, err := os.ReadFile(filepath.Join(dir, "model.txt")) //nolint:gosec // test data path
+	b, err := os.ReadFile(filepath.Join(dir, "model.txt")) //nolint:gosec // test data path [E02-S05]
 	if err != nil {
 		return def
 	}
@@ -187,7 +187,7 @@ func (f family) factory(live *liveEndpoint) providertest.Factory {
 // isSynthetic reports whether the cassette file carries "synthetic": true.
 func isSynthetic(t *testing.T, file string) bool {
 	t.Helper()
-	data, err := os.ReadFile(file) //nolint:gosec // test data path
+	data, err := os.ReadFile(file) //nolint:gosec // test data path [E02-S05]
 	if err != nil {
 		return false // a missing file is reported by the suite
 	}

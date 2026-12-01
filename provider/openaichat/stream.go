@@ -201,12 +201,17 @@ func (a *assembler) response() (llm.Response, error) {
 }
 
 // mapUsage converts wire usage; a missing usage object gives zero tokens with Calls 1 (EC-INT-04).
+// When cached + written exceeds the prompt, the cached count includes the written tokens (Gemini
+// through OpenRouter), so the read share is cached − written (A-R03).
 func mapUsage(u *chunkUsage) llm.Usage {
 	out := llm.Usage{Calls: 1}
 	if u == nil {
 		return out
 	}
 	cached, written := u.PromptDetails.CachedTokens, u.PromptDetails.CacheWriteTokens
+	if cached+written > u.PromptTokens {
+		cached = max(0, cached-written)
+	}
 	out.InputTokens = max(0, u.PromptTokens-cached-written)
 	out.CacheReadTokens = cached
 	out.CacheWriteTokens = written

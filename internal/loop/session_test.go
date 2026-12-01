@@ -16,6 +16,7 @@ import (
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/llm"
 	"github.com/evida360/tack/session"
+	"github.com/evida360/tack/session/filestore"
 	"github.com/evida360/tack/session/memstore"
 	"github.com/evida360/tack/tacktest"
 	"github.com/evida360/tack/tool"
@@ -538,6 +539,52 @@ func TestSession_RunEndAfterCancel(t *testing.T) {
 				Outcome: &session.RunSummary{FailureCode: string(core.FailAborted), Turns: 1, Usage: tt.usage}}
 			if diff := cmp.Diff(end, entries[3]); diff != "" {
 				t.Errorf("run_end (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestSession_ExactToolCallBytesAcrossResume(t *testing.T) {
+	// TOOLS-STATE-1: the loop keeps each tool input compact and unescaped, and the stores keep
+	// those bytes, so a resumed run's first request replays the call exactly as the previous run sent it.
+	fs, err := filestore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, store := range map[string]session.Store{"memstore": memstore.New(), "filestore": fs} {
+		t.Run(name, func(t *testing.T) {
+			p := tacktest.NewScriptedProvider(
+				tacktest.ToolStep(tacktest.Use("c1", "get_time", `{ "z": 1, "a": "<&>" }`)),
+				tacktest.TextStep("12:00"),
+				tacktest.TextStep("again"),
+			)
+			cfg := config(p)
+			cfg.Store = store
+			cfg.Tools = []tool.Tool{textTool(t, "get_time", "12:00")}
+			out, _, err := runOnce(t, cfg, userText("what time is it?"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resumed := userText("and now?")
+			resumed.SessionID = out.SessionID
+			if _, _, err := runOnce(t, cfg, resumed); err != nil {
+				t.Fatal(err)
+			}
+			input := func(req llm.Request) string {
+				for _, m := range req.Messages {
+					for _, u := range m.ToolUses() {
+						return string(u.Input)
+					}
+				}
+				return "no tool use"
+			}
+			reqs := p.Requests()
+			if len(reqs) != 3 {
+				t.Fatalf("requests = %d, want 3", len(reqs))
+			}
+			const want = `{"z":1,"a":"<&>"}`
+			if before, after := input(reqs[1]), input(reqs[2]); before != want || after != want {
+				t.Errorf("tool input sent %s in the first run and %s after resume, want %s both times", before, after, want)
 			}
 		})
 	}

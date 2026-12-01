@@ -65,6 +65,19 @@ func (f *fakeLLM) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = io.WriteString(w, `{"error":{"message":"model not found, key `+f.key+`"}}`)
 		return
+	case f.mode == "unknown_model_400": // OpenRouter style: a 400 that names the model id
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"error":{"message":"%s is not a valid model ID","code":400}}`, doctorModel))
+		return
+	case f.mode == "bad_url_path": // the host answers, but not at this path
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, "<html>404 page not found</html>")
+		return
+	case f.mode == "no_tools_404" && len(req.Tools) > 0: // OpenRouter style: no endpoint supports tools
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"code":404,"message":"No endpoints found that support tool use."}}`)
+		return
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -210,6 +223,39 @@ func TestE2E5_Doctor(t *testing.T) {
 		}
 		assertOrder(t, stdout, "CP-SCR02-6", "CP-SCR02-8", "CP-SCR02-11", "CP-SCR02-13")
 		assertAbsent(t, stdout, "CP-SCR02-10", "CP-SCR02-12", "CP-SCR02-14", "CP-SCR02-15")
+	})
+
+	t.Run("bad_url_path", func(t *testing.T) {
+		// M-P04 (SURFACE-2): a 404 that does not name the model is a wrong base URL, not credentials
+		f := newFakeLLM(t, "bad_url_path", key, nil)
+		code, stdout, _ := doctorRun(t, writeDoctorConfig(t, f.srv.URL+"/wrong"), key)
+		if code != 1 {
+			t.Fatalf("exit %d, want 1\n%s", code, stdout)
+		}
+		assertOrder(t, stdout, "CP-SCR02-4", "CP-SCR02-5", "CP-SCR02-15", "CP-SCR02-15", "CP-SCR02-13")
+		assertAbsent(t, stdout, "CP-SCR02-6", "CP-SCR02-8", "CP-SCR02-9", "CP-SCR02-10", "CP-SCR02-12")
+	})
+
+	t.Run("no_tools_404", func(t *testing.T) {
+		// M-P04: the model answers, then a 404 on the tool request is the tool-calling line
+		f := newFakeLLM(t, "no_tools_404", key, nil)
+		code, stdout, _ := doctorRun(t, writeDoctorConfig(t, f.srv.URL), key)
+		if code != 1 {
+			t.Fatalf("exit %d, want 1\n%s", code, stdout)
+		}
+		assertOrder(t, stdout, "CP-SCR02-6", "CP-SCR02-8", "CP-SCR02-11", "CP-SCR02-13")
+		assertAbsent(t, stdout, "CP-SCR02-9", "CP-SCR02-10", "CP-SCR02-12", "CP-SCR02-15")
+	})
+
+	t.Run("unknown_model_400", func(t *testing.T) {
+		// M-P04: a 400 that names the model id is "model not found"
+		f := newFakeLLM(t, "unknown_model_400", key, nil)
+		code, stdout, _ := doctorRun(t, writeDoctorConfig(t, f.srv.URL), key)
+		if code != 1 {
+			t.Fatalf("exit %d, want 1\n%s", code, stdout)
+		}
+		assertOrder(t, stdout, "CP-SCR02-4", "CP-SCR02-6", "CP-SCR02-9", "CP-SCR02-15", "CP-SCR02-13")
+		assertAbsent(t, stdout, "CP-SCR02-8", "CP-SCR02-10", "CP-SCR02-12", "CP-SCR04-2")
 	})
 
 	t.Run("unreachable", func(t *testing.T) {

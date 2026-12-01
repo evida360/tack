@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ type agentEnv struct {
 	ProviderName string
 	Model        string
 	Effort       llm.Effort
+	IdleTimeout  time.Duration    // no stream event for this long fails a model call; 0 means the core default
 	Now          func() time.Time // the demo clock; nil means time.Now
 }
 
@@ -44,7 +46,7 @@ func loadAgentEnv(env func(string) string, cwd string) envLoader {
 		if err != nil {
 			return agentEnv{}, &configError{Detail: err.Error()}
 		}
-		return agentEnv{Provider: p, ProviderName: s.Provider, Model: s.Model, Effort: s.Effort}, nil
+		return agentEnv{Provider: p, ProviderName: s.Provider, Model: s.Model, Effort: s.Effort, IdleTimeout: s.IdleTimeout}, nil
 	}
 }
 
@@ -68,7 +70,7 @@ func (ae agentEnv) agent(store session.Store) (*tack.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	return tack.New(tack.Config{Provider: ae.Provider, Model: ae.Model, Effort: ae.Effort, Tools: tools, Store: store})
+	return tack.New(tack.Config{Provider: ae.Provider, Model: ae.Model, Effort: ae.Effort, Tools: tools, Store: store, ModelIdleTimeout: ae.IdleTimeout})
 }
 
 // runCommand is the `tack run` handler.
@@ -80,6 +82,27 @@ func runCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, env fu
 	return runRun(args, stdin, stdout, stderr, loadAgentEnv(env, cwd))
 }
 
+// parseFlags parses args into fs. It returns done=true with the exit code when the command should
+// stop: --help prints CP-SCR09-1 and the flag defaults on stdout (exit 0), and any other flag error
+// is CP-SCR09-3 (exit 2).
+func parseFlags(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (code int, done bool) {
+	fs.SetOutput(io.Discard)
+	err := fs.Parse(args)
+	switch {
+	case err == nil:
+		return 0, false
+	case errors.Is(err, flag.ErrHelp):
+		say(stdout, "CP-SCR09-1", nil)
+		var defaults strings.Builder
+		fs.SetOutput(&defaults)
+		fs.PrintDefaults()
+		_, _ = io.WriteString(stdout, defaults.String())
+		return 0, true
+	default:
+		return configExit(stderr, &configError{Detail: err.Error()}), true
+	}
+}
+
 // runRun runs `tack run [--json] [--output-schema file] [--out file] [--config file] ["<text>"]`.
 func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer, load envLoader) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
@@ -88,13 +111,20 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer, load envLo
 	asJSON := fs.Bool("json", false, "print one JSON line per event")
 	schemaPath := fs.String("output-schema", "", "JSON Schema file for structured output")
 	outPath := fs.String("out", "", "file for the structured output")
-	if err := fs.Parse(args); err != nil {
-		return configExit(stderr, &configError{Detail: err.Error()})
+	if code, done := parseFlags(fs, args, stdout, stderr); done {
+		return code
 	}
 	if *outPath != "" && *schemaPath == "" {
 		return configExit(stderr, &configError{Detail: "--out needs --output-schema"})
 	}
 
+	if !slices.Contains(args, "--") { // after "--" a dash may start the text
+		for _, a := range fs.Args() {
+			if len(a) > 1 && strings.HasPrefix(a, "-") {
+				return configExit(stderr, &configError{Detail: "flag after the text: " + a})
+			}
+		}
+	}
 	text := strings.TrimSpace(strings.Join(fs.Args(), " "))
 	if text == "" {
 		data, err := io.ReadAll(io.LimitReader(stdin, maxStdinBytes))
@@ -125,26 +155,26 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer, load envLo
 		return configExit(stderr, &configError{Detail: err.Error()})
 	}
 
-	wroteText := false
+	var finalText strings.Builder // text mode prints only the last turn's text
+	textTurn := 0
 	emit := func(ev core.Event) {
 		switch {
 		case *asJSON:
-			line, _ := json.Marshal(ev)
-			_, _ = fmt.Fprintf(stdout, "%s\n", line)
+			_, _ = fmt.Fprintf(stdout, "%s\n", eventLine(ev))
 		case ev.Type == core.EventTextDelta:
-			wroteText = true
-			_, _ = io.WriteString(stdout, ev.Text)
+			if ev.Turn != textTurn {
+				textTurn = ev.Turn
+				finalText.Reset()
+			}
+			finalText.WriteString(ev.Text)
 		}
 	}
 	out, runErr := agent.Run(context.Background(), req, emit)
 
 	if *asJSON {
-		line, _ := json.Marshal(struct {
-			Outcome core.Outcome `json:"outcome"`
-		}{out})
-		_, _ = fmt.Fprintf(stdout, "%s\n", line)
-	} else if wroteText {
-		_, _ = io.WriteString(stdout, "\n")
+		_, _ = fmt.Fprintf(stdout, "%s\n", outcomeLine(out))
+	} else if finalText.Len() > 0 {
+		_, _ = io.WriteString(stdout, finalText.String()+"\n")
 	}
 	if f := core.FailureOf(runErr); f != nil {
 		say(stderr, "CP-SCR04-2", map[string]string{"code": string(f.Code), "message": f.Message})
@@ -164,6 +194,53 @@ func runRun(args []string, stdin io.Reader, stdout, stderr io.Writer, load envLo
 		footer(stderr, "CP-SCR04-1", out)
 	}
 	return 0
+}
+
+// rawOrString returns raw when it is valid JSON, and otherwise the raw text as a JSON string, so a
+// tool input the model got wrong still marshals (EC-INT-07).
+func rawOrString(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || json.Valid(raw) {
+		return raw
+	}
+	quoted, _ := json.Marshal(string(raw))
+	return quoted
+}
+
+// eventLine is the JSON line of an event; it is never empty.
+func eventLine(ev core.Event) []byte {
+	ev.Input, ev.Output = rawOrString(ev.Input), rawOrString(ev.Output)
+	line, err := json.Marshal(ev)
+	if err != nil {
+		line, _ = json.Marshal(map[string]string{"type": string(ev.Type), "error": err.Error()})
+	}
+	return line
+}
+
+// outcomeLine is the final JSON line of a run; it is never empty.
+func outcomeLine(out core.Outcome) []byte {
+	out.Output = rawOrString(out.Output)
+	msgs := make([]llm.Message, len(out.Messages))
+	for i, m := range out.Messages {
+		blocks := make([]llm.Block, len(m.Blocks))
+		copy(blocks, m.Blocks)
+		for j, b := range blocks {
+			if b.ToolUse != nil {
+				use := *b.ToolUse
+				use.Input = rawOrString(use.Input)
+				blocks[j].ToolUse = &use
+			}
+		}
+		m.Blocks = blocks
+		msgs[i] = m
+	}
+	out.Messages = msgs
+	line, err := json.Marshal(struct {
+		Outcome core.Outcome `json:"outcome"`
+	}{out})
+	if err != nil {
+		line, _ = json.Marshal(map[string]string{"outcome": "unmarshalable: " + err.Error()})
+	}
+	return line
 }
 
 // writeStructured saves the run's structured output to path (CP-SCR04-4), or prints it to stdout

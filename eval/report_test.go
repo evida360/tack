@@ -23,15 +23,15 @@ func rep(passed bool, turns int, latency time.Duration, in, cacheRead int, cost 
 func fakeRun() eval.Result {
 	ms := time.Millisecond
 	return eval.Result{Done: 3, CapReached: true, Cases: []eval.CaseResult{
-		{Scenario: "A", Target: "m1", Passed: true, CostUSD: 0.03, Reps: []eval.RepResult{
+		{Scenario: "A", Target: "m1", Passed: true, CostKnown: true, CostUSD: 0.03, Reps: []eval.RepResult{
 			rep(true, 1, 100*ms, 100, 0, 0.01, true, true),
 			rep(true, 3, 200*ms, 100, 300, 0.02, false, false),
 		}},
-		{Scenario: "B", Target: "m1", Passed: false, Reason: "rep 1: no output", CostUSD: 0.07, Reps: []eval.RepResult{
+		{Scenario: "B", Target: "m1", Passed: false, Reason: "rep 1: no output", CostKnown: true, CostUSD: 0.07, Reps: []eval.RepResult{
 			rep(false, 2, 400*ms, 200, 100, 0.03, true, false),
 			rep(true, 6, 300*ms, 0, 0, 0.04, false, false),
 		}},
-		{Scenario: "A", Target: "m2", Passed: true, Reps: []eval.RepResult{rep(true, 5, 50*ms, 10, 0, 0, false, false)}},
+		{Scenario: "A", Target: "m2", Passed: true, CostKnown: true, Reps: []eval.RepResult{rep(true, 5, 50*ms, 10, 0, 0, false, false)}},
 	}}
 }
 

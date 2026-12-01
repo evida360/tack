@@ -3,8 +3,11 @@
 package tacktest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 
@@ -109,16 +112,64 @@ func (p *ScriptedProvider) Remaining() int {
 	return len(p.steps) - p.next
 }
 
+// cloneRequest deep-copies r without re-encoding it, so raw JSON (tool inputs, reasoning, schemas)
+// keeps its exact bytes (TOOLS-STATE-11).
 func cloneRequest(r llm.Request) llm.Request {
-	b, err := json.Marshal(r)
-	if err != nil {
-		return r
+	r.Messages = slices.Clone(r.Messages)
+	for i := range r.Messages {
+		r.Messages[i].Blocks = cloneBlocks(r.Messages[i].Blocks)
 	}
-	var out llm.Request
-	if err := json.Unmarshal(b, &out); err != nil {
-		return r
+	r.Tools = slices.Clone(r.Tools)
+	for i := range r.Tools {
+		r.Tools[i].InputSchema = bytes.Clone(r.Tools[i].InputSchema)
 	}
-	return out
+	r.ServerTools = slices.Clone(r.ServerTools)
+	for i := range r.ServerTools {
+		r.ServerTools[i].Options = bytes.Clone(r.ServerTools[i].Options)
+	}
+	if r.ParallelToolCalls != nil {
+		v := *r.ParallelToolCalls
+		r.ParallelToolCalls = &v
+	}
+	r.Metadata = maps.Clone(r.Metadata)
+	r.Extra = maps.Clone(r.Extra)
+	for k, v := range r.Extra {
+		r.Extra[k] = bytes.Clone(v)
+	}
+	return r
+}
+
+func cloneBlocks(blocks []llm.Block) []llm.Block {
+	blocks = slices.Clone(blocks)
+	for i := range blocks {
+		b := &blocks[i]
+		if b.Image != nil {
+			img := *b.Image
+			img.Data = bytes.Clone(img.Data)
+			b.Image = &img
+		}
+		if b.ToolUse != nil {
+			use := *b.ToolUse
+			use.Input = bytes.Clone(use.Input)
+			b.ToolUse = &use
+		}
+		if b.ToolResult != nil {
+			res := *b.ToolResult
+			res.Content = cloneBlocks(res.Content)
+			b.ToolResult = &res
+		}
+		if b.Reasoning != nil {
+			r := *b.Reasoning
+			r.Opaque = bytes.Clone(r.Opaque)
+			b.Reasoning = &r
+		}
+		if b.ProviderData != nil {
+			d := *b.ProviderData
+			d.Raw = bytes.Clone(d.Raw)
+			b.ProviderData = &d
+		}
+	}
+	return blocks
 }
 
 // DefaultUsage is the usage every helper step reports.

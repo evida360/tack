@@ -2,14 +2,69 @@ package loop
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/llm"
+	"github.com/evida360/tack/session/memstore"
 	"github.com/evida360/tack/tacktest"
 )
+
+// markedBlocks returns the "message/block" positions of the blocks that carry a cache breakpoint.
+func markedBlocks(msgs []llm.Message) []string {
+	var out []string
+	for i, m := range msgs {
+		for j, b := range m.Blocks {
+			if b.CacheBreakpoint {
+				out = append(out, fmt.Sprintf("%d/%d", i, j))
+			}
+		}
+	}
+	return out
+}
+
+func TestRequest_HostMarksNeverStored(t *testing.T) {
+	// ENGINE-2: host-set CacheBreakpoint flags are neither stored nor replayed, so four runs on one
+	// session never pile up marks past Anthropic's limit of 4; every request carries only the engine's.
+	p := tacktest.NewScriptedProvider(tacktest.TextStep("a"), tacktest.TextStep("b"), tacktest.TextStep("c"), tacktest.TextStep("d")).
+		WithKind("anthropicmsg")
+	cfg := config(p)
+	cfg.Model, cfg.System, cfg.Store = "claude-opus-5-5", "sys", memstore.New()
+	e, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := ""
+	for i := range 4 {
+		doc := llm.Block{Kind: llm.KindText, Text: fmt.Sprintf("big document %d", i), CacheBreakpoint: true}
+		input := []llm.Block{doc}
+		out, err := e.Run(t.Context(), core.RunRequest{SessionID: sid, Input: input}, nil)
+		if err != nil {
+			t.Fatalf("run %d: %v", i+1, err)
+		}
+		if !input[0].CacheBreakpoint {
+			t.Errorf("run %d cleared the caller's Input flag", i+1)
+		}
+		if got := markedBlocks(out.Messages); len(got) != 0 {
+			t.Errorf("run %d Outcome.Messages carry marks at %v, want none", i+1, got)
+		}
+		sid = out.SessionID
+	}
+	for i, req := range p.Requests() {
+		last := len(req.Messages) - 1
+		want := []string{fmt.Sprintf("%d/%d", last, len(req.Messages[last].Blocks)-1)}
+		if last >= 2 { // the previous run's request ended two messages earlier (A-R02)
+			want = append([]string{fmt.Sprintf("%d/0", last-2)}, want...)
+		}
+		if got := markedBlocks(req.Messages); !req.SystemCacheBreakpoint || !cmp.Equal(want, got) {
+			t.Errorf("request %d: system mark %v, block marks %v; want true and only the engine's %v",
+				i+1, req.SystemCacheBreakpoint, got, want)
+		}
+	}
+}
 
 func TestDanglingToolResults(t *testing.T) {
 	// E04-S01 AC-10
@@ -135,10 +190,10 @@ func TestRequest_CacheMarks(t *testing.T) {
 	r := historyRun(t, "anthropicmsg", "claude-opus-5-5")
 	r.history = history()
 	req := r.request()
-	last := req.Messages[len(req.Messages)-1]
-	if !req.SystemCacheBreakpoint || !last.Blocks[len(last.Blocks)-1].CacheBreakpoint || marks(req.Messages) != 1 {
-		t.Errorf("explicit cache: SystemCacheBreakpoint %v, marks %d, last block %+v; want true, 1 and the last block marked",
-			req.SystemCacheBreakpoint, marks(req.Messages), last.Blocks[len(last.Blocks)-1])
+	// The last block, and the last block of the previous request: the message before the last
+	// assistant message (A-R02).
+	if got, want := markedBlocks(req.Messages), []string{"0/0", "2/1"}; !req.SystemCacheBreakpoint || !cmp.Equal(want, got) {
+		t.Errorf("explicit cache: SystemCacheBreakpoint %v, marks %v; want true and %v", req.SystemCacheBreakpoint, got, want)
 	}
 	if n := marks(r.history); n != 0 {
 		t.Errorf("r.history carries %d CacheBreakpoint flags, want 0", n)
@@ -148,6 +203,46 @@ func TestRequest_CacheMarks(t *testing.T) {
 	r.history = history()
 	if req := r.request(); req.SystemCacheBreakpoint || marks(req.Messages) != 0 {
 		t.Errorf("generic profile: SystemCacheBreakpoint %v, marks %d; want neither", req.SystemCacheBreakpoint, marks(req.Messages))
+	}
+}
+
+func TestRequest_PreviousRequestMark(t *testing.T) {
+	// ENGINE-6, A-R02: a turn that adds 25 blocks, more than Anthropic's 20-block lookback, keeps a
+	// mark at the previous request's last block; a request never carries more than 3 marks.
+	var uses, results []llm.Block
+	for i := range 25 {
+		id := fmt.Sprintf("t%d", i)
+		uses = append(uses, llm.Block{Kind: llm.KindToolUse, ToolUse: &llm.ToolUse{ID: id, Name: "get_time", Input: json.RawMessage(`{}`)}})
+		results = append(results, llm.Block{Kind: llm.KindToolResult, ToolResult: &llm.ToolResult{ToolUseID: id, Content: []llm.Block{llm.TextBlock("12:00")}}})
+	}
+	r := historyRun(t, "anthropicmsg", "claude-opus-5-5")
+	r.history = []llm.Message{
+		llm.UserMessage(llm.TextBlock("q")),
+		llm.AssistantMessage(llm.TextBlock("a")),
+		llm.UserMessage(llm.TextBlock("now"), llm.TextBlock("ask")),
+		llm.AssistantMessage(uses...),
+		llm.UserMessage(results...),
+	}
+	for turn := range 3 {
+		req := r.request()
+		n := len(req.Messages)
+		want := []string{fmt.Sprintf("%d/1", 2+2*turn), fmt.Sprintf("%d/%d", n-1, len(req.Messages[n-1].Blocks)-1)}
+		if turn > 0 {
+			want[0] = fmt.Sprintf("%d/24", 2+2*turn)
+		}
+		got := markedBlocks(req.Messages)
+		if !req.SystemCacheBreakpoint || !cmp.Equal(want, got) {
+			t.Errorf("turn %d: system mark %v, marks %v; want true and %v", turn, req.SystemCacheBreakpoint, got, want)
+		}
+		if len(got)+1 > 3 {
+			t.Errorf("turn %d: %d marks, want at most 3", turn, len(got)+1)
+		}
+		r.history = append(r.history, llm.AssistantMessage(uses...), llm.UserMessage(results...))
+	}
+	// A first request has only the system mark and the last block.
+	r.history = r.history[:1]
+	if got := markedBlocks(r.request().Messages); !cmp.Equal([]string{"0/0"}, got) {
+		t.Errorf("first request marks = %v, want [0/0]", got)
 	}
 }
 

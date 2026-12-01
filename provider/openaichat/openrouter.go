@@ -35,21 +35,30 @@ func (p *Provider) serverTools(req llm.Request) []wireTool {
 	return out
 }
 
-// detailsMerger accumulates streamed reasoning_details items. Items merge by their "index"
-// field in order of first arrival. Within one index the string fields text, summary and data are
-// concatenated; every other field keeps its first value.
+// detailsMerger accumulates streamed reasoning_details items in order of first arrival (A-R01).
+// A chunk continues an earlier item only when both its "index" and its "type" match; a chunk with
+// no type continues the latest item at its index. Within one item the string fields text and
+// summary are concatenated. data is never concatenated: a second data starts a new item. Every
+// other field keeps its first value, and an item that was never merged keeps its received bytes.
 type detailsMerger struct {
-	order []int
-	items map[int]*detailsItem
+	items    []*detailsItem
+	open     map[detailsKey]*detailsItem // the item a later chunk with the same key continues
+	lastType map[int]string
+}
+
+type detailsKey struct {
+	index int
+	typ   string
 }
 
 type detailsItem struct {
+	raw    json.RawMessage // the item as received, written while merged is false
 	keys   []string
 	values map[string]json.RawMessage
-	merged map[string]bool // fields that were concatenated and so re-encoded
+	merged bool
 }
 
-func concatenated(key string) bool { return key == "text" || key == "summary" || key == "data" }
+func concatenated(key string) bool { return key == "text" || key == "summary" }
 
 // add merges one item (a JSON object).
 func (m *detailsMerger) add(raw json.RawMessage) error {
@@ -63,15 +72,26 @@ func (m *detailsMerger) add(raw json.RawMessage) error {
 			return fmt.Errorf("reasoning_details index: %w", err)
 		}
 	}
-	if m.items == nil {
-		m.items = map[int]*detailsItem{}
+	var typ string
+	if v, ok := values["type"]; ok {
+		_ = json.Unmarshal(v, &typ) // a non-string type stays as received and matches as ""
 	}
-	item, ok := m.items[index]
-	if !ok {
-		m.items[index] = &detailsItem{keys: keys, values: values, merged: map[string]bool{}}
-		m.order = append(m.order, index)
+	if m.open == nil {
+		m.open, m.lastType = map[detailsKey]*detailsItem{}, map[int]string{}
+	}
+	if typ == "" {
+		typ = m.lastType[index]
+	}
+	m.lastType[index] = typ
+	key := detailsKey{index, typ}
+	item := m.open[key]
+	if _, hasData := values["data"]; item == nil || (hasData && item.values["data"] != nil) {
+		item = &detailsItem{raw: append(json.RawMessage(nil), raw...), keys: keys, values: values}
+		m.open[key] = item
+		m.items = append(m.items, item)
 		return nil
 	}
+	item.merged = true
 	for _, k := range keys {
 		old, seen := item.values[k]
 		switch {
@@ -88,7 +108,6 @@ func (m *detailsMerger) add(raw json.RawMessage) error {
 				return err
 			}
 			item.values[k] = enc
-			item.merged[k] = true
 		}
 	}
 	return nil
@@ -96,16 +115,19 @@ func (m *detailsMerger) add(raw json.RawMessage) error {
 
 // opaque returns the merged array, or nil when nothing was added.
 func (m *detailsMerger) opaque() json.RawMessage {
-	if len(m.order) == 0 {
+	if len(m.items) == 0 {
 		return nil
 	}
 	var buf bytes.Buffer
 	buf.WriteByte('[')
-	for i, idx := range m.order {
+	for i, item := range m.items {
 		if i > 0 {
 			buf.WriteByte(',')
 		}
-		item := m.items[idx]
+		if !item.merged {
+			buf.Write(item.raw)
+			continue
+		}
 		buf.WriteByte('{')
 		for j, k := range item.keys {
 			if j > 0 {

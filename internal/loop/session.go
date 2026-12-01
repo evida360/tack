@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -204,6 +205,30 @@ func (r *run) storeFailure(err error) *core.Failure {
 		return r.contextFailure()
 	}
 	return &core.Failure{Code: core.FailInternal, Message: MsgInternal, Err: err}
+}
+
+// compactInputs returns m with every valid tool input compacted once, without HTML escaping. The
+// stores keep compact JSON byte for byte, so the history replays the same bytes in this run and
+// after a resume, and the cached prefix holds (TOOLS-STATE-1). It copies what it changes, and
+// leaves an input that is not valid JSON as it is (EC-INT-07).
+func compactInputs(m llm.Message) llm.Message {
+	cloned := false
+	for i, b := range m.Blocks {
+		if b.ToolUse == nil || !json.Valid(b.ToolUse.Input) {
+			continue
+		}
+		var buf bytes.Buffer
+		if json.Compact(&buf, b.ToolUse.Input) != nil || bytes.Equal(buf.Bytes(), b.ToolUse.Input) {
+			continue
+		}
+		if !cloned {
+			m.Blocks, cloned = slices.Clone(m.Blocks), true
+		}
+		use := *b.ToolUse
+		use.Input = json.RawMessage(buf.Bytes())
+		m.Blocks[i].ToolUse = &use
+	}
+	return m
 }
 
 // storable returns m as an entry can hold it. A provider passes streamed tool arguments through,

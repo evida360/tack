@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/goleak"
 
@@ -82,6 +83,35 @@ func TestValidate_OKAndMissing(t *testing.T) {
 	}
 }
 
+func TestValidate_DeterministicAndComplete(t *testing.T) {
+	// M-P11 (TOOLS-STATE-4): every missing name, then unknown properties, then per-property problems
+	s := mustCompile(t, `{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"integer"},"c":{"type":"string","enum":["x","y"]}},"required":["a","b","d","e"],"additionalProperties":false}`)
+	problems := func(in string) string {
+		t.Helper()
+		err := s.Validate(json.RawMessage(in))
+		var ve *schema.ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("Validate(%s) = %v, want *ValidationError", in, err)
+		}
+		return ve.Problems
+	}
+	const all = `{"z":1,"y":2,"a":1,"b":"s","c":"q"}`
+	want := `required: missing properties: ["d" "e"]; unexpected additional properties ["y" "z"]; ` +
+		`property "a": type: 1 has type "integer", want "string"; property "b": type: s has type "string", want "integer"; ` +
+		`property "c": enum: q does not equal any of: [x y]`
+	for i := range 100 {
+		if got := problems(all); got != want {
+			t.Fatalf("call %d:\n got: %s\nwant: %s", i, got, want)
+		}
+	}
+	if got := problems(`{}`); got != `required: missing properties: ["a" "b" "d" "e"]` {
+		t.Fatalf("empty object problems = %s", got)
+	}
+	if got := problems(`[]`); strings.Contains(got, "validating root") {
+		t.Fatalf("non-object problems keep the chain: %s", got)
+	}
+}
+
 func TestCompile_Invalid(t *testing.T) {
 	// E05-S01 AC-2
 	for _, raw := range []string{"{", `{"type":12}`} {
@@ -92,6 +122,20 @@ func TestCompile_Invalid(t *testing.T) {
 		if s != nil {
 			t.Fatalf("Compile(%s) returned a non-nil schema with an error", raw)
 		}
+	}
+}
+
+func TestInfer_TimeIsDateTime(t *testing.T) {
+	// M-P12 (A-R06): time.Time is a string with format date-time
+	type withTime struct {
+		At time.Time `json:"at"`
+	}
+	raw, err := schema.Infer[withTime]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"format":"date-time"`) || !strings.Contains(string(raw), `"type":"string"`) {
+		t.Fatalf("schema = %s, want a string with format date-time", raw)
 	}
 }
 

@@ -181,6 +181,82 @@ func TestCompaction_StoreSegment(t *testing.T) {
 	}
 }
 
+func TestCompaction_FailedSummary(t *testing.T) {
+	// ENGINE-1, A-R04: a summary call that stops at max_tokens, is refused or returns blank text
+	// writes no segment and fails with agent_context_overflow.
+	overflow := &core.Failure{Code: core.FailContextOverflow, Message: "the conversation does not fit the model's context window"}
+	summary := func(text string, stop llm.StopReason) tacktest.Step {
+		st := tacktest.TextStep(text)
+		st.Response.StopReason = stop
+		return st
+	}
+	for name, step := range map[string]tacktest.Step{
+		"max_tokens without text": summary("", llm.StopMaxTokens),
+		"truncated":               summary("The person wants", llm.StopMaxTokens),
+		"refusal":                 summary("I can't help with that.", llm.StopRefusal),
+		"blank":                   summary(" \n\t", llm.StopEndTurn),
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := memstore.New()
+			ctx := t.Context()
+			if err := store.Create(ctx, session.Meta{ID: "s1"}); err != nil {
+				t.Fatal(err)
+			}
+			history := longHistory()
+			earlier := []session.Entry{
+				{Seq: 1, Kind: session.KindSegmentStart, RunID: "run-0", Time: at(), Reason: session.ReasonNew},
+				{Seq: 2, Kind: session.KindMessage, RunID: "run-0", Time: at(), Message: &history[0]},
+				{Seq: 3, Kind: session.KindMessage, RunID: "run-0", Time: at(), Message: &history[1]},
+			}
+			if err := store.Append(ctx, "s1", 1, earlier); err != nil {
+				t.Fatal(err)
+			}
+			p := tacktest.NewScriptedProvider(step, tacktest.TextStep("unused"))
+			cfg := windowConfig(t, p, 2000)
+			cfg.Store = store
+			req := userText("go")
+			req.RunID, req.SessionID = "run-1", "s1"
+			_, events, err := runOnce(t, cfg, req)
+			if diff := cmp.Diff(overflow, core.FailureOf(err)); diff != "" {
+				t.Errorf("failure (-want +got):\n%s", diff)
+			}
+			if len(p.Requests()) != 1 || slices.Contains(eventTypes(events), core.EventCompacted) {
+				t.Errorf("requests %d, events %v; want only the summary call and no compacted event", len(p.Requests()), eventTypes(events))
+			}
+			snap, err := store.Load(ctx, "s1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snap.Segment != 0 {
+				t.Errorf("segment = %d with %v, want 0: no segment_start written", snap.Segment, entryLines(snap.Entries))
+			}
+		})
+	}
+}
+
+func TestCompaction_SummaryEffortAndRoom(t *testing.T) {
+	// A-R04: on a reasoning profile the summary call uses the lowest effort the profile accepts and
+	// the profile's default output limit, which leaves room for thinking.
+	reg, err := models.NewRegistry(models.Profile{ID: "test/m", Wire: "*", Match: "m", Caps: llm.Capabilities{
+		ContextWindow: 2000, MaxOutputTokens: 20_000, DefaultMaxTokens: 16_000, Reasoning: llm.ReplayAnthropicBlocks,
+		EffortStyle: llm.EffortAnthropic, Efforts: []llm.Effort{llm.EffortHigh, llm.EffortLow, llm.EffortMedium},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := tacktest.NewScriptedProvider(tacktest.TextStep("خلاصه"), tacktest.TextStep("ادامه"))
+	cfg := config(p)
+	cfg.Profiles, cfg.Effort = reg, llm.EffortHigh
+	req := userText("go")
+	req.History = longHistory()
+	if _, _, err := runOnce(t, cfg, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Requests()[0]; got.Effort != llm.EffortLow || got.MaxTokens != 16_000 {
+		t.Errorf("summary call effort %q, max tokens %d; want low and 16000", got.Effort, got.MaxTokens)
+	}
+}
+
 func TestCompaction_NoStoreOutcome(t *testing.T) {
 	// E06-S05 AC-4
 	p := tacktest.NewScriptedProvider(tacktest.TextStep("خلاصه"), tacktest.TextStep("ادامه"))

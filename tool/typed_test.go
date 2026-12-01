@@ -92,6 +92,22 @@ func TestNew_Invalid(t *testing.T) {
 	}
 }
 
+func TestNew_DecodeErrorIsInvalidInput(t *testing.T) {
+	// M-P12 (TOOLS-STATE-3, A-R06): a decode error carries the ErrInvalidInput sentinel
+	tl, err := tool.New("get_weather", "d",
+		func(context.Context, weatherIn, tool.Call) (tool.Result, error) { return tool.Result{}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tl.Call(t.Context(), tool.Call{Input: json.RawMessage(`{"city":12}`)})
+	if !errors.Is(err, tool.ErrInvalidInput) {
+		t.Fatalf("Call error = %v, want it to wrap tool.ErrInvalidInput", err)
+	}
+	if !strings.Contains(err.Error(), "cannot unmarshal number") {
+		t.Fatalf("Call error = %v, want the decoder's message", err)
+	}
+}
+
 func TestNew_DecodeError(t *testing.T) {
 	// E05-S02 AC-5
 	called := false

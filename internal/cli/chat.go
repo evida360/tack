@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -49,8 +50,11 @@ func runChat(args []string, stdin io.Reader, stdout, stderr io.Writer, load envL
 	configPath := fs.String("config", "", "configuration file")
 	sessionDir := fs.String("session-dir", "", "directory that stores sessions")
 	resume := fs.String("resume", "", "session id to continue")
-	if err := fs.Parse(args); err != nil {
-		return configExit(stderr, &configError{Detail: err.Error()})
+	if code, done := parseFlags(fs, args, stdout, stderr); done {
+		return code
+	}
+	if fs.NArg() > 0 {
+		return configExit(stderr, &configError{Detail: "unexpected argument " + strconv.Quote(fs.Arg(0))})
 	}
 	if *resume != "" && *sessionDir == "" {
 		return configExit(stderr, &configError{Detail: "--resume needs --session-dir"})

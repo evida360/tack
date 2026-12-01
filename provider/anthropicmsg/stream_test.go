@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -419,5 +420,73 @@ func TestStream_Incomplete(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].Text != "Hel" {
 		t.Errorf("events = %+v, want the one text delta", events)
+	}
+}
+
+// deltaStream returns a stream of one block of the given type ("text" or "thinking") whose
+// content arrives in n deltas of 8 bytes; a thinking block ends with a signature delta.
+func deltaStream(typ string, n int) string {
+	var b strings.Builder
+	b.WriteString("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_b\",\"type\":\"message\"," +
+		"\"role\":\"assistant\",\"model\":\"claude-opus-5-5\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null," +
+		"\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n")
+	start, delta := `{"type":"text","text":""}`, `{"type":"text_delta","text":"tok<&>0 "}`
+	if typ == "thinking" {
+		start, delta = `{"type":"thinking","thinking":"","signature":""}`, `{"type":"thinking_delta","thinking":"tok<&>0 "}`
+	}
+	b.WriteString("event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":" + start + "}\n\n")
+	for range n {
+		b.WriteString("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":" + delta + "}\n\n")
+	}
+	if typ == "thinking" {
+		b.WriteString("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0," +
+			"\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c2ln\"}}\n\n")
+	}
+	b.WriteString("event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null}," +
+		"\"usage\":{\"output_tokens\":2}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+	return b.String()
+}
+
+func TestStream_ManyDeltas(t *testing.T) {
+	// PROVIDERS-5: many deltas assemble into one block; the thinking block's JSON is the start
+	// event's JSON with the streamed thinking and signature in place.
+	p, _ := serve(t, Config{}, deltaStream("text", 1000), deltaStream("thinking", 1000))
+	resp, events := call(t, p, weatherRequest("claude-opus-5-5"))
+	want := strings.Repeat("tok<&>0 ", 1000)
+	if len(events) != 1000 || resp.Message.Text() != want {
+		t.Errorf("text: %d events, text of %d bytes; want 1000 and %d", len(events), len(resp.Message.Text()), len(want))
+	}
+	resp, _ = call(t, p, weatherRequest("claude-opus-5-5"))
+	opaque := `{"type":"thinking","thinking":"` + want + `","signature":"c2ln"}`
+	if b := resp.Message.Blocks; len(b) != 1 || b[0].Reasoning == nil || b[0].Reasoning.Text != want || string(b[0].Reasoning.Opaque) != opaque {
+		t.Errorf("thinking: blocks %+v, want one reasoning block with the text and the opaque %.80s…", b, opaque)
+	}
+}
+
+func BenchmarkStream(b *testing.B) {
+	// PROVIDERS-5, PROVIDERS-11: assembly cost per stream, 1k and 8k text and thinking deltas.
+	for _, typ := range []string{"text", "thinking"} {
+		for _, n := range []int{1000, 8000} {
+			body := deltaStream(typ, n)
+			b.Run(fmt.Sprintf("%s=%d", typ, n), func(b *testing.B) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, body)
+				}))
+				defer srv.Close()
+				p, err := New(Config{BaseURL: srv.URL, HTTPClient: srv.Client()})
+				if err != nil {
+					b.Fatal(err)
+				}
+				req := weatherRequest("claude-opus-5-5")
+				b.ReportAllocs()
+				for range b.N {
+					if _, err := p.Stream(b.Context(), req, func(llm.StreamEvent) {}); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
 	}
 }

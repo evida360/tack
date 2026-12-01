@@ -122,6 +122,7 @@ func (mp mapper) assistant(m llm.Message) []wireMessage {
 	var text strings.Builder
 	var calls []wireToolCall
 	var details json.RawMessage
+	mark := false
 	for _, b := range m.Blocks {
 		switch {
 		case b.Kind == llm.KindReasoning && b.Reasoning != nil:
@@ -130,6 +131,7 @@ func (mp mapper) assistant(m llm.Message) []wireMessage {
 			}
 		case b.Kind == llm.KindText:
 			text.WriteString(b.Text)
+			mark = mark || b.CacheBreakpoint
 		case b.Kind == llm.KindToolUse && b.ToolUse != nil:
 			args := string(b.ToolUse.Input)
 			if args == "" {
@@ -145,9 +147,18 @@ func (mp mapper) assistant(m llm.Message) []wireMessage {
 	}
 	wm := wireMessage{Role: "assistant", ToolCalls: calls, ReasoningDetails: details}
 	if text.Len() > 0 {
-		wm.Content = text.String()
+		wm.Content = mp.text(text.String(), mark)
 	}
 	return []wireMessage{wm}
+}
+
+// text is s as a plain string, or, when mark is set on a caching profile and s is not empty, one
+// text part carrying cache_control (ENGINE-3).
+func (mp mapper) text(s string, mark bool) any {
+	if mp.cache && mark && s != "" {
+		return []any{wireTextPart{Type: "text", Text: s, CacheControl: ephemeral()}}
+	}
+	return s
 }
 
 // mapUser emits one tool message per tool result, then one user message holding the images of
@@ -169,7 +180,8 @@ func (mp mapper) user(m llm.Message) []wireMessage {
 					// Tool results hold text and images only.
 				}
 			}
-			out = append(out, wireMessage{Role: "tool", ToolCallID: b.ToolResult.ToolUseID, Content: text.String()})
+			content := mp.text(text.String(), b.CacheBreakpoint)
+			out = append(out, wireMessage{Role: "tool", ToolCallID: b.ToolResult.ToolUseID, Content: content})
 		case b.Kind == llm.KindText || b.Kind == llm.KindImage:
 			own = append(own, b)
 		}

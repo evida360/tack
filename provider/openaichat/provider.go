@@ -18,6 +18,9 @@ var _ llm.Provider = (*Provider)(nil)
 // maxErrorBody bounds how much of an error body is read.
 const maxErrorBody = 1 << 16
 
+// maxDrain bounds how much of a finished stream's remainder is read before the body is closed.
+const maxDrain = 1 << 16
+
 // Stream performs one streaming chat completion at BaseURL + "/chat/completions". Failures are
 // *llm.Error values; retries are the caller's business.
 func (p *Provider) Stream(ctx context.Context, req llm.Request, onEvent func(llm.StreamEvent)) (llm.Response, error) {
@@ -47,7 +50,12 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onEvent func(llm
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 		return llm.Response{}, p.statusError(resp, raw)
 	}
-	return p.readStream(ctx, resp.Body, req.Model, llm.BindingHash(req.System, req.Tools), onEvent)
+	out, err := p.readStream(ctx, resp.Body, req.Model, llm.BindingHash(req.System, req.Tools), onEvent)
+	if err == nil {
+		// The parser stops at [DONE]; reading what is left lets the connection go back to the pool.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrain))
+	}
+	return out, err
 }
 
 // readStream parses a 2xx body. A body that starts with "{" is a plain JSON body, which must be

@@ -35,8 +35,8 @@ func runModels(args []string, stdout, stderr io.Writer, client *http.Client) int
 	fs.SetOutput(io.Discard)
 	provider := fs.String("provider", "", "provider whose models to list remotely (openrouter)")
 	remote := fs.Bool("remote", false, "list the models the provider offers")
-	if err := fs.Parse(args); err != nil {
-		return configExit(stderr, &configError{Detail: err.Error()})
+	if code, done := parseFlags(fs, args, stdout, stderr); done {
+		return code
 	}
 	switch {
 	case fs.NArg() > 0:

@@ -8,6 +8,7 @@ package storetest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -20,7 +21,7 @@ import (
 )
 
 // Run runs the shared cases as subtests: CreateLoad, Errors, Append, Conflict, Segments,
-// Concurrent and RoundTrip.
+// Concurrent, RoundTrip and ExactBytes.
 func Run(t *testing.T, newStore func(t *testing.T) session.Store) {
 	t.Run("CreateLoad", func(t *testing.T) {
 		// E06-S01 AC-1
@@ -188,6 +189,35 @@ func Run(t *testing.T, newStore func(t *testing.T) session.Store) {
 		}
 		if diff := cmp.Diff(meta, snap.Meta); diff != "" {
 			t.Errorf("meta mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("ExactBytes", func(t *testing.T) {
+		// TOOLS-STATE-1: raw JSON comes back byte for byte, neither reordered nor HTML-escaped, so a
+		// resumed run replays the same tool-call and reasoning bytes and keeps its cache prefix.
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		const raw = `{"z":1,"a":"<&>"}`
+		m := llm.AssistantMessage(
+			llm.Block{Kind: llm.KindReasoning, Reasoning: &llm.Reasoning{Provider: "p1", Model: "m1", Opaque: json.RawMessage(raw)}},
+			llm.Block{Kind: llm.KindProviderData, ProviderData: &llm.ProviderData{Provider: "p1", Model: "m1", Raw: json.RawMessage(raw)}},
+			llm.Block{Kind: llm.KindToolUse, ToolUse: &llm.ToolUse{ID: "t1", Name: "Read", Input: json.RawMessage(raw)}},
+		)
+		e := session.Entry{Seq: 1, Kind: session.KindMessage, RunID: "r1", Time: stamp(), Message: &m}
+		if err := st.Append(ctx, "s1", 1, []session.Entry{e}); err != nil {
+			t.Fatalf("Append = %v, want nil", err)
+		}
+		snap := mustLoad(t, st, "s1")
+		if len(snap.Entries) != 1 || snap.Entries[0].Message == nil || len(snap.Entries[0].Message.Blocks) != 3 {
+			t.Fatalf("Load = %+v, want the one message", snap.Entries)
+		}
+		b := snap.Entries[0].Message.Blocks
+		for name, got := range map[string]json.RawMessage{
+			"Reasoning.Opaque": b[0].Reasoning.Opaque, "ProviderData.Raw": b[1].ProviderData.Raw, "ToolUse.Input": b[2].ToolUse.Input,
+		} {
+			if string(got) != raw {
+				t.Errorf("%s = %s, want %s", name, got, raw)
+			}
 		}
 	})
 }

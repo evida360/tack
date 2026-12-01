@@ -16,7 +16,8 @@ type ModelReport struct {
 	Cases          int     `json:"cases"`
 	Passed         int     `json:"passed"`
 	PassRate       float64 `json:"passRate"`       // passed cases / cases, a case being worst of its reps
-	CostUSD        float64 `json:"costUsd"`        // sum over all reps
+	CostUSD        float64 `json:"costUsd"`        // sum over all reps with a known cost
+	CostKnown      bool    `json:"costKnown"`      // every rep reported a cost; false means CostUSD is a lower bound
 	MedianTurns    float64 `json:"medianTurns"`    // over all reps
 	P95LatencyMs   float64 `json:"p95LatencyMs"`   // nearest rank over all reps
 	CacheReadShare float64 `json:"cacheReadShare"` // cache-read tokens / all input tokens
@@ -56,7 +57,7 @@ func BuildReport(res Result) Report {
 		}
 	}
 	for _, name := range order {
-		m := ModelReport{Model: name, Cases: len(byModel[name])}
+		m := ModelReport{Model: name, Cases: len(byModel[name]), CostKnown: true}
 		var turns, latencies []float64
 		var cacheRead, input, submitted int
 		for _, c := range byModel[name] {
@@ -64,6 +65,7 @@ func BuildReport(res Result) Report {
 				m.Passed++
 			}
 			m.CostUSD += c.CostUSD
+			m.CostKnown = m.CostKnown && c.CostKnown
 			for _, r := range c.Reps {
 				turns = append(turns, float64(r.Turns))
 				latencies = append(latencies, float64(r.Latency.Milliseconds()))
@@ -132,8 +134,12 @@ func (r Report) Markdown() string {
 		if m.StructuredRuns > 0 {
 			structured = fmt.Sprintf("%.1f%%", m.StructuredOutputSuccess*100)
 		}
-		fmt.Fprintf(&b, "| %s | %.1f%% | %.4f | %.1f | %.0f | %.1f%% | %s |\n",
-			m.Model, m.PassRate*100, m.CostUSD, m.MedianTurns, m.P95LatencyMs, m.CacheReadShare*100, structured)
+		cost := "?"
+		if m.CostKnown {
+			cost = fmt.Sprintf("%.4f", m.CostUSD)
+		}
+		fmt.Fprintf(&b, "| %s | %.1f%% | %s | %.1f | %.0f | %.1f%% | %s |\n",
+			m.Model, m.PassRate*100, cost, m.MedianTurns, m.P95LatencyMs, m.CacheReadShare*100, structured)
 	}
 	if len(r.Failed) > 0 {
 		b.WriteString("\n## Failed cases\n\n")

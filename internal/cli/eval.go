@@ -23,7 +23,7 @@ func evalCommand(args []string, _ io.Reader, stdout, stderr io.Writer, env func(
 	return runEval(args, stdout, stderr, env, cwd)
 }
 
-// runEval runs `tack eval [--suite dir] [--models a,b] [--reps n] [--max-usd x] [--out dir] [--config file]`.
+// runEval runs `tack eval [--suite dir] [--models a,b] [--reps n] [--all-reps] [--max-usd x] [--out dir] [--config file]`.
 // Without TACK_LIVE=1 every model runs on the scripted provider (CP-SCR05-7); with it, a model is
 // "scripted" or "<provider>/<model>" from the configuration.
 func runEval(args []string, stdout, stderr io.Writer, env func(string) string, cwd string) int {
@@ -34,9 +34,13 @@ func runEval(args []string, stdout, stderr io.Writer, env func(string) string, c
 	reps := fs.Int("reps", 3, "repetitions per case")
 	maxUSD := fs.Float64("max-usd", 0, "cost cap in USD, 0 for none")
 	outDir := fs.String("out", "eval-out", "directory for report.json and report.md")
+	allReps := fs.Bool("all-reps", false, "run every rep of a case even after one failed")
 	configPath := fs.String("config", "", "configuration file")
-	if err := fs.Parse(args); err != nil {
-		return configExit(stderr, &configError{Detail: err.Error()})
+	if code, done := parseFlags(fs, args, stdout, stderr); done {
+		return code
+	}
+	if fs.NArg() > 0 {
+		return configExit(stderr, &configError{Detail: "unexpected argument " + strconv.Quote(fs.Arg(0))})
 	}
 	if *reps < 1 || *maxUSD < 0 {
 		return configExit(stderr, &configError{Detail: "--reps must be at least 1 and --max-usd must not be negative"})
@@ -70,7 +74,7 @@ func runEval(args []string, stdout, stderr io.Writer, env func(string) string, c
 		map[string]string{"cases": itoa(len(scenarios)), "models": itoa(len(targets)), "reps": itoa(*reps), "max": capEN},
 		map[string]string{"cases": Digits(itoa(len(scenarios))), "models": Digits(itoa(len(targets))), "reps": Digits(itoa(*reps)), "max": capFA})
 
-	res, err := eval.Run(context.Background(), scenarios, targets, eval.Config{Reps: *reps, MaxUSD: *maxUSD})
+	res, err := eval.Run(context.Background(), scenarios, targets, eval.Config{Reps: *reps, MaxUSD: *maxUSD, AllReps: *allReps})
 	if err != nil {
 		return configExit(stderr, &configError{Detail: err.Error()})
 	}
@@ -86,9 +90,13 @@ func runEval(args []string, stdout, stderr io.Writer, env func(string) string, c
 	}
 	report := eval.BuildReport(res)
 	for _, m := range report.Models {
+		costEN, costFA := "?", "?" // an unknown cost is not $0
+		if m.CostKnown {
+			costEN, costFA = strconv.FormatFloat(m.CostUSD, 'f', 4, 64), Number(m.CostUSD, 4)
+		}
 		sayFA(stdout, "CP-SCR05-5",
-			map[string]string{"passed": itoa(m.Passed), "total": itoa(m.Cases), "cost": strconv.FormatFloat(m.CostUSD, 'f', 4, 64)},
-			map[string]string{"passed": Digits(itoa(m.Passed)), "total": Digits(itoa(m.Cases)), "cost": Number(m.CostUSD, 4)})
+			map[string]string{"passed": itoa(m.Passed), "total": itoa(m.Cases), "cost": costEN},
+			map[string]string{"passed": Digits(itoa(m.Passed)), "total": Digits(itoa(m.Cases)), "cost": costFA})
 	}
 	if err := eval.WriteReport(*outDir, report); err != nil {
 		return configExit(stderr, &configError{Detail: err.Error()})
@@ -143,7 +151,7 @@ func evalTargets(models string, live bool, configPath string, env func(string) s
 		if err != nil {
 			return nil, false, &configError{Detail: err.Error()}
 		}
-		targets = append(targets, eval.Target{Name: name, Model: s.Model, Effort: s.Effort,
+		targets = append(targets, eval.Target{Name: name, Model: s.Model, Effort: s.Effort, IdleTimeout: s.IdleTimeout,
 			Provider: func(eval.Scenario) (llm.Provider, error) { return built, nil }})
 	}
 	return targets, scripted, nil

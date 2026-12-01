@@ -4,7 +4,7 @@ tack is a Go library that gives any Go service a Claude-Code-class agent harness
 It works with any Anthropic- or OpenAI-compatible model: direct, through OpenRouter,
 through a gateway, or self-hosted. It also ships the `tack` command-line tool.
 
-Status: under construction. See docs/PROGRESS.md.
+Status: M1 complete; M2 and M3 on branches `m2` and `m3`.
 
 ## Documents
 - docs/BLUEPRINT.md: what is built and how (the source of truth)

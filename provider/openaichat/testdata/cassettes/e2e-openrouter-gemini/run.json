@@ -31,7 +31,7 @@
       "request": {
         "method": "POST",
         "path": "/api/v1/chat/completions",
-        "bodySha256": "394bffd9bf36abfd5fbffa2aeaeb20dcee866b32d718ce101f9f6d4eb0ba258a",
+        "bodySha256": "fda69bb8f19aa811efb709539374e7ae25ce51328ab450810afd4ca6f0c8ae03",
         "headers": {
           "Accept": [
             "text/event-stream"
@@ -58,7 +58,7 @@
       "request": {
         "method": "POST",
         "path": "/api/v1/chat/completions",
-        "bodySha256": "6bb363df06b6f2628db0b2fab09ed05e1e8990338a9b4eb3059271d18214483d",
+        "bodySha256": "67f1feb6def81b595be220b8fe90e0b4e44ef6cf3d832ce441d4806b24962956",
         "headers": {
           "Accept": [
             "text/event-stream"

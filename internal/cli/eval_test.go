@@ -80,6 +80,35 @@ func TestEval_CostCap(t *testing.T) {
 	}
 }
 
+func TestEval_UnknownCost(t *testing.T) {
+	// M-P03 (SURFACE-3): an unknown cost prints "?", and with a cap it stops scheduling
+	suite := writeSuiteFile(t, 4, "null")
+	out := t.TempDir()
+	code, stdout, stderr := evalRun(t, nil, "--suite", suite, "--models", "scripted", "--reps", "1", "--max-usd", "5", "--out", out)
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+	if !strings.Contains(stdout, "total cost $?") || strings.Contains(stdout, "$0.0000") {
+		t.Fatalf("summary does not show an unknown cost:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "Cost cap reached after 2 cases") {
+		t.Fatalf("scheduling did not stop after the unknown cost:\n%s", stdout)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "report.json"))
+	if err != nil || !strings.Contains(string(raw), `"costKnown": false`) {
+		t.Fatalf("report.json = %s (%v)", raw, err)
+	}
+}
+
+func TestEval_AllRepsFlag(t *testing.T) {
+	// M-P07 (A-R05): --all-reps is accepted; the first-failure stop is tested in package eval
+	suite := writeSuiteFile(t, 1, "0")
+	code, stdout, stderr := evalRun(t, nil, "--suite", suite, "--models", "scripted", "--reps", "2", "--all-reps", "--out", t.TempDir())
+	if code != 0 || !strings.Contains(stdout, "1 of 1 cases passed") {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+}
+
 func TestEval_FailedCase(t *testing.T) {
 	// E08-S05 AC-2 (a failing case prints CP-SCR05-3 with the grader's reason)
 	suite := t.TempDir()

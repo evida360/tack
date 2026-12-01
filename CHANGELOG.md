@@ -18,3 +18,9 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
 
 ### Measured (live, 2026-11-29)
 - `tack eval` suite v1, worst of 3: Claude Sonnet 5.5 95%, Gemini 3.8 Flash 85%, self-hosted Qwen 3.8 27B 75%; structured output 100% on Claude and Gemini.
+
+### Known limitations
+- Five cassette families are hand-written: vllm-qwen, ollama-qwen, ollama-messages, openrouter-claude and openrouter-anthropic-sonnet55.
+- llamacpp-qwen, llamacpp-messages and openrouter-gemini are partly recorded live.
+- Three openrouter-gemini C.12 cases are unresolved.
+- The `v0.1.0` tag is not created yet.

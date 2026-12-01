@@ -5,6 +5,7 @@
 package memstore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -83,11 +84,15 @@ func (s *Store) Append(_ context.Context, id string, expectedNextSeq int64, entr
 	}
 	added := make([]record, len(entries))
 	for i, e := range entries {
-		data, err := json.Marshal(e)
-		if err != nil {
+		// Without HTML escaping, raw JSON (tool inputs, reasoning) is stored byte for byte once it
+		// is compact (TOOLS-STATE-1).
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(e); err != nil {
 			return fmt.Errorf("append %q: encode entries[%d]: %w: %w", id, i, err, session.ErrInvalid)
 		}
-		added[i] = record{segment: e.Segment, data: data}
+		added[i] = record{segment: e.Segment, data: buf.Bytes()}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

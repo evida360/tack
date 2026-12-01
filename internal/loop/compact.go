@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/evida360/tack/compact"
 	"github.com/evida360/tack/core"
@@ -61,7 +62,9 @@ func (r *run) maybeCompact() *core.Failure {
 // new segment is persisted; without one the Outcome becomes the new conversation. compacted and
 // the PostCompact hook follow, except while the session is opened, before started (§12.5.1):
 // maybeCompact announces that one in the first turn. A third compaction in a run, or one whose own
-// call does not fit the summarizer's window (EC-INPUT-03), fails with agent_context_overflow.
+// call does not fit the summarizer's window (EC-INPUT-03), or whose summary is cut at max_tokens,
+// refused or blank (A-R04), fails with agent_context_overflow and writes no segment. The summary
+// call uses the profile's lowest effort and an output limit with room for thinking.
 //
 //nolint:contextcheck // the summary call's context derives from r.ctx, Run's ctx [E06-S05]
 func (r *run) compactNow(reason string) *core.Failure {
@@ -74,8 +77,8 @@ func (r *run) compactNow(reason string) *core.Failure {
 	}
 	model := cmp.Or(r.cfg.Compaction.Model, r.model)
 	profile := r.e.profiles.Lookup(llm.KindOf(r.provider), model)
-	req := compact.SummaryRequest(model, compact.RenderTranscript(r.history), r.cfg.Compaction.MaxSummaryTokens)
-	req.Metadata = r.req.Metadata
+	req := compact.SummaryRequest(model, compact.RenderTranscript(r.history), summaryMaxTokens(profile, r.cfg.Compaction.MaxSummaryTokens))
+	req.Metadata, req.Effort = r.req.Metadata, lowestEffort(profile.Caps.Efforts)
 	if window := profile.Caps.ContextWindow; window > 0 && compact.Estimate(req) > window {
 		return contextOverflow()
 	}
@@ -126,7 +129,60 @@ func (r *run) summarize(req llm.Request, profile models.Profile) (string, *core.
 		u.CostUSD, u.CostKnown = profile.Pricing.Cost(u), true
 	}
 	r.usage = r.usage.Add(u)
-	return resp.Message.Text(), nil
+	// A summary cut at max_tokens, refused or blank would replace the conversation with less than
+	// it held, so the compaction fails instead (A-R04).
+	text := resp.Message.Text()
+	if resp.StopReason == llm.StopMaxTokens || resp.StopReason == llm.StopRefusal || strings.TrimSpace(text) == "" {
+		return "", contextOverflow()
+	}
+	return text, nil
+}
+
+// lowestEffort returns the lowest valid level in efforts, or EffortUnset when there is none: the
+// summary call needs little reasoning (A-R04).
+func lowestEffort(efforts []llm.Effort) llm.Effort {
+	low := llm.EffortUnset
+	for _, e := range efforts {
+		if effortRank(e) > 0 && (low == llm.EffortUnset || effortRank(e) < effortRank(low)) {
+			low = e
+		}
+	}
+	return low
+}
+
+// effortRank orders the levels from minimal (1) to max (6); other values rank 0.
+func effortRank(e llm.Effort) int {
+	switch e {
+	case llm.EffortMinimal:
+		return 1
+	case llm.EffortLow:
+		return 2
+	case llm.EffortMedium:
+		return 3
+	case llm.EffortHigh:
+		return 4
+	case llm.EffortXHigh:
+		return 5
+	case llm.EffortMax:
+		return 6
+	case llm.EffortUnset:
+	}
+	return 0
+}
+
+// summaryMaxTokens returns the summary call's output limit: maxSummary, raised on a reasoning
+// profile to the profile's DefaultMaxTokens so that thinking does not use up the summary's room,
+// and never above MaxOutputTokens when the profile sets it (A-R04).
+func summaryMaxTokens(profile models.Profile, maxSummary int) int {
+	c := profile.Caps
+	if c.Reasoning == "" || c.Reasoning == llm.ReplayNone {
+		return maxSummary
+	}
+	n := max(maxSummary, c.DefaultMaxTokens)
+	if c.MaxOutputTokens > 0 {
+		n = min(n, max(maxSummary, c.MaxOutputTokens))
+	}
+	return n
 }
 
 // announceCompaction emits compacted{reason}, then runs the PostCompact hook (§12.5.2 step 5).

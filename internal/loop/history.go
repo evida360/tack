@@ -10,8 +10,9 @@ import (
 // request builds the next model request from the current segment (§12.5.1 step 11e). The history
 // is replayed through llm.ReplayFilter, which copies every message and drops the reasoning and
 // provider blocks the current provider and model cannot read (DR-05). With an explicit-cache
-// profile, the copy's last block and the system prompt carry cache breakpoints; r.history is
-// never modified.
+// profile, the copy's last block and the system prompt carry cache breakpoints; any other mark,
+// such as one stored before ENGINE-2 or set in RunRequest.History, is cleared on the copy.
+// r.history is never modified.
 func (r *run) request() llm.Request {
 	req := llm.Request{
 		Model:       r.model,
@@ -23,15 +24,38 @@ func (r *run) request() llm.Request {
 		Effort:      r.effort,
 		Metadata:    r.req.Metadata,
 	}
+	for _, m := range req.Messages {
+		clearMarks(m.Blocks)
+	}
 	if r.profile.Caps.Cache == llm.CacheExplicit {
 		req.SystemCacheBreakpoint = true
-		if n := len(req.Messages); n > 0 {
-			if blocks := req.Messages[n-1].Blocks; len(blocks) > 0 {
-				blocks[len(blocks)-1].CacheBreakpoint = true
-			}
-		}
+		markLast(req.Messages, len(req.Messages)-1)
+		markLast(req.Messages, previousEnd(req.Messages))
 	}
 	return req
+}
+
+// previousEnd returns the index of the last message the previous request sent: the message before
+// the last assistant message, or -1. Marking it as well as the last block keeps the previous
+// cached prefix readable when a turn adds more blocks than the provider looks back (A-R02).
+func previousEnd(msgs []llm.Message) int {
+	for i := len(msgs) - 1; i > 0; i-- {
+		if msgs[i].Role == llm.RoleAssistant {
+			return i - 1
+		}
+	}
+	return -1
+}
+
+// markLast sets a cache breakpoint on the last block of the nearest message at or before index i
+// that has blocks.
+func markLast(msgs []llm.Message, i int) {
+	for ; i >= 0; i-- {
+		if blocks := msgs[i].Blocks; len(blocks) > 0 {
+			blocks[len(blocks)-1].CacheBreakpoint = true
+			return
+		}
+	}
 }
 
 // appendUser appends a user message with the pending reminders (DR-20). With MidSystemMessages
@@ -60,6 +84,13 @@ func (r *run) appendMessage(m llm.Message, provider, model string, usage *llm.Us
 }
 
 func (r *run) addReminder(text string) { r.reminders = append(r.reminders, text) }
+
+// clearMarks clears the cache breakpoint of every block in place; callers pass a copy.
+func clearMarks(blocks []llm.Block) {
+	for i := range blocks {
+		blocks[i].CacheBreakpoint = false
+	}
+}
 
 // danglingToolResults returns an error tool_result block for every tool use in the last
 // assistant message that no later message answers (EC-DATA-02).

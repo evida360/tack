@@ -106,6 +106,15 @@ func TestAssemble_Usage(t *testing.T) {
 	if diff := cmp.Diff(want, resp.Usage); diff != "" {
 		t.Errorf("usage (-want +got):\n%s", diff)
 	}
+	// A-R03 (PROVIDERS-3): Gemini through OpenRouter reports the written tokens inside the cached
+	// ones, so cached + written exceeds the prompt; the total still equals prompt_tokens.
+	_, resp = assemble(t, sseChunk(`{"content":"a"}`, `"stop"`)+
+		`data: {"choices":[],"usage":{"prompt_tokens":7007,"completion_tokens":20,`+
+		`"prompt_tokens_details":{"cached_tokens":7002,"cache_write_tokens":7002}}}`+"\n\n")
+	want = llm.Usage{InputTokens: 5, CacheWriteTokens: 7002, OutputTokens: 20, Calls: 1}
+	if diff := cmp.Diff(want, resp.Usage); diff != "" || resp.Usage.TotalInputTokens() != 7007 {
+		t.Errorf("overlapping cache usage: total %d, want 7007; (-want +got):\n%s", resp.Usage.TotalInputTokens(), diff)
+	}
 	_, resp = assemble(t, sseChunk(`{"content":"a"}`, `"stop"`))
 	if diff := cmp.Diff(llm.Usage{Calls: 1}, resp.Usage); diff != "" {
 		t.Errorf("usage without a usage chunk (-want +got):\n%s", diff)

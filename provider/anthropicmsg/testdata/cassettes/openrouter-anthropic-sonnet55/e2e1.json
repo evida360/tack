@@ -61,7 +61,7 @@
       "request": {
         "method": "POST",
         "path": "/api/v1/messages",
-        "bodySha256": "5433a0701e4e2199c1bd4f52ed9b201f00028b124c5bbe46af5b54a64b7fc7e8",
+        "bodySha256": "ed5bf2a5f73e89e39d4563a3c215bc11d405e9d7b42f1cd59a9251a51829f24a",
         "headers": {
           "Accept": [
             "application/json"
@@ -118,7 +118,7 @@
       "request": {
         "method": "POST",
         "path": "/api/v1/messages",
-        "bodySha256": "cce8c9eb69b760dc03295cb5559765b78b1d788af8490de04bbcab20bd17604b",
+        "bodySha256": "7f4a6d0ee3ebe595d0b4cc8ffb2223eaaa52d3b9f7f7544b2795ad5324528a76",
         "headers": {
           "Accept": [
             "application/json"

@@ -34,7 +34,7 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onEvent func(llm
 	}
 	a := assembly{
 		provider: p.cfg.Name, model: req.Model, binding: llm.BindingHash(req.System, req.Tools),
-		onEvent: onEvent, inputs: map[int64]*strings.Builder{},
+		onEvent: onEvent,
 	}
 	stream := p.client.Messages.NewStreaming(ctx, params, opts...)
 	defer func() { _ = stream.Close() }()
@@ -70,59 +70,110 @@ func (p *Provider) extra(req llm.Request) ([]option.RequestOption, error) {
 	return opts, nil
 }
 
-// assembly folds one stream into a response: the SDK's Message.Accumulate builds the message,
-// and the events go out as they arrive.
+// assembly folds one stream into a response and emits the events as they arrive. It switches on
+// the event and delta types and reads the union fields directly, and accumulates each block's
+// text, thinking, signature and tool input in builders, so a stream costs time and memory linear
+// in its size (PROVIDERS-5). Reasoning and provider data keep the block's JSON as received, with
+// the streamed fields overlaid in place, which buildParams replays unchanged.
 type assembly struct {
 	provider, model, binding string // model is the requested one, which llm.ReplayFilter compares
 	onEvent                  func(llm.StreamEvent)
-	msg                      anthropic.Message
-	inputs                   map[int64]*strings.Builder // tool input as streamed, by block index
-	cost                     *float64                   // usage.cost of message_delta, sent by OpenRouter (V-10)
+	msg                      anthropic.Message // message_start, then message_delta's stop and usage
+	blocks                   []*blockAcc       // by index, in start order
+	cost                     *float64          // usage.cost of message_delta, sent by OpenRouter (V-10)
 	emitted, stopped         bool
+}
+
+// blockAcc is one content block: its start event and the deltas streamed into it.
+type blockAcc struct {
+	start                            anthropic.ContentBlockStartEventContentBlockUnion
+	text, thinking, signature, input strings.Builder
 }
 
 // add accumulates one event and emits what it carries.
 func (a *assembly) add(ev anthropic.MessageStreamEventUnion) error {
-	if err := a.msg.Accumulate(ev); err != nil {
-		return err
-	}
-	switch v := ev.AsAny().(type) {
-	case anthropic.ContentBlockStartEvent:
-		switch b := v.ContentBlock.AsAny().(type) {
-		case anthropic.ToolUseBlock:
-			a.emit(llm.StreamEvent{Kind: llm.StreamToolUseStart, Index: int(v.Index), ToolUseID: b.ID, ToolName: b.Name})
-		case anthropic.ServerToolUseBlock:
-			a.emit(llm.StreamEvent{Kind: llm.StreamServerToolUse, Index: int(v.Index), ToolUseID: b.ID, ToolName: string(b.Name)})
+	switch ev.Type {
+	case "message_start":
+		a.msg = ev.Message
+	case "message_delta":
+		a.messageDelta(ev)
+	case "content_block_start":
+		// Blocks start in index order with no gaps, even when deltas of open blocks interleave.
+		if ev.Index != int64(len(a.blocks)) {
+			return fmt.Errorf("received event of type %s for content block at index %d, expected index %d", ev.Type, ev.Index, len(a.blocks))
 		}
-	case anthropic.ContentBlockDeltaEvent:
-		a.delta(v)
-	case anthropic.MessageDeltaEvent:
-		if c, ok := reportedCost(v.Usage.RawJSON()); ok {
-			a.cost = &c
+		b := ev.ContentBlock
+		a.blocks = append(a.blocks, &blockAcc{start: b})
+		switch b.Type {
+		case "tool_use":
+			a.emit(llm.StreamEvent{Kind: llm.StreamToolUseStart, Index: int(ev.Index), ToolUseID: b.ID, ToolName: b.Name})
+		case "server_tool_use":
+			a.emit(llm.StreamEvent{Kind: llm.StreamServerToolUse, Index: int(ev.Index), ToolUseID: b.ID, ToolName: b.Name})
 		}
-	case anthropic.MessageStopEvent:
+	case "content_block_delta":
+		b, err := a.block(ev)
+		if err != nil {
+			return err
+		}
+		a.delta(int(ev.Index), b, ev.Delta)
+	case "content_block_stop":
+		if _, err := a.block(ev); err != nil {
+			return err
+		}
+	case "message_stop":
 		a.stopped = true
 	}
 	return nil
 }
 
-// delta emits a text, thinking or tool-input delta. Empty deltas, signatures and citations emit
-// nothing; they reach the response through the accumulated message.
-func (a *assembly) delta(v anthropic.ContentBlockDeltaEvent) {
-	ev := llm.StreamEvent{Index: int(v.Index)}
-	switch d := v.Delta.AsAny().(type) {
-	case anthropic.TextDelta:
+// messageDelta takes the stop reason and the usage. Every usage count is a cumulative total, so
+// it overwrites; counts the event leaves out keep message_start's value.
+func (a *assembly) messageDelta(ev anthropic.MessageStreamEventUnion) {
+	a.msg.StopReason, a.msg.StopSequence, a.msg.StopDetails = ev.Delta.StopReason, ev.Delta.StopSequence, ev.Delta.StopDetails
+	u, got := &a.msg.Usage, ev.Usage
+	u.OutputTokens = got.OutputTokens
+	if got.JSON.InputTokens.Valid() {
+		u.InputTokens = got.InputTokens
+	}
+	if got.JSON.CacheCreationInputTokens.Valid() {
+		u.CacheCreationInputTokens = got.CacheCreationInputTokens
+	}
+	if got.JSON.CacheReadInputTokens.Valid() {
+		u.CacheReadInputTokens = got.CacheReadInputTokens
+	}
+	if got.JSON.OutputTokensDetails.Valid() {
+		u.OutputTokensDetails = got.OutputTokensDetails
+	}
+	if c, ok := reportedCost(got.RawJSON()); ok {
+		a.cost = &c
+	}
+}
+
+// block returns the started block a delta or stop event addresses.
+func (a *assembly) block(ev anthropic.MessageStreamEventUnion) (*blockAcc, error) {
+	if ev.Index < 0 || ev.Index >= int64(len(a.blocks)) {
+		return nil, fmt.Errorf("received event of type %s for content block at index %d but there are only %d content blocks", ev.Type, ev.Index, len(a.blocks))
+	}
+	return a.blocks[ev.Index], nil
+}
+
+// delta accumulates a delta and emits a text, thinking or tool-input event. Empty deltas,
+// signatures and citations emit nothing; signatures reach the response through the block's JSON.
+func (a *assembly) delta(index int, b *blockAcc, d anthropic.MessageStreamEventUnionDelta) {
+	ev := llm.StreamEvent{Index: index}
+	switch d.Type {
+	case "text_delta":
+		b.text.WriteString(d.Text)
 		ev.Kind, ev.Text = llm.StreamTextDelta, d.Text
-	case anthropic.ThinkingDelta:
+	case "thinking_delta":
+		b.thinking.WriteString(d.Thinking)
 		ev.Kind, ev.Text = llm.StreamReasoningDelta, d.Thinking
-	case anthropic.InputJSONDelta:
-		b := a.inputs[v.Index]
-		if b == nil {
-			b = &strings.Builder{}
-			a.inputs[v.Index] = b
-		}
-		b.WriteString(d.PartialJSON)
-		ev.Kind, ev.Text, ev.ToolUseID = llm.StreamToolInputDelta, d.PartialJSON, a.msg.Content[v.Index].ID
+	case "input_json_delta":
+		b.input.WriteString(d.PartialJSON)
+		ev.Kind, ev.Text, ev.ToolUseID = llm.StreamToolInputDelta, d.PartialJSON, b.start.ID
+	case "signature_delta":
+		b.signature.WriteString(d.Signature)
+		return
 	default:
 		return
 	}
@@ -138,26 +189,26 @@ func (a *assembly) emit(ev llm.StreamEvent) {
 	}
 }
 
-// response returns the accumulated message in block order. Reasoning and provider data keep the
-// block's JSON as received (Accumulate writes the deltas into the wire JSON in place), which
-// buildParams replays unchanged, bound to the provider, the requested model and the binding.
+// response returns the accumulated message in block order. Reasoning and provider data are bound
+// to the provider, the requested model and the binding.
 func (a *assembly) response(pricing *models.Pricing) llm.Response {
-	blocks := make([]llm.Block, 0, len(a.msg.Content))
-	for i, c := range a.msg.Content {
+	blocks := make([]llm.Block, 0, len(a.blocks))
+	for _, b := range a.blocks {
+		typ := b.start.Type
 		switch {
-		case c.Type == "text":
-			blocks = append(blocks, llm.TextBlock(c.Text))
-		case c.Type == "tool_use":
+		case typ == "text":
+			blocks = append(blocks, llm.TextBlock(b.start.Text+b.text.String()))
+		case typ == "tool_use":
 			blocks = append(blocks, llm.Block{Kind: llm.KindToolUse, ToolUse: &llm.ToolUse{
-				ID: c.ID, Name: c.Name, Input: a.input(int64(i), c.Input),
+				ID: b.start.ID, Name: b.start.Name, Input: b.toolInput(),
 			}})
-		case c.Type == "thinking" || c.Type == "redacted_thinking":
+		case typ == "thinking" || typ == "redacted_thinking":
 			blocks = append(blocks, llm.Block{Kind: llm.KindReasoning, Reasoning: &llm.Reasoning{
-				Provider: a.provider, Model: a.model, Binding: a.binding, Text: c.Thinking, Opaque: json.RawMessage(c.RawJSON()),
+				Provider: a.provider, Model: a.model, Binding: a.binding, Text: b.start.Thinking + b.thinking.String(), Opaque: b.raw(),
 			}})
-		case c.Type == "server_tool_use" || strings.HasSuffix(c.Type, "_tool_result"):
+		case typ == "server_tool_use" || strings.HasSuffix(typ, "_tool_result"):
 			blocks = append(blocks, llm.Block{Kind: llm.KindProviderData, ProviderData: &llm.ProviderData{
-				Provider: a.provider, Model: a.model, Binding: a.binding, Type: c.Type, Raw: json.RawMessage(c.RawJSON()),
+				Provider: a.provider, Model: a.model, Binding: a.binding, Type: typ, Raw: b.raw(),
 			}})
 		}
 	}
@@ -172,17 +223,107 @@ func (a *assembly) response(pricing *models.Pricing) llm.Response {
 	return resp
 }
 
-// input returns a tool's input as streamed, which may not be valid JSON (the loop answers that,
-// EC-INT-03), where the SDK's Accumulate would have replaced it with {}. Without input deltas it
-// is the start event's input, or {}.
-func (a *assembly) input(i int64, start json.RawMessage) json.RawMessage {
-	if b := a.inputs[i]; b != nil && b.Len() > 0 {
-		return json.RawMessage(b.String())
+// toolInput returns a tool's input as streamed, which may not be valid JSON (the loop answers
+// that, EC-INT-03). Without input deltas it is the start event's input, or {}.
+func (b *blockAcc) toolInput() json.RawMessage {
+	if b.input.Len() > 0 {
+		return json.RawMessage(b.input.String())
 	}
-	if len(start) == 0 {
-		return json.RawMessage(`{}`)
+	if start := b.start.JSON.Input.Raw(); start != "" {
+		return json.RawMessage(start)
 	}
-	return start
+	return json.RawMessage(`{}`)
+}
+
+// raw returns the block's JSON as received: the start event's JSON, with each field that received
+// deltas (text, thinking, signature, and input when it is valid JSON) set to its streamed value.
+func (b *blockAcc) raw() json.RawMessage {
+	start := b.start.RawJSON()
+	var set []field
+	if b.text.Len() > 0 {
+		set = append(set, field{"text", jsonString(b.start.Text + b.text.String())})
+	}
+	if b.thinking.Len() > 0 {
+		set = append(set, field{"thinking", jsonString(b.start.Thinking + b.thinking.String())})
+	}
+	if b.signature.Len() > 0 {
+		set = append(set, field{"signature", jsonString(b.start.Signature + b.signature.String())})
+	}
+	if b.input.Len() > 0 {
+		input := b.input.String()
+		if prefix := b.start.JSON.Input.Raw(); prefix != "" && prefix != "{}" {
+			input = prefix + input
+		}
+		if json.Valid([]byte(input)) {
+			set = append(set, field{"input", input})
+		}
+	}
+	if len(set) == 0 {
+		return json.RawMessage(start)
+	}
+	out, err := overlay(start, set)
+	if err != nil {
+		return json.RawMessage(start)
+	}
+	return out
+}
+
+// field is one JSON object member: a key and its encoded value.
+type field struct{ key, value string }
+
+// overlay returns the JSON object obj with each field in set replacing the member of the same key
+// in place, or appended when obj has none. The other members keep their bytes.
+func overlay(obj string, set []field) (json.RawMessage, error) {
+	dec := json.NewDecoder(strings.NewReader(obj))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, fmt.Errorf("content block is not a JSON object")
+	}
+	var out strings.Builder
+	out.Grow(len(obj) + 64)
+	out.WriteByte('{')
+	done := make([]bool, len(set))
+	write := func(key, value string) {
+		if out.Len() > 1 {
+			out.WriteByte(',')
+		}
+		out.WriteString(jsonString(key))
+		out.WriteByte(':')
+		out.WriteString(value)
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, _ := tok.(string)
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
+		}
+		value := string(v)
+		for i, f := range set {
+			if f.key == key {
+				value, done[i] = f.value, true
+			}
+		}
+		write(key, value)
+	}
+	for i, f := range set {
+		if !done[i] {
+			write(f.key, f.value)
+		}
+	}
+	out.WriteByte('}')
+	return json.RawMessage(out.String()), nil
+}
+
+// jsonString encodes s as the API does, leaving <, > and & literal.
+func jsonString(s string) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s) // a string always encodes
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // reportedCost reads the non-standard usage.cost (USD) that OpenRouter's Anthropic-compatible endpoint

@@ -56,8 +56,8 @@ func runDoctor(args []string, stdout, stderr io.Writer, env func(string) string,
 	fs.SetOutput(io.Discard)
 	configPath := fs.String("config", "", "configuration file")
 	initFlag := fs.Bool("init", false, "write an example tack.json")
-	if err := fs.Parse(args); err != nil {
-		return configExit(stderr, &configError{Detail: err.Error()})
+	if code, done := parseFlags(fs, args, stdout, stderr); done {
+		return code
 	}
 	if fs.NArg() > 0 {
 		return configExit(stderr, &configError{Detail: "unexpected argument " + strconv.Quote(fs.Arg(0))})
@@ -196,12 +196,11 @@ func (d *doctor) checkModel() bool {
 		Effort:    d.s.Effort,
 	}, func(llm.StreamEvent) {})
 	if err != nil {
-		switch llm.CodeOf(err) {
-		case llm.ErrNotFound: // the key was accepted, the model name is wrong (EC-INT-01)
+		if d.namesModel(err) { // the key was accepted, the model name is wrong (EC-INT-01)
 			say(d.out, "CP-SCR02-6", nil)
-			d.reportModelError(err)
+			d.fail("CP-SCR02-9", map[string]string{"model": d.s.Model})
 			d.skip(1)
-		default:
+		} else {
 			d.reportModelError(err)
 			d.skip(2) // model and tool calling
 		}
@@ -213,15 +212,28 @@ func (d *doctor) checkModel() bool {
 	return true
 }
 
-// reportModelError prints the catalogue line for a failed model call and counts it.
+// namesModel reports whether err says the model is unknown: a 400 or 404 whose message names the
+// model id, or a 404 that speaks of "the model". A 404 without that is a wrong base URL path.
+func (d *doctor) namesModel(err error) bool {
+	code := llm.CodeOf(err)
+	if code != llm.ErrNotFound && code != llm.ErrInvalidRequest {
+		return false
+	}
+	text := strings.ToLower(errorText(err))
+	if d.s.Model != "" && strings.Contains(text, strings.ToLower(d.s.Model)) {
+		return true
+	}
+	return code == llm.ErrNotFound && strings.Contains(text, "model")
+}
+
+// reportModelError prints the catalogue line for a failed model call and counts it. A not-found
+// answer that does not name the model is the base URL answering at the wrong path (CP-SCR02-5).
 func (d *doctor) reportModelError(err error) {
 	code := llm.CodeOf(err)
 	switch code {
 	case llm.ErrAuth:
 		d.fail("CP-SCR02-7", map[string]string{"env": keyEnv(d.s.Entry)})
-	case llm.ErrNotFound:
-		d.fail("CP-SCR02-9", map[string]string{"model": d.s.Model})
-	case llm.ErrNetwork, llm.ErrTimeout:
+	case llm.ErrNotFound, llm.ErrNetwork, llm.ErrTimeout:
 		host := d.s.Entry.BaseURL
 		if u, perr := d.target(); perr == nil {
 			host = u.Host
@@ -258,7 +270,7 @@ func (d *doctor) checkTools() {
 		return
 	}
 	agent, err := tack.New(tack.Config{
-		Provider: d.provider, Model: d.s.Model, Effort: d.s.Effort,
+		Provider: d.provider, Model: d.s.Model, Effort: d.s.Effort, ModelIdleTimeout: d.s.IdleTimeout,
 		Tools: []tool.Tool{ping}, MaxTurns: pingMaxTurns,
 	})
 	if err != nil {
@@ -274,11 +286,19 @@ func (d *doctor) checkTools() {
 	switch {
 	case called.Load():
 		say(d.out, "CP-SCR02-10", nil)
+	case runErr != nil && isToolsRejected(llm.CodeOf(runErr)):
+		d.fail("CP-SCR02-11", nil) // the endpoint refuses the tool request: the model has no tool support
 	case runErr != nil && isProviderCode(llm.CodeOf(runErr)):
 		d.reportModelError(runErr)
 	default:
 		d.fail("CP-SCR02-11", nil) // the model answered in text or called the tool wrongly (EC-INT-02)
 	}
+}
+
+// isToolsRejected reports whether code is how a provider says a request with tools is refused;
+// the model call without tools already succeeded, so the cause is tool support, not the model name.
+func isToolsRejected(code llm.ErrorCode) bool {
+	return code == llm.ErrNotFound || code == llm.ErrInvalidRequest
 }
 
 // isProviderCode reports whether code names a provider failure the doctor has a line for.

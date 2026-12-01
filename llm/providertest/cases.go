@@ -119,7 +119,7 @@ func cases() []tcase {
 			}
 		}},
 		{name: "tool_args_invalid_json", req: weather, events: "tool_use_start tool_input_delta",
-			check: func(k *checker) { k.input(`{"city": "Teh`) }}, //nolint:misspell // C.12 data: arguments cut inside "Tehran"
+			check: func(k *checker) { k.input(`{"city": "Teh`) }}, //nolint:misspell // C.12 data: arguments cut inside "Tehran" [E01-S08]
 		{name: "usage_cache", needs: cache, req: cached, setup: same, check: func(k *checker) {
 			read := k.out.resp.Usage.CacheReadTokens
 			k.want(read > 0, "Usage.CacheReadTokens = %d, want > 0", read)

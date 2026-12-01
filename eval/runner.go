@@ -23,14 +23,19 @@ type Config struct {
 	MaxUSD      float64 // 0: no cap; scheduling stops once the cost of finished cases reaches it
 	Concurrency int
 	Now         func() time.Time
+	// AllReps runs every rep of a case even after one has failed; by default a case stops at its
+	// first failing rep, since the case already failed (worst of N) and more reps only cost tokens.
+	AllReps bool
 }
 
 // Target is one model to evaluate; Provider returns a fresh provider for each rep.
 type Target struct {
-	Name     string // shown in reports, e.g. "openrouter/google/gemini-3.8-flash" or "scripted"
-	Model    string
-	Effort   llm.Effort
-	Provider func(Scenario) (llm.Provider, error)
+	Name   string // shown in reports, e.g. "openrouter/google/gemini-3.8-flash" or "scripted"
+	Model  string
+	Effort llm.Effort
+	// IdleTimeout is the model idle timeout of the target; 0 means the core default.
+	IdleTimeout time.Duration
+	Provider    func(Scenario) (llm.Provider, error)
 }
 
 // RepResult is one repetition of a case.
@@ -52,6 +57,9 @@ type CaseResult struct {
 	Reason   string // "rep N: <reason>" of the first failing rep
 	Reps     []RepResult
 	CostUSD  float64
+	// CostKnown is true when every rep reported a cost (or made no model call); an unknown cost is
+	// not $0, and CostUSD then only sums the known part.
+	CostKnown bool
 }
 
 // Result is a whole run: cases in suite order, later ones left out by a cost cap.
@@ -59,6 +67,9 @@ type Result struct {
 	Cases      []CaseResult
 	Done       int
 	CapReached bool
+	// UnknownCost is true when a cap was set and scheduling stopped because a finished case had an
+	// unknown cost, so the cap could not be enforced.
+	UnknownCost bool
 }
 
 // Run evaluates every scenario on every target on cfg.Concurrency workers. Before each case is scheduled
@@ -84,6 +95,7 @@ func Run(ctx context.Context, scenarios []Scenario, targets []Target, cfg Config
 		results = make([]CaseResult, len(jobs))
 		mu      sync.Mutex
 		spent   float64
+		unknown bool // a finished case had an unknown cost
 		wg      sync.WaitGroup
 		slots   = make(chan struct{}, cfg.Concurrency)
 		err     error
@@ -91,11 +103,13 @@ func Run(ctx context.Context, scenarios []Scenario, targets []Target, cfg Config
 	for i, job := range jobs {
 		slots <- struct{}{} // wait for a free worker, then decide
 		mu.Lock()
-		capped := cfg.MaxUSD > 0 && spent >= cfg.MaxUSD
+		overCap := cfg.MaxUSD > 0 && spent >= cfg.MaxUSD
+		blind := cfg.MaxUSD > 0 && unknown
 		mu.Unlock()
-		if capped {
+		if overCap || blind {
 			<-slots
 			res.CapReached = true
+			res.UnknownCost = !overCap
 			break
 		}
 		if err = ctx.Err(); err != nil {
@@ -111,6 +125,7 @@ func Run(ctx context.Context, scenarios []Scenario, targets []Target, cfg Config
 			mu.Lock()
 			results[i] = c
 			spent += c.CostUSD
+			unknown = unknown || !c.CostKnown
 			mu.Unlock()
 		}()
 	}
@@ -120,13 +135,17 @@ func Run(ctx context.Context, scenarios []Scenario, targets []Target, cfg Config
 }
 
 func runCase(ctx context.Context, sc Scenario, tg Target, cfg Config) CaseResult {
-	c := CaseResult{Scenario: sc.ID, Target: tg.Name, Passed: true}
+	c := CaseResult{Scenario: sc.ID, Target: tg.Name, Passed: true, CostKnown: true}
 	for rep := 1; rep <= cfg.Reps; rep++ {
 		r := runRep(ctx, sc, tg, cfg)
 		c.Reps = append(c.Reps, r)
 		c.CostUSD += r.Usage.CostUSD
+		c.CostKnown = c.CostKnown && (r.Usage.Calls == 0 || r.Usage.CostKnown)
 		if !r.Passed && c.Passed {
 			c.Passed, c.Reason = false, fmt.Sprintf("rep %d: %s", rep, r.Reason)
+		}
+		if !c.Passed && !cfg.AllReps {
+			break
 		}
 	}
 	return c
@@ -145,6 +164,7 @@ func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
 	}
 	agent, err := tack.New(tack.Config{
 		Provider: p, Model: tg.Model, Effort: tg.Effort, System: sc.System, Tools: tools, MaxTurns: sc.Expect.MaxTurns,
+		ModelIdleTimeout: tg.IdleTimeout,
 	})
 	if err != nil {
 		return fail("agent: %v", err)

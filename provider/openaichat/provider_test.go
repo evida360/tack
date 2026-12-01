@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -99,6 +101,31 @@ func TestStream_OK(t *testing.T) {
 	}
 	if !strings.Contains(sent, `"model":"qwen3"`) || !strings.Contains(sent, `"stream":true`) {
 		t.Errorf("request body = %s, want the mapped request", sent)
+	}
+}
+
+func TestStream_ReusesConnectionAfterDone(t *testing.T) {
+	// M-P06 (PROVIDERS-6): bytes after [DONE] are drained, so five calls share one connection
+	var conns atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := sseBody(t, "text.sse")
+		writeSSE(w, body+"\n\n: "+strings.Repeat("x", 20000)+"\n\n") // a long tail after [DONE]
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	p := newProvider(t, Config{BaseURL: srv.URL, APIKey: "k1", HTTPClient: srv.Client()})
+	for i := range 5 {
+		if _, err := stream(t, p, nil); err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+	if n := conns.Load(); n != 1 {
+		t.Fatalf("%d connections for 5 calls, want 1", n)
 	}
 }
 
