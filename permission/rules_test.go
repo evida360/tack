@@ -144,6 +144,58 @@ func TestChecker_Modes(t *testing.T) {
 	}
 }
 
+func TestChecker_BashDenyWrappers(t *testing.T) {
+	// M2-A-1: deny Bash(rm *) is not bypassed by wrappers, paths or quoting. With an allow-all Bash
+	// rule as well, these commands are never allowed in any mode, and denied in bypass.
+	c := permission.NewChecker(rules(t, []string{"Bash"}, nil, []string{"Bash(rm *)"}), "/work")
+	modes := []permission.Mode{permission.ModeDefault, permission.ModeAcceptEdits, permission.ModePlan, permission.ModeDontAsk, permission.ModeBypass}
+	for _, cmd := range []string{
+		`/bin/rm -rf x`, `command rm -rf x`, `env FOO=1 rm -rf x`, `$'rm' -rf x`, `"$(echo rm)" -rf x`,
+		`bash -c 'rm -rf x'`, `sh -c "echo ok; rm -rf x"`, `xargs rm < f`, `sudo rm -rf x`, `timeout 5 rm -rf x`,
+		`nice -n 5 rm x`, `./rm x`, `env -i PATH=/bin /usr/bin/rm x`, `sudo -u root env rm x`, `eval 'rm -rf x'`,
+		`bash -c "bash -c 'rm x'"`, `exec rm x`, `builtin rm x`, `nohup rm x &`, `time rm x`, `zsh -lc 'rm x'`,
+	} {
+		input, err := json.Marshal(map[string]string{"command": cmd})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, mode := range modes {
+			d := decide(t, c, mode, "Bash", false, string(input))
+			if d.Behavior == permission.Allow || (mode == permission.ModeBypass && d.Behavior != permission.Deny) {
+				t.Errorf("%s %q = %+v, want never allow, and deny in bypass", mode, cmd, d)
+			}
+		}
+	}
+	// M3-C2-3: an allow-all pattern Bash(*) does not turn them into Allow either.
+	c = permission.NewChecker(rules(t, []string{"Bash(*)"}, nil, []string{"Bash(rm *)"}), "/work")
+	for _, cmd := range []string{`command rm x`, `/bin/rm x`, `$'rm' x`} {
+		input, _ := json.Marshal(map[string]string{"command": cmd})
+		for _, mode := range modes {
+			if d := decide(t, c, mode, "Bash", false, string(input)); d.Behavior == permission.Allow || (mode == permission.ModeBypass && d.Behavior != permission.Deny) {
+				t.Errorf("allow Bash(*): %s %q = %+v, want never allow, and deny in bypass", mode, cmd, d)
+			}
+		}
+	}
+	// Words of a denied command as plain arguments do not deny.
+	c = permission.NewChecker(rules(t, []string{"Bash(echo *)"}, nil, []string{"Bash(rm *)"}), "/work")
+	if d := decide(t, c, permission.ModeDefault, "Bash", false, `{"command":"echo rm"}`); d.Behavior != permission.Allow {
+		t.Errorf("echo rm = %+v, want allow", d)
+	}
+}
+
+func TestChecker_UnprovenReason(t *testing.T) {
+	// M2-F-1: an unprovable command is denied with the plain sentence as the reason, not Bash(...);
+	// a matched pattern keeps its rule text.
+	c := permission.NewChecker(rules(t, []string{"Bash"}, nil, []string{"Bash(rm *)"}), "/work")
+	want := permission.Decision{Behavior: permission.Deny, Reason: "the command name is not a plain word, so the deny rules cannot be checked"}
+	if d := decide(t, c, permission.ModeDefault, "Bash", false, `{"command":"\"$(echo rm)\" -rf x"}`); !cmp.Equal(want, d) {
+		t.Errorf("unprovable = %+v, want %+v", d, want)
+	}
+	if d := decide(t, c, permission.ModeBypass, "Bash", false, `{"command":"command rm x"}`); d.Reason != "Bash(rm *)" {
+		t.Errorf("wrapped rm reason = %q, want Bash(rm *)", d.Reason)
+	}
+}
+
 func TestChecker_ReadOnlyDefault(t *testing.T) {
 	// E09-S02 AC-6
 	c := permission.NewChecker(permission.Rules{}, "/work")

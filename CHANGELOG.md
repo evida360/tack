@@ -59,6 +59,12 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
 - `tools/web`: `web_fetch` behind an SSRF guard (DNS rebinding, redirects, NAT64), `web_search` with an Exa backend, and provider-native web search (E12).
 - `tools/interact`: `ask_user`, the `tasks` list and plan mode (E13).
 
+### Changed in M2 (post-implementation review, A-R33…A-R38)
+- Bash deny rules can no longer be bypassed through wrappers, command paths, `sh -c`/`eval` scripts, `find -exec` or ANSI-C quoting. With deny rules present, a command whose name is not a plain word is denied (m3 asks instead, where the mode can ask).
+- MCP: a server's `readOnlyHint` is ignored, so MCP tools are never read-only and plan mode denies them unless allowed. Results are wrapped as untrusted unless the server says `openWorldHint: false`. One bad server no longer removes the others' tools, and a call that may have run is never repeated after a reconnect.
+- Subagents: a definition can only lower the parent's limits, nested calls share a bounded pool, SubagentStart and SubagentStop fire, and children no longer get the interaction tools by default.
+- Plan mode and the task list are per session and bounded. `PlanMode.Enter`, `PlanMode.Active` and `TaskList.Tasks` take a session ID, and `NewTaskList`'s callback receives it.
+
 ### Measured (live, 2026-11-29)
 - `tack eval` suite v1, worst of 3: Claude Sonnet 5.5 95%, Gemini 3.8 Flash 85%, self-hosted Qwen 3.8 27B 75%; structured output 100% on Claude and Gemini.
 

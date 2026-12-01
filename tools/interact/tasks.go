@@ -29,25 +29,35 @@ type Task struct {
 	Status string `json:"status"`
 }
 
-// TaskList holds the agent's task list and offers it as the tasks tool. It is
-// safe for concurrent use.
+// TaskList holds task lists and offers them as the tasks tool. There is one list per session, under
+// tool.Call.SessionID or, when that is empty, RunID; the lists live in memory only and are not
+// persisted, so a resumed session starts with an empty one. It remembers at most 1,000 sessions (the
+// least recently used is forgotten), and Forget frees one. It is safe for concurrent use.
 type TaskList struct {
-	onChange func([]Task)
+	onChange func(sessionID string, tasks []Task)
 	mu       sync.Mutex
-	tasks    []Task
+	tasks    *lruMap[[]Task] // by sessionKey
 }
 
-// NewTaskList returns an empty list. onChange, when not nil, receives a copy of
-// the list after every accepted update.
-func NewTaskList(onChange func([]Task)) *TaskList {
-	return &TaskList{onChange: onChange}
+// NewTaskList returns an empty list. onChange, when not nil, receives the session key (SessionID, or
+// RunID when there is none) and a copy of that session's list after every accepted update.
+func NewTaskList(onChange func(sessionID string, tasks []Task)) *TaskList {
+	return &TaskList{onChange: onChange, tasks: newLRU[[]Task](maxSessions)}
 }
 
-// Tasks returns a copy of the current list.
-func (l *TaskList) Tasks() []Task {
+// Forget drops the list of the session (or run ID), for a host whose session has ended.
+func (l *TaskList) Forget(sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return slices.Clone(l.tasks)
+	l.tasks.remove(sessionID)
+}
+
+// Tasks returns a copy of the list of the session (or run ID).
+func (l *TaskList) Tasks(sessionID string) []Task {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	tasks, _ := l.tasks.get(sessionID)
+	return slices.Clone(tasks)
 }
 
 // Tool returns the tasks tool.
@@ -87,11 +97,12 @@ func (t tasksTool) Call(_ context.Context, call tool.Call) (tool.Result, error) 
 		return tool.ErrorResult(oneInProgressText), nil
 	}
 	t.l.mu.Lock()
-	t.l.tasks = slices.Clone(in.Tasks)
+	key := sessionKey(call)
+	t.l.tasks.put(key, slices.Clone(in.Tasks))
 	snapshot := slices.Clone(in.Tasks)
 	t.l.mu.Unlock()
 	if t.l.onChange != nil {
-		t.l.onChange(snapshot)
+		t.l.onChange(key, snapshot)
 	}
 	return tool.TextResult(fmt.Sprintf("Task list updated: %d tasks, %d done.", len(in.Tasks), done)), nil // CP-SCR10-37
 }

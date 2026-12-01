@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/evida360/tack/permission/bashrule"
@@ -110,6 +111,9 @@ func (c ruleChecker) find(list []Rule, req Request, some bool) (string, bool) {
 	cmd := field(req.Call.Input, "command")
 	if some {
 		b, pattern := bashrule.Allowed(cmd, nil, patterns)
+		if !slices.Contains(patterns, pattern) { // an unprovable command: bashrule's sentence (M2-F-1)
+			return pattern, b == bashrule.Deny
+		}
 		return "Bash(" + pattern + ")", b == bashrule.Deny
 	}
 	b, why := bashrule.Allowed(cmd, patterns, nil)

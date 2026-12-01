@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sync/atomic"
+	"sync"
 
 	"github.com/evida360/tack/permission"
 	"github.com/evida360/tack/tool"
@@ -26,13 +26,18 @@ const (
 	planModeReason = "plan mode allows read-only tools only"
 )
 
-// PlanMode is the plan-mode switch: while it is active, only read-only tools may run. It offers
-// the enter_plan_mode and exit_plan_mode tools and a permission checker that enforces the mode.
-// It is safe for concurrent use.
+// PlanMode is the plan-mode switch: while it is active for a session, only read-only tools may run in
+// it. It offers the enter_plan_mode and exit_plan_mode tools and a permission checker that enforces
+// the mode. The state is kept per session, under tool.Call.SessionID or, when that is empty, RunID,
+// so one Agent serving many sessions keeps them apart. It lives in memory only: it is not persisted,
+// and a resumed session starts outside plan mode. It remembers at most 1,000 sessions in plan mode
+// (the least recently used is forgotten). It is safe for concurrent use.
 type PlanMode struct {
 	approve func(ctx context.Context, plan string) (ok bool, feedback string, err error)
-	active  atomic.Bool
 	tools   []tool.Tool
+
+	mu     sync.Mutex
+	active *lruMap[bool] // by sessionKey; present means plan mode is on
 }
 
 type exitPlanInput struct {
@@ -41,12 +46,12 @@ type exitPlanInput struct {
 
 // NewPlanMode returns an inactive PlanMode. approve is called by exit_plan_mode.
 func NewPlanMode(approve func(ctx context.Context, plan string) (ok bool, feedback string, err error)) *PlanMode {
-	p := &PlanMode{approve: approve}
+	p := &PlanMode{approve: approve, active: newLRU[bool](maxSessions)}
 	readOnly := tool.WithAnnotations(tool.Annotations{ReadOnly: true})
 	// The names, descriptions and function types are fixed, so tool.New cannot fail; the tests check both tools exist.
 	enter, _ := tool.New("enter_plan_mode", enterPlanDescription,
-		func(context.Context, struct{}, tool.Call) (tool.Result, error) {
-			p.active.Store(true)
+		func(_ context.Context, _ struct{}, call tool.Call) (tool.Result, error) {
+			p.set(sessionKey(call), true)
 			return tool.TextResult(planOnText), nil
 		}, readOnly)
 	exit, _ := tool.New("exit_plan_mode", exitPlanDescription, p.exit, readOnly)
@@ -55,7 +60,7 @@ func NewPlanMode(approve func(ctx context.Context, plan string) (ok bool, feedba
 }
 
 // exit asks for approval; on approval plan mode ends, otherwise it stays on with the feedback.
-func (p *PlanMode) exit(ctx context.Context, in exitPlanInput, _ tool.Call) (tool.Result, error) {
+func (p *PlanMode) exit(ctx context.Context, in exitPlanInput, call tool.Call) (tool.Result, error) {
 	if p.approve == nil {
 		return tool.Result{}, errors.New("interact: no plan approver")
 	}
@@ -64,7 +69,7 @@ func (p *PlanMode) exit(ctx context.Context, in exitPlanInput, _ tool.Call) (too
 		return tool.Result{}, err
 	}
 	if ok {
-		p.active.Store(false)
+		p.set(sessionKey(call), false)
 		return tool.TextResult(planApprovedText), nil
 	}
 	if feedback == "" {
@@ -76,17 +81,45 @@ func (p *PlanMode) exit(ctx context.Context, in exitPlanInput, _ tool.Call) (too
 // Tools returns the enter_plan_mode and exit_plan_mode tools.
 func (p *PlanMode) Tools() []tool.Tool { return slices.Clone(p.tools) }
 
-// Enter turns plan mode on, for hosts that start in it or switch to it themselves.
-func (p *PlanMode) Enter() { p.active.Store(true) }
+// sessionKey is the key of a call's state: its session, or its run when it has none.
+func sessionKey(call tool.Call) string {
+	if call.SessionID != "" {
+		return call.SessionID
+	}
+	return call.RunID
+}
 
-// Active reports whether plan mode is on.
-func (p *PlanMode) Active() bool { return p.active.Load() }
+func (p *PlanMode) set(key string, on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if on {
+		p.active.put(key, true)
+	} else {
+		p.active.remove(key)
+	}
+}
 
-// Checker returns a checker that, while plan mode is active, denies every tool that is not
-// read-only, and otherwise asks next.
+// Enter turns plan mode on for the session (or run ID), for hosts that start in it or switch to it
+// themselves.
+func (p *PlanMode) Enter(sessionID string) { p.set(sessionID, true) }
+
+// Active reports whether plan mode is on for the session (or run ID).
+func (p *PlanMode) Active(sessionID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	on, _ := p.active.get(sessionID)
+	return on
+}
+
+// Forget drops the state of the session (or run ID), for a host whose session has ended while in
+// plan mode.
+func (p *PlanMode) Forget(sessionID string) { p.set(sessionID, false) }
+
+// Checker returns a checker that, while plan mode is active for the request's session (or run), denies
+// every tool that is not read-only, and otherwise asks next.
 func (p *PlanMode) Checker(next permission.Checker) permission.Checker {
 	return permission.CheckerFunc(func(ctx context.Context, req permission.Request) (permission.Decision, error) {
-		if p.Active() && !req.Tool.Annotations.ReadOnly {
+		if p.Active(sessionKey(req.Call)) && !req.Tool.Annotations.ReadOnly {
 			return permission.Decision{Behavior: permission.Deny, Reason: planModeReason}, nil
 		}
 		return next.Check(ctx, req)

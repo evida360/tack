@@ -165,6 +165,68 @@ func TestMaxDepth(t *testing.T) {
 	}
 }
 
+func TestNestedCallsCapped(t *testing.T) {
+	// M2-B-6: nested calls take a token from a pool of maxConcurrent × maxDepth without waiting; a
+	// call that finds the pool empty gets CP-SCR10-33 at once.
+	const busy = "Error: the subagent failed: agent_rate_limited."
+	g := newGated()
+	var agentTool tool.Tool
+	var results []tool.Result
+	spawn := func(ctx context.Context, def subagent.Definition) (core.Runner, error) {
+		return runnerFunc(func(ctx context.Context, req core.RunRequest, emit core.Emit) (core.Outcome, error) {
+			if req.Input[0].Text != "outer" {
+				r, err := g.spawn(ctx, def)
+				if err != nil {
+					return core.Outcome{}, err
+				}
+				return r.Run(ctx, req, emit)
+			}
+			// The depth-1 child starts three grandchildren at once; the pool holds 1 × 2 tokens.
+			var wg sync.WaitGroup
+			out := make([]tool.Result, 3)
+			returned := make(chan struct{}, 3)
+			for i := range out {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					out[i], _ = agentTool.Call(ctx, tool.Call{ID: fmt.Sprint(i), Name: "agent", Input: []byte(`{"name":"writer","task":"inner"}`)})
+					returned <- struct{}{}
+				}()
+			}
+			<-g.started
+			<-g.started
+			<-returned // two grandchildren run and wait; the third came back at once
+			close(g.release)
+			wg.Wait()
+			results = out
+			return core.Outcome{Text: "outer done"}, nil
+		}), nil
+	}
+	var err error
+	agentTool, err = subagent.NewTool(definitions(), spawn, subagent.WithMaxConcurrent(1), subagent.WithMaxDepth(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("c1", "agent", `{"name":"writer","task":"outer"}`)), tacktest.TextStep("ok"))
+	a, err := tack.New(tack.Config{Provider: p, Model: "m", Tools: []tool.Tool{agentTool}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, a, nil)
+	var refused, ran int
+	for _, r := range results {
+		switch {
+		case r.IsError && r.Text == busy:
+			refused++
+		case r.Text == "done-inner":
+			ran++
+		}
+	}
+	if ran != 2 || refused != 1 || g.max.Load() != 2 {
+		t.Errorf("grandchildren ran %d, refused %d, at most %d at once; want 2, 1 and 2 (results %+v)", ran, refused, g.max.Load(), results)
+	}
+}
+
 func TestCancelPropagates(t *testing.T) {
 	// E10-S03 AC-3 / EC-CONC-02: cancelling the parent ends every running child with agent_aborted.
 	ctx, cancel := context.WithCancel(t.Context())

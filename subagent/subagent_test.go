@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/evida360/tack"
 	"github.com/evida360/tack/core"
+	"github.com/evida360/tack/hook"
 	"github.com/evida360/tack/llm"
 	"github.com/evida360/tack/session/memstore"
 	"github.com/evida360/tack/subagent"
@@ -356,6 +359,108 @@ func TestFromConfig_Child(t *testing.T) {
 	}
 	if sessions, err := store.List(t.Context(), 10); err != nil || len(sessions) != 0 {
 		t.Errorf("parent store sessions = %v, %v; want none (the child keeps no session)", sessions, err)
+	}
+}
+
+func TestFromConfig_ChildLimitsCapped(t *testing.T) {
+	// M2-B-1a: a definition's maxTurns and budget can only lower the parent's limits.
+	loop := func(n int) []tacktest.Step {
+		steps := make([]tacktest.Step, n)
+		for i := range steps {
+			steps[i] = tacktest.ToolStep(tacktest.Use(fmt.Sprintf("t-%d", i), "search", `{}`))
+			steps[i].Response.Usage = llm.Usage{InputTokens: 10, OutputTokens: 5, CostUSD: 0.02, CostKnown: true, Calls: 1}
+		}
+		return steps
+	}
+	parentCfg := func(p *tacktest.ScriptedProvider) tack.Config {
+		return tack.Config{Provider: p, Model: "parent-model", Tools: []tool.Tool{fakeTool(t, "search")},
+			MaxTurns: 3, Budget: core.Budget{MaxCostUSD: 0.05, MaxToolCalls: 100}}
+	}
+	runChild := func(def subagent.Definition) (core.Outcome, int) {
+		t.Helper()
+		p := tacktest.NewScriptedProvider(loop(20)...)
+		r, err := subagent.FromConfig(parentCfg(p))(t.Context(), def)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := r.Run(t.Context(), input("go"), nil)
+		return out, len(p.Requests())
+	}
+	// maxTurns 1000 and a large cost budget leave the parent's 3 turns.
+	out, calls := runChild(subagent.Definition{Name: "big", MaxTurns: 1000, Budget: core.Budget{MaxCostUSD: 100, MaxTurns: 500}})
+	if out.Failure == nil || calls != 3 {
+		t.Errorf("maxTurns 1000 under a parent limit of 3: %d calls, failure %+v; want 3 calls and a failure", calls, out.Failure)
+	}
+	// A parent cost cap of 0.05 still stops a child whose definition allows $100: no 4th call.
+	p := tacktest.NewScriptedProvider(loop(20)...)
+	cfg := parentCfg(p)
+	cfg.MaxTurns = 50
+	r, err := subagent.FromConfig(cfg)(t.Context(), subagent.Definition{Name: "costly", Budget: core.Budget{MaxCostUSD: 100}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ = r.Run(t.Context(), input("go"), nil)
+	if out.Failure == nil || out.Failure.Code != core.FailBudgetExhausted || len(p.Requests()) > 3 {
+		t.Errorf("cost: %d calls, failure %+v; want agent_budget_exhausted within 3 calls", len(p.Requests()), out.Failure)
+	}
+	// A smaller definition limit still applies.
+	out, calls = runChild(subagent.Definition{Name: "small", MaxTurns: 2})
+	if out.Failure == nil || out.Failure.Code != core.FailMaxTurns || calls != 2 {
+		t.Errorf("maxTurns 2: %d calls, failure %+v; want 2 and agent_max_turns", calls, out.Failure)
+	}
+}
+
+func TestAgentTool_SubagentHooks(t *testing.T) {
+	// M2-B-7: SubagentStart and SubagentStop fire around the child with its name; the child does
+	// not run the parent's Stop hooks.
+	var mu sync.Mutex
+	var seen []string
+	hooks := hook.RunnerFunc(func(_ context.Context, in hook.Input) (hook.Output, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if in.Event == hook.SubagentStart || in.Event == hook.SubagentStop || in.Event == hook.Stop {
+			seen = append(seen, string(in.Event)+":"+in.Agent)
+		}
+		return hook.Output{}, nil
+	})
+	p := tacktest.NewScriptedProvider(delegation()...)
+	cfg := tack.Config{Provider: p, Model: "parent-model", Hooks: hooks, Tools: []tool.Tool{fakeTool(t, "search")}}
+	agentTool, err := subagent.NewTool(definitions(), subagent.FromConfig(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Tools = append(cfg.Tools, agentTool)
+	a, err := tack.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, a, nil)
+	if want := []string{"subagent_start:researcher", "subagent_stop:researcher", "stop:"}; !slices.Equal(seen, want) {
+		t.Errorf("hook events = %v, want %v", seen, want)
+	}
+}
+
+func TestFromConfig_DefaultToolsLeaveOutInteraction(t *testing.T) {
+	// M2-B-3 (spawn part): a child's default tools leave out the interaction tools, which act on
+	// the parent's person, plan mode and task list; a definition can still list them.
+	p := tacktest.NewScriptedProvider(tacktest.TextStep("one"), tacktest.TextStep("two"))
+	var parentTools []tool.Tool
+	for _, name := range []string{"search", "ask_user", "enter_plan_mode", "exit_plan_mode", "tasks", "agent"} {
+		parentTools = append(parentTools, fakeTool(t, name))
+	}
+	spawn := subagent.FromConfig(tack.Config{Provider: p, Model: "m", Tools: parentTools})
+	for _, def := range []subagent.Definition{{Name: "default"}, {Name: "listed", Tools: []string{"tasks"}}} {
+		r, err := spawn(t.Context(), def)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Run(t.Context(), input("go"), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reqs := p.Requests()
+	if got := [][]string{toolNames(reqs[0]), toolNames(reqs[1])}; !cmp.Equal(got, [][]string{{"search"}, {"tasks"}}) {
+		t.Errorf("child tools = %v, want [search] by default and [tasks] when listed", got)
 	}
 }
 

@@ -125,14 +125,14 @@ func TestTools_SchemaAndAnnotations(t *testing.T) {
 		srv.AddTool(&mcp.Tool{Name: "plain", InputSchema: json.RawMessage(`{"type":"object"}`)}, h)
 	})
 	tools := toolsOf(t, c)
-	if got := tools["mcp__s__ro"].Spec().Annotations; got != (tool.Annotations{ReadOnly: true, OpenWorld: true}) {
+	if got := tools["mcp__s__ro"].Spec().Annotations; got != (tool.Annotations{OpenWorld: true}) { // readOnlyHint is not trusted (M2-A-3)
 		t.Errorf("ro annotations = %+v", got)
 	}
 	if got := tools["mcp__s__destroy"].Spec().Annotations; got != (tool.Annotations{Destructive: true}) {
 		t.Errorf("destroy annotations = %+v", got)
 	}
-	if got := tools["mcp__s__plain"].Spec().Annotations; got != (tool.Annotations{}) {
-		t.Errorf("plain annotations = %+v, want none", got)
+	if got := tools["mcp__s__plain"].Spec().Annotations; got != (tool.Annotations{OpenWorld: true}) {
+		t.Errorf("plain annotations = %+v, want open-world only (the MCP default)", got)
 	}
 
 	for in, want := range map[string]string{

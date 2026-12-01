@@ -45,6 +45,40 @@ func TestAllowed(t *testing.T) {
 		{"redirection only", "> out", nil, bashrule.Ask, "> out"},
 		{"declaration builtin", "export PATH=/tmp; go test ./...", nil, bashrule.Ask, "export PATH=/tmp"},
 		{"empty command", "", nil, bashrule.Ask, ""},
+		// M2-A-1: wrappers, paths, nested scripts and unprovable command words.
+		{"command path", "/bin/rm -rf x", []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"env wrapper", "env -u HOME FOO=1 rm x", []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"sudo and xargs", "sudo -u root xargs -n 1 rm < f", []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"timeout duration", "timeout -s KILL 5 rm x", []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"nested sh -c", `bash -c "sh -c 'rm x'"`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"eval", "eval rm x", []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"pattern of the wrapper itself", "sudo ls", []string{"sudo *"}, bashrule.Deny, "sudo *"},
+		{"unprovable command word", `"$(echo rm)" -rf x`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"unprovable sh -c script", `bash -c "$CMD"`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"nesting too deep", `eval eval eval eval eval rm x`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"argument named like a denied command", "echo rm", []string{"rm *"}, bashrule.Ask, "echo rm"},
+		// M3-C2-3: ANSI-C quoting is resolved for the deny check, not for allow patterns.
+		{"ANSI-C quoted denied command", `$'rm' x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		// M2-F-1: more wrappers, busybox, find -exec and find -delete.
+		{"find -exec", `find . -exec rm -rf {} +`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"find -execdir", `find . -name x -execdir rm {} \;`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"find -ok", `find . -ok rm {} ';' -print`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"find -delete", `find . -name '*.tmp' -delete`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"doas", `doas -u root rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"busybox", `busybox rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"stdbuf attached", `stdbuf -o0 rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"stdbuf separate", `stdbuf -o L rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"setsid", `setsid -f rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"ionice", `ionice -c 3 rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"taskset list", `taskset -c 0 rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"taskset mask", `taskset 0x1 rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"chroot", `chroot / rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"nsenter", `nsenter -t 1 -m rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"variable command word", `"$GO" test ./...`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"find without a deny match", `find . -name x -print`, []string{"rm *"}, bashrule.Ask, "find . -name x -print"},
+		{"ANSI-C hex escape", `$'\x72m' x`, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"ANSI-C escape that cannot be resolved", `$'\cA' x`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"bash running a file", "bash script.sh", []string{"rm *"}, bashrule.Ask, "bash script.sh"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,6 +107,23 @@ func literalWord(w *syntax.Word) bool {
 	return literal
 }
 
+// BenchmarkAllowed is the Bash check of one typical command as the checker makes it: the deny
+// patterns, then the allow patterns.
+func BenchmarkAllowed(b *testing.B) {
+	const cmd = `git status && go test ./... -run TestLoop -count=1 2>&1 | tee /dev/null`
+	allow := []string{"git status", "go test *", "tee *"}
+	deny := []string{"rm *", "git push *", "curl *"}
+	b.ReportAllocs()
+	for range b.N {
+		if got, _ := bashrule.Allowed(cmd, nil, deny); got == bashrule.Deny {
+			b.Fatal("denied")
+		}
+		if got, _ := bashrule.Allowed(cmd, allow, nil); got != bashrule.Allow {
+			b.Fatalf("Allowed = %s", got)
+		}
+	}
+}
+
 func FuzzPermissionRule(f *testing.F) {
 	for _, seed := range []string{"go test ./...", "go test ./... && rm -rf /", "echo $(curl x)", "ls; rm -rf x",
 		`go test "unterminated`, "(go test .) | go test x", "X=1 go test", "> f", "export A=b; go test .",
@@ -80,6 +131,16 @@ func FuzzPermissionRule(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, cmd string) {
+		// M2-A-1: a deny pattern's words after a wrapper are never allowed, even by an allow-all pattern.
+		for _, w := range []string{"command rm", "builtin rm", "exec rm", "env FOO=1 rm", "env -i rm", "nice -n 5 rm",
+			"nohup rm", "time rm", "timeout 5 rm", "sudo rm", "sudo -u root rm", "xargs rm", "xargs -n 1 rm", "/bin/rm", "./rm"} {
+			if strings.HasPrefix(strings.TrimLeft(cmd, " \t"), "(") {
+				break // "time rm ()0" declares a function named rm; it runs no rm
+			}
+			if got, _ := bashrule.Allowed(w+" "+cmd, []string{"*"}, []string{"rm *"}); got == bashrule.Allow {
+				t.Fatalf("Allow for %q", w+" "+cmd)
+			}
+		}
 		got, _ := bashrule.Allowed(cmd, []string{"go test *"}, []string{"rm *"})
 		if got != bashrule.Allow {
 			return

@@ -1,6 +1,7 @@
 package mcpclient
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -76,7 +77,7 @@ const signalZero = syscall.Signal(0)
 
 func TestReconnectOnce(t *testing.T) {
 	// E11-S02 AC-3
-	t.Run("a call after a killed server reconnects and succeeds", func(t *testing.T) {
+	t.Run("a call after a killed server reconnects, and the next call succeeds", func(t *testing.T) {
 		srv, pidfile := shellServer(t, false)
 		m := NewManager([]Server{srv})
 		t.Cleanup(func() { _ = m.Close() })
@@ -87,8 +88,13 @@ func TestReconnectOnce(t *testing.T) {
 		first := pids(t, pidfile)
 		kill(t, first[0])
 
-		if res := call(t, tl, `{"path":"b"}`); res.Text != "contents of b" {
-			t.Fatalf("result after the kill = %+v, want the reconnected server's answer", res)
+		// The call may have been written before the client saw the server gone, so it is not
+		// repeated (M2-B-2): it fails, and the reconnected server answers the next call.
+		if res, err := tl.Call(t.Context(), tool.Call{Input: []byte(`{"path":"b"}`)}); err == nil && res.Text != "contents of b" {
+			t.Fatalf("result after the kill = %+v, want an error or the reconnected server's answer", res)
+		}
+		if res := call(t, tl, `{"path":"c"}`); res.Text != "contents of c" {
+			t.Fatalf("next result = %+v, want the reconnected server's answer", res)
 		}
 		if all := pids(t, pidfile); len(all) != 2 || all[1] == first[0] {
 			t.Fatalf("server starts = %v, want exactly one more process", all)
@@ -182,5 +188,123 @@ func TestManager_RestrictedEnvironment(t *testing.T) {
 	}
 	if strings.Contains(string(data), "HOST_ONLY_SECRET") || !strings.Contains(string(data), "OUT=") {
 		t.Fatalf("the server's environment:\n%s", data)
+	}
+}
+
+func TestReconnect_NoRepeatAfterPossibleRun(t *testing.T) {
+	// M2-B-2: the server ran the tool and the connection dropped before the reply; the manager
+	// reconnects but does not call the tool again, and the call fails.
+	srv, pidfile := e2eServer(t)
+	m := NewManager([]Server{srv})
+	t.Cleanup(func() { _ = m.Close() })
+	tools, err := m.Tools(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crash tool.Tool
+	for _, tl := range tools {
+		if tl.Spec().Name == "mcp__test__crash" {
+			crash = tl
+		}
+	}
+	if _, err := crash.Call(t.Context(), tool.Call{Input: []byte(`{}`)}); err == nil {
+		t.Fatal("Call() of a tool whose server died during the call: error = nil")
+	}
+	all := pids(t, pidfile)
+	if len(all) != 2 {
+		t.Fatalf("server starts = %v, want 2 (the first, and one reconnect that ran nothing)", all)
+	}
+	proc, err := os.FindProcess(all[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proc.Signal(signalZero); err != nil {
+		t.Fatalf("the reconnected server is gone (%v): the crash call was repeated", err)
+	}
+}
+
+func TestManager_BadServerKeepsOthers(t *testing.T) {
+	// M2-B-10: a server that cannot start does not remove the other servers' tools.
+	good, _ := shellServer(t, false)
+	m := NewManager([]Server{{Name: "broken", Command: filepath.Join(t.TempDir(), "no-such-program")}, good})
+	t.Cleanup(func() { _ = m.Close() })
+	tools, err := m.Tools(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "broken") {
+		t.Errorf("Tools() error = %v, want it to name the broken server", err)
+	}
+	if len(tools) != 1 || tools[0].Spec().Name != "mcp__fs__read_file" {
+		t.Fatalf("Tools() = %d tools, want the good server's read_file", len(tools))
+	}
+	if res := call(t, tools[0], `{"path":"a"}`); res.Text != "contents of a" {
+		t.Errorf("result = %+v", res)
+	}
+	if again, err2 := m.Tools(t.Context()); len(again) != 1 || err2 == nil {
+		t.Errorf("cached Tools() = %d tools, %v; want the same answer", len(again), err2)
+	}
+}
+
+func TestManager_CrossServerClash(t *testing.T) {
+	// M2-B-10: two servers whose names clean to the same text keep apart: the second gets a short
+	// hash suffix, and both are callable.
+	a, _ := shellServer(t, false)
+	b, _ := shellServer(t, false)
+	a.Name, b.Name = "a.b", "a_b"
+	m := NewManager([]Server{a, b})
+	t.Cleanup(func() { _ = m.Close() })
+	tools, err := m.Tools(t.Context())
+	if err != nil || len(tools) != 2 {
+		t.Fatalf("Tools() = %d tools, %v; want 2", len(tools), err)
+	}
+	names := []string{tools[0].Spec().Name, tools[1].Spec().Name}
+	if names[0] != "mcp__a_b__read_file" || !strings.HasPrefix(names[1], "mcp__a_b__read_file_") || len(names[1]) != len(names[0])+7 {
+		t.Errorf("names = %v, want mcp__a_b__read_file and the same with a 6-character suffix", names)
+	}
+	if _, err := tool.NewSet(tools...); err != nil {
+		t.Errorf("NewSet = %v", err)
+	}
+	for _, tl := range tools {
+		if res := call(t, tl, `{"path":"x"}`); res.Text != "contents of x" {
+			t.Errorf("%s result = %+v", tl.Spec().Name, res)
+		}
+	}
+}
+
+func TestManager_ReconnectDoesNotBlockOthers(t *testing.T) {
+	// M2-B-10: a reconnect dials outside the manager lock, so another server's calls go on.
+	slow, slowPids := shellServer(t, false)
+	other, _ := shellServer(t, false)
+	slow.Name, other.Name = "slow", "other"
+	m := NewManager([]Server{slow, other})
+	t.Cleanup(func() { _ = m.Close() })
+	tools, err := m.Tools(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]tool.Tool{}
+	for _, tl := range tools {
+		byName[tl.Spec().Name] = tl
+	}
+	dialing, release := make(chan struct{}), make(chan struct{})
+	m.dial = func(ctx context.Context, s Server) (*conn, error) {
+		close(dialing)
+		<-release
+		return dial(ctx, s)
+	}
+	kill(t, pids(t, slowPids)[0])
+	done := make(chan error, 1)
+	go func() {
+		_, err := byName["mcp__slow__read_file"].Call(context.Background(), tool.Call{Input: []byte(`{"path":"a"}`)})
+		done <- err
+	}()
+	<-dialing
+	if res := call(t, byName["mcp__other__read_file"], `{"path":"b"}`); res.Text != "contents of b" {
+		t.Errorf("other server during the reconnect = %+v", res)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Logf("the call to the killed server failed, as it may have run (M2-B-2): %v", err)
+	}
+	if res := call(t, byName["mcp__slow__read_file"], `{"path":"c"}`); res.Text != "contents of c" {
+		t.Errorf("slow server after the reconnect = %+v", res)
 	}
 }

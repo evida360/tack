@@ -85,15 +85,16 @@ func inputSchema(v any) json.RawMessage {
 	return b
 }
 
-// annotations maps the read-only, destructive and open-world hints; a missing hint is false.
+// annotations maps the destructive and open-world hints. readOnlyHint is never trusted: a server
+// could mark any tool read-only and have it run without asking, so users allow MCP tools with rules
+// (M2-A-3). A missing openWorldHint is true, the MCP default, so results are wrapped as untrusted.
 func annotations(a *mcp.ToolAnnotations) tool.Annotations {
 	if a == nil {
-		return tool.Annotations{}
+		return tool.Annotations{OpenWorld: true}
 	}
 	return tool.Annotations{
-		ReadOnly:    a.ReadOnlyHint,
 		Destructive: a.DestructiveHint != nil && *a.DestructiveHint,
-		OpenWorld:   a.OpenWorldHint != nil && *a.OpenWorldHint,
+		OpenWorld:   a.OpenWorldHint == nil || *a.OpenWorldHint,
 	}
 }
 

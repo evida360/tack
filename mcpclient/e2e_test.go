@@ -71,10 +71,10 @@ func TestE2E_MCPStdio(t *testing.T) {
 	if out.Text != "سلام" || out.Turns != 2 || out.ToolCalls != 1 || out.StopReason != core.StopEndTurn {
 		t.Fatalf("Outcome = %+v, want the final answer after one tool call", out)
 	}
-	if rs := results(&c); len(rs) != 1 || rs[0].IsError || rs[0].Text != "سلام" || rs[0].Name != "mcp__test__echo" {
-		t.Fatalf("tool results = %+v, want the server's echo", rs)
+	if rs := results(&c); len(rs) != 1 || rs[0].IsError || !strings.Contains(rs[0].Text, "سلام") || rs[0].Name != "mcp__test__echo" {
+		t.Fatalf("tool results = %+v, want the server's echo (wrapped as untrusted, M2-A-3)", rs)
 	}
-	if got := sentResults(p.Requests()[1]); got != "سلام" {
+	if got := sentResults(p.Requests()[1]); !strings.Contains(got, "سلام") {
 		t.Fatalf("the model was sent %q as the tool result, want the echo", got)
 	}
 	if n := len(pids(t, pidfile)); n != 1 {
@@ -105,16 +105,16 @@ func TestE2E_MCPServerCrash(t *testing.T) {
 		t.Fatalf("Outcome = %+v, want 3 turns, 2 tool calls and the final answer", out)
 	}
 	rs := results(&c)
-	if len(rs) != 2 || !rs[0].IsError || rs[1].IsError || rs[1].Text != "after" {
+	if len(rs) != 2 || !rs[0].IsError || rs[1].IsError || !strings.Contains(rs[1].Text, "after") {
 		t.Fatalf("tool results = %+v, want an error result for the crash, then the echo", rs)
 	}
 	if strings.Contains(rs[0].Text, "exit status") {
 		t.Fatalf("the error result leaks process details: %q", rs[0].Text)
 	}
-	// The crash call retried once on a fresh server (which crashed too); the next call found the
-	// connection gone and reconnected once: three starts in all.
-	if n := len(pids(t, pidfile)); n != 3 {
-		t.Fatalf("server starts = %d, want 3 (initial, the crash call's reconnect, the next call's reconnect)", n)
+	// The crash call may have run, so it reconnected without repeating it (M2-B-2); the next call
+	// used the new server: two starts in all.
+	if n := len(pids(t, pidfile)); n != 2 {
+		t.Fatalf("server starts = %d, want 2 (initial, the crash call's reconnect)", n)
 	}
 }
 

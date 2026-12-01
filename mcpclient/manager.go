@@ -2,12 +2,16 @@ package mcpclient
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -16,15 +20,24 @@ import (
 
 // Manager owns the connections to a set of MCP servers. It connects on the first Tools call, serves
 // the tool lists from a cache, and reconnects a server once when a call fails on the transport.
+// Servers connect independently, and dials run outside the manager's lock (M2-B-10).
 type Manager struct {
 	servers []Server
+	dial    func(ctx context.Context, s Server) (*conn, error) // dial; tests replace it
 
-	mu     sync.Mutex
-	conns  map[string]*conn // by server name, set by the first successful Tools call
-	tools  []tool.Tool
-	loaded bool
-	closed bool
+	load    sync.Mutex             // one first Tools call at a time
+	dialing map[string]*sync.Mutex // per server: one reconnect at a time
+
+	mu      sync.Mutex
+	conns   map[string]*conn // by server name, set by the first Tools call for the servers that connected
+	tools   []tool.Tool
+	loadErr error // the servers that did not connect
+	loaded  bool
+	closed  bool
 }
+
+// dialTimeout bounds one server's connect and tool listing. [ASSUMED] 30 s, the providers' dial timeout.
+const dialTimeout = 30 * time.Second
 
 // conn is the live connection to one server and its tools by tack name.
 type conn struct {
@@ -33,44 +46,85 @@ type conn struct {
 }
 
 // NewManager returns a manager for servers; it connects nothing yet.
-func NewManager(servers []Server) *Manager { return &Manager{servers: servers} }
+func NewManager(servers []Server) *Manager {
+	m := &Manager{servers: servers, dial: dial, dialing: make(map[string]*sync.Mutex, len(servers))}
+	for _, s := range servers {
+		m.dialing[s.Name] = &sync.Mutex{}
+	}
+	return m
+}
 
-// Tools connects every server (once) and returns all their tools. The tools it returns call the
-// servers through the manager, so a dropped connection is repaired by one reconnect per failing call.
+// Tools connects every server (once, all at the same time, each within dialTimeout) and returns the
+// tools of those that connected, with an error naming each that did not; later calls return the
+// same. A tool whose name another server already took gets "_" and 6 hex characters of a hash of
+// its server and tool name. The tools call the servers through the manager, so a dropped connection
+// is repaired by one reconnect per failing call.
 func (m *Manager) Tools(ctx context.Context) ([]tool.Tool, error) {
+	m.load.Lock()
+	defer m.load.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed {
+	closed, loaded, tools, loadErr := m.closed, m.loaded, slices.Clone(m.tools), m.loadErr
+	m.mu.Unlock()
+	switch {
+	case closed:
 		return nil, errors.New("mcpclient: manager is closed")
+	case loaded:
+		return tools, loadErr
 	}
-	if m.loaded {
-		return slices.Clone(m.tools), nil
+	dialed := make([]*conn, len(m.servers))
+	errs := make([]error, len(m.servers))
+	var wg sync.WaitGroup
+	for i, s := range m.servers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dctx, cancel := context.WithTimeout(ctx, dialTimeout)
+			defer cancel()
+			dialed[i], errs[i] = m.dial(dctx, s)
+		}()
 	}
+	wg.Wait()
 	conns := map[string]*conn{}
+	taken := map[string]bool{}
 	var all []tool.Tool
-	fail := func(err error) ([]tool.Tool, error) {
-		for _, c := range conns {
-			_ = c.client.Close()
-		}
-		return nil, err
-	}
-	for _, s := range m.servers {
-		c, err := dial(ctx, s)
-		if err != nil {
-			return fail(err)
+	for i, s := range m.servers {
+		c := dialed[i]
+		if errs[i] != nil {
+			continue
 		}
 		conns[s.Name] = c
-		for name, t := range c.tools {
-			wrapped, err := m.wrap(s, name, t.Spec())
+		for _, name := range slices.Sorted(maps.Keys(c.tools)) {
+			spec := c.tools[name].Spec()
+			if taken[spec.Name] {
+				spec.Name = suffixed(spec.Name, s.Name, name)
+			}
+			taken[spec.Name] = true
+			wrapped, err := m.wrap(s, name, spec)
 			if err != nil {
-				return fail(err)
+				errs[i] = err
+				continue
 			}
 			all = append(all, wrapped)
 		}
 	}
 	slices.SortFunc(all, func(a, b tool.Tool) int { return compareNames(a.Spec().Name, b.Spec().Name) })
-	m.conns, m.tools, m.loaded = conns, all, true
-	return slices.Clone(all), nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		for _, c := range conns {
+			_ = c.client.Close()
+		}
+		return nil, errors.New("mcpclient: manager is closed")
+	}
+	m.conns, m.tools, m.loadErr, m.loaded = conns, all, errors.Join(errs...), true
+	return slices.Clone(all), m.loadErr
+}
+
+// suffixed is name with "_" and 6 hex characters of a hash of the server and the tool's name,
+// cut so that it stays within maxNameLen.
+func suffixed(name, server, toolKey string) string {
+	sum := sha256.Sum256([]byte(server + "\x00" + toolKey))
+	return name[:min(len(name), maxNameLen-7)] + "_" + hex.EncodeToString(sum[:3])
 }
 
 func compareNames(a, b string) int {
@@ -108,8 +162,10 @@ func (m *Manager) wrap(s Server, name string, spec tool.Spec) (tool.Tool, error)
 	})
 }
 
-// invoke calls the tool; a transport failure reconnects the server once and repeats the call, and a
-// second failure is returned.
+// invoke calls the tool; a transport failure reconnects the server once. The call is repeated only
+// when it surely was not sent (the client already knew the connection closed); otherwise the server
+// may have run it, so the failure is returned and the next call uses the new connection (M2-B-2).
+// A second failure is returned.
 func (m *Manager) invoke(ctx context.Context, s Server, name string, call tool.Call) (tool.Result, error) {
 	failed, t, err := m.current(s.Name, name)
 	if err != nil {
@@ -119,8 +175,11 @@ func (m *Manager) invoke(ctx context.Context, s Server, name string, call tool.C
 	if err == nil || ctx.Err() != nil || !transportFailure(err) {
 		return res, err
 	}
-	if err := m.reconnect(ctx, s, failed); err != nil {
-		return tool.Result{}, err
+	if rerr := m.reconnect(ctx, s, failed); rerr != nil {
+		return tool.Result{}, errors.Join(err, rerr)
+	}
+	if !errors.Is(err, mcp.ErrConnectionClosed) {
+		return tool.Result{}, fmt.Errorf("mcpclient: %s on %s may have run before the connection dropped: %w", name, s.Name, err)
 	}
 	_, t, err = m.current(s.Name, name)
 	if err != nil {
@@ -146,18 +205,30 @@ func (m *Manager) current(server, name string) (*Client, tool.Tool, error) {
 
 // reconnect replaces the connection of s unless another call already did (failed is no longer current).
 func (m *Manager) reconnect(ctx context.Context, s Server, failed *Client) error {
+	one := m.dialing[s.Name]
+	one.Lock()
+	defer one.Unlock()
+	m.mu.Lock()
+	closed, cur := m.closed, m.conns[s.Name]
+	m.mu.Unlock()
+	switch {
+	case closed:
+		return errors.New("mcpclient: manager is closed")
+	case cur == nil || cur.client != failed:
+		return nil
+	}
+	// The dial runs without m.mu, so calls to other servers go on meanwhile (M2-B-10).
+	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	fresh, err := m.dial(dctx, s)
+	if err != nil {
+		return fmt.Errorf("mcpclient: reconnect to %s: %w", s.Name, err)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
+		_ = fresh.client.Close()
 		return errors.New("mcpclient: manager is closed")
-	}
-	cur := m.conns[s.Name]
-	if cur.client != failed {
-		return nil
-	}
-	fresh, err := dial(ctx, s)
-	if err != nil {
-		return fmt.Errorf("mcpclient: reconnect to %s: %w", s.Name, err)
 	}
 	_ = failed.Close()
 	m.conns[s.Name] = fresh

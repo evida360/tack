@@ -98,7 +98,7 @@ func TestPlan_Approve(t *testing.T) {
 	var plans []string
 	p := interact.NewPlanMode(approver(true, "", &plans))
 	c := p.Checker(&planNext{})
-	p.Enter()
+	p.Enter("")
 	res := planRun(t, planTool(t, p, "exit_plan_mode"), `{"plan":"1. edit main.go"}`)
 	if res.IsError || res.Text != planApproved {
 		t.Errorf("exit_plan_mode = %+v, want %q", res, planApproved)
@@ -106,7 +106,7 @@ func TestPlan_Approve(t *testing.T) {
 	if len(plans) != 1 || plans[0] != "1. edit main.go" {
 		t.Errorf("approve saw plans %q, want the plan text", plans)
 	}
-	if p.Active() {
+	if p.Active("") {
 		t.Error("Active() = true after approval")
 	}
 	if d := planCheck(t, c, "Write", false); d.Behavior != permission.Allow {
@@ -118,26 +118,73 @@ func TestPlan_Reject(t *testing.T) {
 	// E13-S02 AC-3
 	var plans []string
 	p := interact.NewPlanMode(approver(false, "کوچک\u200cتر کن", &plans))
-	p.Enter()
+	p.Enter("")
 	res := planRun(t, planTool(t, p, "exit_plan_mode"), `{"plan":"big plan"}`)
 	if want := "The plan was not approved: کوچک\u200cتر کن"; res.IsError || res.Text != want {
 		t.Errorf("exit_plan_mode = %+v, want %q", res, want)
 	}
-	if !p.Active() {
+	if !p.Active("") {
 		t.Error("Active() = false after rejection, want plan mode to stay on")
 	}
 	// A rejection without feedback says so (CP-SCR10-36).
 	p = interact.NewPlanMode(approver(false, "", &plans))
-	p.Enter()
+	p.Enter("")
 	if res = planRun(t, planTool(t, p, "exit_plan_mode"), `{"plan":"x"}`); res.Text != "The plan was not approved: no feedback given" {
 		t.Errorf("empty feedback: result %q", res.Text)
 	}
 	// A failing approval is an unexpected failure for the loop, and plan mode stays on.
 	boom := errors.New("prompt closed")
 	p = interact.NewPlanMode(func(context.Context, string) (bool, string, error) { return false, "", boom })
-	p.Enter()
-	if _, err := planTool(t, p, "exit_plan_mode").Call(t.Context(), tool.Call{Input: json.RawMessage(`{"plan":"x"}`)}); !errors.Is(err, boom) || !p.Active() {
-		t.Errorf("failing approval: error %v, active %v; want the error and plan mode on", err, p.Active())
+	p.Enter("")
+	if _, err := planTool(t, p, "exit_plan_mode").Call(t.Context(), tool.Call{Input: json.RawMessage(`{"plan":"x"}`)}); !errors.Is(err, boom) || !p.Active("") {
+		t.Errorf("failing approval: error %v, active %v; want the error and plan mode on", err, p.Active(""))
+	}
+}
+
+func TestPlan_PerSession(t *testing.T) {
+	// M2-B-3: plan mode is kept per session (tool.Call.SessionID, falling back to RunID), so one
+	// session's enter_plan_mode does not block another session's writes
+	var plans []string
+	p := interact.NewPlanMode(approver(true, "", &plans))
+	enter, exit := planTool(t, p, "enter_plan_mode"), planTool(t, p, "exit_plan_mode")
+	call := func(tl tool.Tool, c tool.Call) {
+		t.Helper()
+		if _, err := tl.Call(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call(enter, tool.Call{SessionID: "a", RunID: "r1", Input: json.RawMessage(`{}`)})
+	if !p.Active("a") || p.Active("b") {
+		t.Fatalf("after session a enters: Active(a) %v, Active(b) %v; want true and false", p.Active("a"), p.Active("b"))
+	}
+	check := func(session string) permission.Decision {
+		t.Helper()
+		d, err := p.Checker(&planNext{}).Check(t.Context(), permission.Request{
+			Tool: tool.Spec{Name: "Write"}, Call: tool.Call{SessionID: session}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if d := check("a"); d.Behavior != permission.Deny {
+		t.Errorf("Write in session a = %+v, want deny", d)
+	}
+	if d := check("b"); d.Behavior != permission.Allow {
+		t.Errorf("Write in session b = %+v, want allow", d)
+	}
+	// Session b leaving plan mode (it is not in it) does not end a's.
+	call(exit, tool.Call{SessionID: "b", Input: json.RawMessage(`{"plan":"p"}`)})
+	if !p.Active("a") {
+		t.Error("session b's exit_plan_mode ended session a's plan mode")
+	}
+	// Without a session ID the run ID keys the state.
+	call(enter, tool.Call{RunID: "run-9", Input: json.RawMessage(`{}`)})
+	if !p.Active("run-9") || p.Active("") {
+		t.Errorf("run-keyed: Active(run-9) %v, Active(\"\") %v; want true and false", p.Active("run-9"), p.Active(""))
+	}
+	call(exit, tool.Call{SessionID: "a", Input: json.RawMessage(`{"plan":"p"}`)})
+	if p.Active("a") {
+		t.Error("session a's approved exit left plan mode on")
 	}
 }
 
@@ -145,11 +192,11 @@ func TestPlan_EnterAndCopy(t *testing.T) {
 	// E13-S02 AC-4
 	var plans []string
 	p := interact.NewPlanMode(approver(true, "", &plans))
-	if p.Active() {
+	if p.Active("") {
 		t.Fatal("a new PlanMode is active")
 	}
-	p.Enter()
-	if !p.Active() {
+	p.Enter("")
+	if !p.Active("") {
 		t.Fatal("Active() = false after Enter()")
 	}
 	if d := planCheck(t, p.Checker(&planNext{}), "Write", false); d.Behavior != permission.Deny || d.Reason != planDenyText {
@@ -172,9 +219,9 @@ func TestPlan_EnterAndCopy(t *testing.T) {
 		t.Error("Tools() shares its slice between calls")
 	}
 	// Enter and the tool act on the same state.
-	p.Enter()
+	p.Enter("")
 	planRun(t, exit, `{"plan":"p"}`)
-	if p.Active() {
+	if p.Active("") {
 		t.Error("Active() = true after an approved exit")
 	}
 }

@@ -53,7 +53,8 @@ type agentTool struct {
 
 	maxConcurrent, maxDepth int
 	parent                  []tool.Tool
-	slots                   chan struct{}
+	slots                   chan struct{} // depth-1 calls wait for one
+	nested                  chan struct{} // tokens for nested calls, maxConcurrent × maxDepth
 }
 
 // NewTool returns the tool "agent". Its input is {"name": one of the definition names, "task":
@@ -71,6 +72,7 @@ func NewTool(defs []Definition, spawn Spawner, opts ...Option) (tool.Tool, error
 		opt(a)
 	}
 	a.slots = make(chan struct{}, a.maxConcurrent)
+	a.nested = make(chan struct{}, a.maxConcurrent*a.maxDepth)
 	names := make([]string, 0, len(defs))
 	lines := make([]string, 0, len(defs))
 	for i, d := range defs {
@@ -119,6 +121,14 @@ func (a *agentTool) call(ctx context.Context, c tool.Call) (tool.Result, error) 
 			defer func() { <-a.slots }()
 		case <-ctx.Done():
 			return tool.Result{}, ctx.Err()
+		}
+	} else {
+		// Nested calls never wait, so no deadlock is possible; a full pool refuses the call (M2-B-6).
+		select {
+		case a.nested <- struct{}{}:
+			defer func() { <-a.nested }()
+		default:
+			return tool.ErrorResult(fmt.Sprintf(textFailed, core.FailRateLimited)), nil
 		}
 	}
 	ctx = context.WithValue(ctx, depthKey{}, depth)

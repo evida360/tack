@@ -14,7 +14,9 @@ const (
 
 // WithMaxConcurrent sets how many children started by the parent run may run at once (default 4);
 // further calls wait for a free slot. A subagent's own nested calls take no slot, which keeps a
-// full set of children from waiting on grandchildren that wait on them. Values below 1 are ignored.
+// full set of children from waiting on grandchildren that wait on them; they take a token from a
+// pool of maxConcurrent × maxDepth without waiting, and a call that finds the pool empty gets
+// CP-SCR10-33 with agent_rate_limited (M2-B-6). Values below 1 are ignored.
 func WithMaxConcurrent(n int) Option {
 	return func(a *agentTool) {
 		if n >= 1 {
