@@ -48,7 +48,7 @@ The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in 
   - Block reasons are capped.
   - A Stop hook can block at most 3 times per run and receives `stop_hook_active`.
 - **web_fetch:** a slow page keeps what was read, and `tack code` caps pages at 20,000 characters.
-- **Subagents** get at most the parent's remaining budget.
+- **Subagents** get at most the parent's remaining budget. Children started in parallel share it fairly and never overspend it together.
 - **MCP:** an unknown call outcome is reported as such.
 
 ### Measured

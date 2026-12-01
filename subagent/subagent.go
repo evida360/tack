@@ -148,9 +148,19 @@ func (a *agentTool) call(ctx context.Context, c tool.Call) (tool.Result, error) 
 	if !ok {
 		return tool.Result{}, fmt.Errorf("subagent: unknown subagent %q", in.Name)
 	}
-	// A child gets no more than the parent run has left, so none starts once a limit is used up (M2-B-1b).
-	if left, ok := core.RemainingBudget(ctx); ok && usedUp(left) {
+	// A child gets no more than the parent run has left (M2-B-1b): it reserves its part of the
+	// tokens and cost, which the other calls of the batch cannot then use, and gives back what it did
+	// not spend when it ends (M3-F-1). None starts once a limit is used up.
+	want := def.Budget
+	want.MaxTurns = lower(want.MaxTurns, def.MaxTurns)
+	granted, release, ok := core.ReserveBudget(ctx, want)
+	if !ok {
 		return tool.ErrorResult(fmt.Sprintf(textFailed, core.FailBudgetExhausted)), nil
+	}
+	var spent llm.Usage
+	defer func() { release(spent) }()
+	if _, inBatch := core.RemainingBudget(ctx); inBatch {
+		ctx = core.WithRemainingBudget(ctx, granted, 1) // the spawner caps the child by its grant
 	}
 	child, err := a.spawn(ctx, def)
 	if err != nil {
@@ -161,6 +171,7 @@ func (a *agentTool) call(ctx context.Context, c tool.Call) (tool.Result, error) 
 		emit = func(ev core.Event) { a.events(c.ID, ev) }
 	}
 	out, err := child.Run(ctx, core.RunRequest{Input: []llm.Block{llm.TextBlock(in.Task)}, Metadata: c.Metadata}, emit)
+	spent = out.Usage
 	if code := failureCode(out, err); code != "" {
 		return tool.Result{Text: fmt.Sprintf(textFailed, code), IsError: true, Usage: out.Usage}, nil
 	}

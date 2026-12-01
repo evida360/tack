@@ -77,7 +77,7 @@ func TestFromConfig_RemainingPerToolAndUsedUp(t *testing.T) {
 	// M2-B-1b: a PerTool count of 0 left means no calls, and a used-up limit refuses the child.
 	p := tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("c1", "search", `{}`)), tacktest.TextStep("done"))
 	cfg := tack.Config{Provider: p, Model: "parent-model", Tools: []tool.Tool{fakeTool(t, "search")}}
-	ctx := core.WithRemainingBudget(t.Context(), core.Budget{MaxTurns: 5, PerTool: map[string]int{"search": 0}})
+	ctx := core.WithRemainingBudget(t.Context(), core.Budget{MaxTurns: 5, PerTool: map[string]int{"search": 0}}, 1)
 	r, err := subagent.FromConfig(cfg)(ctx, subagent.Definition{Name: "writer"})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestFromConfig_RemainingPerToolAndUsedUp(t *testing.T) {
 	if _, text := lastResult(t, p.Requests()[1]); text != "Error: the limit of 0 calls to search in this run has been reached." {
 		t.Errorf("search result = %q, want the per-tool limit of 0", text)
 	}
-	ctx = core.WithRemainingBudget(t.Context(), core.Budget{MaxTokens: -1})
+	ctx = core.WithRemainingBudget(t.Context(), core.Budget{MaxTokens: -1}, 1)
 	_, err = subagent.FromConfig(cfg)(ctx, subagent.Definition{Name: "writer"})
 	if f := core.FailureOf(err); f == nil || f.Code != core.FailBudgetExhausted {
 		t.Errorf("FromConfig with the tokens used up = %v, want agent_budget_exhausted", err)

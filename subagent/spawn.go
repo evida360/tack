@@ -16,8 +16,8 @@ import (
 // FromConfig returns a Spawner that builds each child as a tack.Agent from parent. The child keeps
 // the parent's provider, policies and limits, and takes from the definition its system prompt, its
 // model and effort (the parent's when empty), its max turns and budget (each limit capped by the
-// parent's, M2-B-1a, and by what the calling run has left, M2-B-1b), and only the parent tools it
-// allows. It has no session store: its transcript lives only for the call.
+// parent's, M2-B-1a, and by what the calling run has left, M2-B-1b; called by the agent tool, that
+// is the part it reserved, M3-F-1), and only the parent tools it allows. It has no session store: its transcript lives only for the call.
 func FromConfig(parent core.Config) Spawner {
 	return func(ctx context.Context, def Definition) (core.Runner, error) {
 		tools, err := allowedTools(parent.Tools, def)
