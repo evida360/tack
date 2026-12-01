@@ -35,7 +35,8 @@ func TestAsk_AlwaysAppendsRule(t *testing.T) {
 	if got := toolResultText(p.Requests()[1]); strings.Contains(got, "permission denied") {
 		t.Fatalf("Bash result = %q, want the command to run", got)
 	}
-	data, err := os.ReadFile(filepath.Join(f.root, ".tack", "settings.local.json"))
+	// The project is not trusted, so the rule goes to the user-level project file (M3-V-5).
+	data, err := os.ReadFile(filepath.Join(projectDirFor(filepath.Join(f.home, ".config"), f.root), "settings.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +45,8 @@ func TestAsk_AlwaysAppendsRule(t *testing.T) {
 			Allow []string `json:"allow"`
 		} `json:"permissions"`
 	}
-	if err := json.Unmarshal(data, &local); err != nil || len(local.Permissions.Allow) != 1 || local.Permissions.Allow[0] != "Bash(go test *)" {
-		t.Fatalf("settings.local.json = %s (%v), want permissions.allow [Bash(go test *)]", data, err)
+	if err := json.Unmarshal(data, &local); err != nil || len(local.Permissions.Allow) != 1 || local.Permissions.Allow[0] != "Bash(go test ./...)" { // the exact command (M3-C2-1)
+		t.Fatalf("settings.local.json = %s (%v), want permissions.allow [Bash(go test ./...)]", data, err)
 	}
 
 	f = newCodeFixture(t)

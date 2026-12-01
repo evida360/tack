@@ -22,6 +22,7 @@ const (
 	bashMaxTimeout     = 600 * time.Second
 	bashMaxCwdKeys     = 256
 	bashWaitDelay      = 2 * time.Second
+	bashMaxCwdReport   = 64 << 10 // bytes read from the directory pipe at most
 
 	bashSchema = `{"type":"object","properties":{"command":{"type":"string","minLength":1},"timeout":{"type":"integer","minimum":1000,"maximum":600000,"description":"Timeout in milliseconds (default 120000)"},"description":{"type":"string","maxLength":100,"description":"Five to ten words on what the command does"}},"required":["command"],"additionalProperties":false}`
 )
@@ -94,15 +95,17 @@ func (b *bash) run(ctx context.Context, in bashInput, call tool.Call) (tool.Resu
 		notes = append(notes, fmt.Sprintf(msgDirReset, root, "it no longer exists"))
 	}
 
-	cwdFile, err := os.CreateTemp(os.TempDir(), "tack-cwd-*")
+	// The shell reports its final directory on fd 3, a pipe, so no file is needed and it works
+	// inside a sandbox (M3-V-6). The command itself runs with fd 3 closed, so neither it nor its
+	// background jobs hold the pipe; a command that execs away reports nothing.
+	cwdR, cwdW, err := os.Pipe()
 	if err != nil {
 		return tool.Result{}, err
 	}
-	cwdPath := cwdFile.Name()
-	_ = cwdFile.Close()
-	defer func() { _ = os.Remove(cwdPath) }()
+	defer func() { _ = cwdR.Close() }()
+	defer func() { _ = cwdW.Close() }()
 
-	script := "{\n" + in.Command + "\n}\n__tack_ec=$?\npwd -P > '" + strings.ReplaceAll(cwdPath, "'", `'\''`) + "' 2>/dev/null\nexit $__tack_ec"
+	script := "{\n" + in.Command + "\n} 3>&-\n__tack_ec=$?\npwd -P 2>/dev/null >&3\nexit $__tack_ec"
 	argv := []string{b.shell, "-c", script}
 	if b.opts.Sandbox != nil {
 		if argv, err = b.opts.Sandbox.Wrap(ctx, argv, cwd); err != nil {
@@ -133,6 +136,7 @@ func (b *bash) run(ctx context.Context, in bashInput, call tool.Call) (tool.Resu
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	cmd.WaitDelay = bashWaitDelay
+	cmd.ExtraFiles = []*os.File{cwdW} // fd 3 in the shell
 
 	if err := cmd.Start(); err != nil {
 		if ctx.Err() != nil {
@@ -140,7 +144,9 @@ func (b *bash) run(ctx context.Context, in bashInput, call tool.Call) (tool.Resu
 		}
 		return tool.Result{}, err
 	}
+	_ = cwdW.Close()
 	waitErr := cmd.Wait()
+	reported := readReported(cwdR)
 
 	if ctx.Err() != nil {
 		return tool.Result{}, ctx.Err()
@@ -165,14 +171,12 @@ func (b *bash) run(ctx context.Context, in bashInput, call tool.Call) (tool.Resu
 	}
 
 	next := cwd
-	if raw, err := os.ReadFile(cwdPath); err == nil { //nolint:gosec // the path is a temp file this call created
-		if dir := strings.TrimRight(string(raw), "\n"); dir != "" {
-			if abs, err := b.opts.Workspace.Resolve(dir); err == nil {
-				next = abs
-			} else {
-				next = root
-				notes = append(notes, fmt.Sprintf(msgDirReset, root, "it is outside the workspace"))
-			}
+	if dir := strings.TrimRight(reported, "\n"); dir != "" {
+		if abs, err := b.opts.Workspace.Resolve(dir); err == nil {
+			next = abs
+		} else {
+			next = root
+			notes = append(notes, fmt.Sprintf(msgDirReset, root, "it is outside the workspace"))
 		}
 	}
 	b.setCwd(key, next)
@@ -184,6 +188,34 @@ func (b *bash) run(ctx context.Context, in bashInput, call tool.Call) (tool.Resu
 		text += "\n" + fmt.Sprintf(msgSandboxHint, b.opts.Sandbox.Describe())
 	}
 	return tool.Result{Text: text, IsError: code != 0}, nil
+}
+
+// readReported returns what the shell wrote on the directory pipe. The shell has exited, so its
+// report is already in the pipe: the reads never wait, even when a leftover process still holds
+// the write end, and stop at bashMaxCwdReport bytes.
+func readReported(r *os.File) string {
+	rc, err := r.SyscallConn()
+	if err != nil {
+		return ""
+	}
+	var out []byte
+	buf := make([]byte, 4096)
+	_ = rc.Control(func(fd uintptr) {
+		if syscall.SetNonblock(int(fd), true) != nil {
+			return
+		}
+		for len(out) < bashMaxCwdReport {
+			n, err := syscall.Read(int(fd), buf)
+			if n <= 0 || err != nil {
+				return
+			}
+			out = append(out, buf[:n]...)
+		}
+	})
+	if len(out) >= bashMaxCwdReport {
+		return "" // not a directory path: keep the directory
+	}
+	return string(out)
 }
 
 func sandboxFailure(out string) bool {

@@ -163,10 +163,13 @@ func (m *Manager) wrap(s Server, name string, spec tool.Spec) (tool.Tool, error)
 	})
 }
 
+// textOutcomeUnknown is the result of a call that may have run before the connection dropped.
+const textOutcomeUnknown = `Error: the connection to the MCP server dropped during the call, so the tool may or may not have run. Check its effect before you call it again.` // CP-SCR10-103
+
 // invoke calls the tool; a transport failure reconnects the server once. The call is repeated only
-// when it surely was not sent (the client already knew the connection closed); otherwise the server
-// may have run it, so the failure is returned and the next call uses the new connection (M2-B-2).
-// A second failure is returned.
+// when it surely was not sent (notSent). Otherwise the server may have run it: the result is
+// CP-SCR10-103, which tells the model so, and the next call uses the new connection (M2-B-2). A
+// second failure, or a failed reconnect, is returned.
 func (m *Manager) invoke(ctx context.Context, s Server, name string, call tool.Call) (tool.Result, error) {
 	failed, t, err := m.current(s.Name, name)
 	if err != nil {
@@ -179,8 +182,8 @@ func (m *Manager) invoke(ctx context.Context, s Server, name string, call tool.C
 	if rerr := m.reconnect(ctx, s, failed); rerr != nil {
 		return tool.Result{}, errors.Join(err, rerr)
 	}
-	if !errors.Is(err, mcp.ErrConnectionClosed) {
-		return tool.Result{}, fmt.Errorf("mcpclient: %s on %s may have run before the connection dropped: %w", name, s.Name, err)
+	if !notSent(err) {
+		return tool.ErrorResult(textOutcomeUnknown), nil
 	}
 	_, t, err = m.current(s.Name, name)
 	if err != nil {
@@ -234,6 +237,12 @@ func (m *Manager) reconnect(ctx context.Context, s Server, failed *Client) error
 	_ = failed.Close()
 	m.conns[s.Name] = fresh
 	return nil
+}
+
+// notSent reports whether a transport failure happened before the request reached the server: the
+// client already knew the connection closed, or the write itself failed (E25-S02's EPIPE).
+func notSent(err error) bool {
+	return errors.Is(err, mcp.ErrConnectionClosed) || errors.Is(err, syscall.EPIPE) || errors.Is(err, io.ErrClosedPipe)
 }
 
 // transportFailure reports whether err means the connection to the server is gone. EPIPE is a request

@@ -53,9 +53,9 @@ func TestAllowed(t *testing.T) {
 		{"nested sh -c", `bash -c "sh -c 'rm x'"`, []string{"rm *"}, bashrule.Deny, "rm *"},
 		{"eval", "eval rm x", []string{"rm *"}, bashrule.Deny, "rm *"},
 		{"pattern of the wrapper itself", "sudo ls", []string{"sudo *"}, bashrule.Deny, "sudo *"},
-		{"unprovable command word", `"$(echo rm)" -rf x`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
-		{"unprovable sh -c script", `bash -c "$CMD"`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
-		{"nesting too deep", `eval eval eval eval eval rm x`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"unprovable command word", `"$(echo rm)" -rf x`, []string{"rm *"}, bashrule.Unproven, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"unprovable sh -c script", `bash -c "$CMD"`, []string{"rm *"}, bashrule.Unproven, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"nesting too deep", `eval eval eval eval eval rm x`, []string{"rm *"}, bashrule.Unproven, "the command name is not a plain word, so the deny rules cannot be checked"},
 		{"argument named like a denied command", "echo rm", []string{"rm *"}, bashrule.Ask, "echo rm"},
 		// M3-C2-3: ANSI-C quoting is resolved for the deny check, not for allow patterns.
 		{"ANSI-C quoted denied command", `$'rm' x`, []string{"rm *"}, bashrule.Deny, "rm *"},
@@ -74,10 +74,10 @@ func TestAllowed(t *testing.T) {
 		{"taskset mask", `taskset 0x1 rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
 		{"chroot", `chroot / rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
 		{"nsenter", `nsenter -t 1 -m rm x`, []string{"rm *"}, bashrule.Deny, "rm *"},
-		{"variable command word", `"$GO" test ./...`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"variable command word", `"$GO" test ./...`, []string{"rm *"}, bashrule.Unproven, "the command name is not a plain word, so the deny rules cannot be checked"},
 		{"find without a deny match", `find . -name x -print`, []string{"rm *"}, bashrule.Ask, "find . -name x -print"},
 		{"ANSI-C hex escape", `$'\x72m' x`, []string{"rm *"}, bashrule.Deny, "rm *"},
-		{"ANSI-C escape that cannot be resolved", `$'\cA' x`, []string{"rm *"}, bashrule.Deny, "the command name is not a plain word, so the deny rules cannot be checked"},
+		{"ANSI-C escape that cannot be resolved", `$'\cA' x`, []string{"rm *"}, bashrule.Unproven, "the command name is not a plain word, so the deny rules cannot be checked"},
 		{"bash running a file", "bash script.sh", []string{"rm *"}, bashrule.Ask, "bash script.sh"},
 	}
 	for _, tc := range tests {

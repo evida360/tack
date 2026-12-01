@@ -43,6 +43,46 @@ func (r *run) checkBudget() *core.Failure {
 	return nil
 }
 
+// remaining returns what is left of the run's budget, for the tools it calls (M2-B-1b): each set
+// limit less what the run has used, or -1 when nothing is left; PerTool holds the calls left, 0 when
+// none. The cost limit stays as it is while the run cannot price every call, since it is not
+// enforced then.
+func (r *run) remaining() core.Budget {
+	left := func(limit, used int) int {
+		switch {
+		case limit == 0:
+			return 0
+		case used >= limit:
+			return -1
+		}
+		return limit - used
+	}
+	b := r.budget
+	b.MaxTurns = left(b.MaxTurns, r.turns)
+	b.MaxToolCalls = left(b.MaxToolCalls, r.toolCalls)
+	b.MaxTokens = left(b.MaxTokens, r.usage.TotalInputTokens()+r.usage.OutputTokens)
+	if b.MaxCostUSD > 0 && (r.usage.CostKnown || r.usage.Calls == 0) {
+		b.MaxCostUSD -= r.usage.CostUSD
+		if b.MaxCostUSD <= 0 {
+			b.MaxCostUSD = -1
+		}
+	}
+	if b.MaxDuration > 0 {
+		b.MaxDuration -= r.cfg.Now().Sub(r.start)
+		if b.MaxDuration <= 0 {
+			b.MaxDuration = -1
+		}
+	}
+	if b.PerTool != nil {
+		perTool := make(map[string]int, len(b.PerTool))
+		for name, limit := range b.PerTool {
+			perTool[name] = max(0, limit-r.perTool[name])
+		}
+		b.PerTool = perTool
+	}
+	return b
+}
+
 // blockFailure turns a blocking hook output into a run failure: Output.Code when it is one of the
 // failure codes, otherwise agent_blocked. The message is the code's CP-SCR08 message, followed by
 // ": " and the hook's reason when there is one.

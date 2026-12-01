@@ -73,6 +73,8 @@ func catalogue() map[string]entry {
 		"CP-SCR07-24": {FA: "{n}. {label} ({files} فایل، {time})", EN: "{n}. {label} ({files} files, {time})"},
 		"CP-SCR07-25": {FA: "شمارهٔ نقطهٔ بازگشت (خالی برای لغو):", EN: "Checkpoint number (empty to cancel):"},
 		"CP-SCR07-26": {FA: "{id} — {time}", EN: "{id} — {time}"},
+		"CP-SCR07-27": {FA: "این پوشه تنظیمات خودش را دارد ({items}). به آن اعتماد می\u200cکنید؟ اگر نه، فقط محدودیت\u200cهایش اعمال می\u200cشود [y بله / n نه]", EN: "This folder has its own settings ({items}). Do you trust it? If not, only its restrictions apply [y yes / n no]"},
+		"CP-SCR07-28": {FA: "! تنظیمات این پوشه ({items}) اعمال نشد، چون به آن اعتماد نشده است", EN: "! This folder's settings ({items}) were not applied because the folder is not trusted"},
 		"CP-SCR08-1":  {FA: "ارائه\u200cدهنده کلید را نپذیرفت", EN: "the provider rejected the credentials"},
 		"CP-SCR08-2":  {FA: "ارائه\u200cدهنده تعداد درخواست\u200cها را محدود کرده است", EN: "the provider is rate limiting requests"},
 		"CP-SCR08-3":  {FA: "مدل بعد از چند تلاش در دسترس نبود", EN: "the model is unavailable after retries"},

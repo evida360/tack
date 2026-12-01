@@ -16,10 +16,10 @@ import (
 // FromConfig returns a Spawner that builds each child as a tack.Agent from parent. The child keeps
 // the parent's provider, policies and limits, and takes from the definition its system prompt, its
 // model and effort (the parent's when empty), its max turns and budget (each limit capped by the
-// parent's, M2-B-1a), and only the parent tools it allows. It has no session store: its transcript
-// lives only for the call.
+// parent's, M2-B-1a, and by what the calling run has left, M2-B-1b), and only the parent tools it
+// allows. It has no session store: its transcript lives only for the call.
 func FromConfig(parent core.Config) Spawner {
-	return func(_ context.Context, def Definition) (core.Runner, error) {
+	return func(ctx context.Context, def Definition) (core.Runner, error) {
 		tools, err := allowedTools(parent.Tools, def)
 		if err != nil {
 			return nil, err
@@ -33,6 +33,15 @@ func FromConfig(parent core.Config) Spawner {
 		// The loop prefers Budget.MaxTurns over MaxTurns, so both carry the smaller limit.
 		if turns := lower(lower(cmp.Or(parent.Budget.MaxTurns, parent.MaxTurns), def.Budget.MaxTurns), def.MaxTurns); turns != 0 {
 			cfg.MaxTurns, cfg.Budget.MaxTurns = turns, turns
+		}
+		if left, ok := core.RemainingBudget(ctx); ok {
+			if usedUp(left) {
+				return nil, errUsedUp
+			}
+			cfg.Budget = capRemaining(cfg.Budget, left)
+			if cfg.Budget.MaxTurns != 0 {
+				cfg.MaxTurns = cfg.Budget.MaxTurns
+			}
 		}
 		cfg.Store = nil
 		if parent.Hooks == nil {
@@ -72,7 +81,7 @@ func (h hookedChild) Run(ctx context.Context, req core.RunRequest, emit core.Emi
 
 // capBudget returns the child's budget: each limit is the smaller of the parent's and the
 // definition's, where zero means unset, so a definition can only lower the parent's limits
-// (M2-B-1a). How much the parent has left is not taken into account.
+// (M2-B-1a). FromConfig then caps it by what the calling run has left (capRemaining, M2-B-1b).
 func capBudget(parent, def core.Budget) core.Budget {
 	b := core.Budget{
 		MaxTurns:     lower(parent.MaxTurns, def.MaxTurns),
@@ -94,6 +103,37 @@ func capBudget(parent, def core.Budget) core.Budget {
 			}
 			b.PerTool[name] = n
 		}
+	}
+	return b
+}
+
+// errUsedUp is FromConfig's error when the calling run has a limit with nothing left.
+var errUsedUp = &core.Failure{Code: core.FailBudgetExhausted, Message: "the parent run has used up its budget"}
+
+// usedUp reports whether one of the limits of a remaining budget has nothing left (-1).
+func usedUp(left core.Budget) bool {
+	return left.MaxTurns < 0 || left.MaxToolCalls < 0 || left.MaxTokens < 0 || left.MaxCostUSD < 0 || left.MaxDuration < 0
+}
+
+// capRemaining caps b by left, what the calling run has left (M2-B-1b), which has no used-up limit. A
+// PerTool count of 0 in left means no calls are left, so it is kept.
+func capRemaining(b, left core.Budget) core.Budget {
+	b.MaxTurns = lower(b.MaxTurns, left.MaxTurns)
+	b.MaxToolCalls = lower(b.MaxToolCalls, left.MaxToolCalls)
+	b.MaxTokens = lower(b.MaxTokens, left.MaxTokens)
+	b.MaxCostUSD = lower(b.MaxCostUSD, left.MaxCostUSD)
+	b.MaxDuration = lower(b.MaxDuration, left.MaxDuration)
+	if len(left.PerTool) > 0 {
+		perTool := make(map[string]int, len(b.PerTool)+len(left.PerTool))
+		for name, n := range b.PerTool {
+			perTool[name] = n
+		}
+		for name, n := range left.PerTool {
+			if cur, ok := perTool[name]; !ok || n < cur {
+				perTool[name] = n
+			}
+		}
+		b.PerTool = perTool
 	}
 	return b
 }

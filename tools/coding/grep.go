@@ -76,13 +76,13 @@ func NewGrep(opts Options) (tool.Tool, error) {
 	ws := opts.Workspace
 	return tool.New("Grep", descGrep,
 		func(ctx context.Context, in grepInput, _ tool.Call) (tool.Result, error) {
-			return runGrep(ctx, ws, in)
+			return runGrep(ctx, ws, opts.Hidden, in)
 		},
 		tool.WithAnnotations(tool.Annotations{ReadOnly: true, ConcurrencySafe: true}),
 		tool.WithSchema(json.RawMessage(grepSchema)))
 }
 
-func runGrep(ctx context.Context, ws *workspace.Workspace, in grepInput) (tool.Result, error) {
+func runGrep(ctx context.Context, ws *workspace.Workspace, hidden func(string) bool, in grepInput) (tool.Result, error) {
 	base := in.Path
 	if base == "" {
 		base = "."
@@ -112,7 +112,7 @@ func runGrep(ctx context.Context, ws *workspace.Workspace, in grepInput) (tool.R
 
 	var files []*grepFile
 	if fi.IsDir() {
-		err = walk(ctx, ws, target, func(abs, rel string, d fs.DirEntry) error {
+		err = walk(ctx, ws, target, hidden, func(abs, rel string, d fs.DirEntry) error {
 			if !d.IsDir() && globAllows(in.Glob, rel) {
 				files = append(files, &grepFile{abs: abs, rel: ws.Rel(abs)})
 			}
@@ -121,7 +121,7 @@ func runGrep(ctx context.Context, ws *workspace.Workspace, in grepInput) (tool.R
 		if err != nil {
 			return tool.Result{}, err
 		}
-	} else {
+	} else if hidden == nil || !hidden(target) {
 		files = []*grepFile{{abs: target, rel: ws.Rel(target)}}
 	}
 
@@ -209,10 +209,10 @@ feed:
 // searchFile reads one file and records its matches; unreadable, huge and binary files stay unmatched.
 func (s *searcher) searchFile(f *grepFile) {
 	fi, err := os.Stat(f.abs)
-	if err != nil || fi.IsDir() || fi.Size() > maxFileSize {
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxFileSize {
 		return
 	}
-	data, err := os.ReadFile(f.abs) //nolint:gosec // f.abs comes from workspace.Resolve and walk
+	data, _, err := readRegular(f.abs, maxFileSize) // opens without blocking and re-checks the type
 	if err != nil || int64(len(data)) > maxFileSize || bytes.IndexByte(data[:min(len(data), grepBinaryProbe)], 0) >= 0 {
 		return
 	}

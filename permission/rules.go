@@ -8,7 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
+	"runtime"
 	"strings"
 
 	"github.com/evida360/tack/permission/bashrule"
@@ -53,6 +53,8 @@ const (
 	reasonDontAsk = "not allowed without asking"
 	// reasonWritesOutside is the reason for a Bash command that redirects output outside the workspace.
 	reasonWritesOutside = "the command writes outside the workspace"
+	// reasonUnproven is the reason for a Bash command the deny rules cannot be checked against (M3-C2-3).
+	reasonUnproven = "the command name is not a plain word, so the deny rules cannot be checked"
 )
 
 // NewChecker returns the Checker for rules. root is the workspace root that "./" path specifiers
@@ -67,22 +69,29 @@ type ruleChecker struct {
 	root  string
 }
 
-// check applies deny rules in every mode; then bypass allows, and plan denies a tool that is not
-// read-only; then ask rules; for Bash, a command that writes outside the root (or whose redirection
-// targets cannot be known) asks; then allow rules, AutoAllowBash, and the mode's default for an
-// unmatched call: read-only tools, and Write and Edit in accept_edits, are allowed, others asked.
-// dont_ask turns Ask into Deny.
+// check applies deny rules in every mode, and a Bash command they cannot be checked against
+// (bashrule.Unproven) asks where the mode can ask and is denied where it cannot; then bypass allows,
+// and plan denies a tool that is not read-only; then ask rules; for Bash, a command that writes
+// outside the root (or whose redirection targets cannot be known) asks; then allow rules,
+// AutoAllowBash, and the mode's default for an unmatched call: read-only tools, and Write and Edit in
+// accept_edits, are allowed, others asked. dont_ask turns Ask into Deny.
 func (c ruleChecker) check(_ context.Context, req Request) (Decision, error) {
 	name, readOnly := req.Tool.Name, req.Tool.Annotations.ReadOnly
-	if rule, ok := c.find(c.rules.Deny, req, true); ok {
+	rule, denied, unproven := c.findDeny(req)
+	if denied {
 		return Decision{Behavior: Deny, Reason: rule}, nil
 	}
 	writes := ""     // reason Bash must ask, when it must
-	outside := false // the reason is the write-outside one
+	outside := false // the reason is forced: plan and dont_ask deny with it
 	if name == "Bash" && req.Mode != ModeBypass {
 		writes, outside = c.bashWrites(field(req.Call.Input, "command"))
 	}
+	if unproven && !outside {
+		writes, outside = reasonUnproven, true
+	}
 	switch {
+	case req.Mode == ModeBypass && unproven:
+		return Decision{Behavior: Deny, Reason: reasonUnproven}, nil
 	case req.Mode == ModeBypass:
 		return Decision{Behavior: Allow}, nil
 	case req.Mode == ModePlan && !readOnly:
@@ -113,9 +122,10 @@ func (c ruleChecker) check(_ context.Context, req Request) (Decision, error) {
 	return d, nil
 }
 
-// bashWrites reports why cmd must ask before it runs: a redirection target outside the root or one
-// that cannot be known (outside is true), or input that does not parse (the parser's message).
-// The reason is "" when nothing is wrong. Targets are resolved lexically against the root.
+// bashWrites reports why cmd must ask before it runs: a redirection or writer-command target outside
+// the root or one that cannot be known (outside is true), or input that does not parse (the parser's
+// message). The reason is "" when nothing is wrong. Targets are joined with the root, then the
+// existing part of each, and of the root, is resolved with its symlinks (M3-C2-4).
 // A target that is exactly the absolute literal /dev/null, /dev/stdout or /dev/stderr is not a write
 // outside (E21-S01); the raw target is compared before it is joined with the root, so a relative
 // path that cleans to one of them, and every other /dev path, still counts as outside.
@@ -125,6 +135,7 @@ func (c ruleChecker) bashWrites(cmd string) (reason string, outside bool) {
 		return err.Error(), false
 	}
 	root := filepath.Clean(c.root)
+	realRoot := resolveExisting(root)
 	for _, t := range targets {
 		if t == "?" {
 			return reasonWritesOutside, true
@@ -135,12 +146,145 @@ func (c ruleChecker) bashWrites(cmd string) (reason string, outside bool) {
 		if !filepath.IsAbs(t) {
 			t = filepath.Join(root, t)
 		}
-		t = filepath.Clean(t)
-		if t != root && !strings.HasPrefix(t, strings.TrimSuffix(root, "/")+"/") {
+		t = resolveExisting(filepath.Clean(t))
+		if t != realRoot && !strings.HasPrefix(t, strings.TrimSuffix(realRoot, "/")+"/") {
 			return reasonWritesOutside, true
 		}
 	}
 	return "", false
+}
+
+// resolveExisting resolves the symlinks of the deepest existing ancestor of the clean absolute path
+// p and appends the rest, as workspace.Resolve does; p itself when nothing resolves.
+func resolveExisting(p string) string {
+	existing, suffix := p, ""
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return p
+		}
+		suffix = filepath.Join(filepath.Base(existing), suffix)
+		existing = parent
+	}
+	r, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return p
+	}
+	return filepath.Join(r, suffix)
+}
+
+// findDeny is find for the deny list, which also reports a Bash command the deny patterns cannot be
+// checked against.
+func (c ruleChecker) findDeny(req Request) (rule string, denied, unproven bool) {
+	if name := tackName(req.Tool.Name); name == "Grep" || name == "Glob" {
+		return c.searchDenied(req)
+	}
+	if req.Tool.Name != "Bash" {
+		rule, denied = c.find(c.rules.Deny, req, true)
+		return rule, denied, false
+	}
+	var patterns []string
+	for _, r := range c.rules.Deny {
+		switch {
+		case !sameTool(r.Tool, req.Tool.Name):
+		case r.Specifier == "":
+			return ruleText(r), true, false
+		default:
+			patterns = append(patterns, r.Specifier)
+		}
+	}
+	if len(patterns) == 0 {
+		return "", false, false
+	}
+	b, pattern := bashrule.Allowed(field(req.Call.Input, "command"), nil, patterns)
+	return "Bash(" + pattern + ")", b == bashrule.Deny, b == bashrule.Unproven
+}
+
+// searchDenied is findDeny for Grep and Glob: their own deny rules and Read's apply when the
+// searched path itself matches (M3-C2-6). A search that only contains a denied file runs; the
+// coding tools skip that file through HiddenPaths (M3-V-1).
+func (c ruleChecker) searchDenied(req Request) (rule string, denied, unproven bool) {
+	for _, r := range c.rules.Deny {
+		switch {
+		case !sameTool(r.Tool, req.Tool.Name) && r.Tool != "Read":
+		case r.Specifier == "", c.specified(r.Specifier, req):
+			return ruleText(r), true, false
+		}
+	}
+	return "", false, false
+}
+
+// HiddenPaths returns the matcher of the files and directories the Read deny rules of rules cover,
+// for Grep and Glob to skip (M3-V-1): an absolute path matches when a Read deny rule's specifier
+// matches it, and every path matches under a bare Read deny rule. It returns nil when there is no
+// Read deny rule. Relative specifiers resolve against root.
+func HiddenPaths(rules Rules, root string) func(absPath string) bool {
+	c := ruleChecker{root: root}
+	var specs []string
+	all := false
+	for _, r := range rules.Deny {
+		switch {
+		case r.Tool != "Read":
+		case r.Specifier == "":
+			all = true
+		default:
+			specs = append(specs, r.Specifier)
+		}
+	}
+	if !all && len(specs) == 0 {
+		return nil
+	}
+	return func(abs string) bool {
+		if all {
+			return true
+		}
+		for _, spec := range specs {
+			if c.pathMatch(spec, abs) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// specPath expands a path specifier as pathMatch reads it; false when it cannot be expanded.
+func (c ruleChecker) specPath(spec string) (string, bool) {
+	switch {
+	case strings.HasPrefix(spec, "//"):
+		return spec[1:], true
+	case strings.HasPrefix(spec, "~/"):
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", false
+		}
+		return filepath.Join(home, spec[2:]), true
+	case strings.HasPrefix(spec, "**/"):
+		return "/" + spec, true
+	}
+	return filepath.Join(c.root, spec), true
+}
+
+// splitPath splits a clean absolute path into its segments.
+func splitPath(s string) []string {
+	return strings.Split(strings.TrimPrefix(filepath.ToSlash(filepath.Clean(s)), "/"), "/")
+}
+
+// foldCase reports whether path rules ignore case: on darwin and windows, whose file systems usually do.
+func foldCase() bool { return runtime.GOOS == "darwin" || runtime.GOOS == "windows" }
+
+// foldAll returns segs in lower case where paths ignore case.
+func foldAll(segs []string) []string {
+	if !foldCase() {
+		return segs
+	}
+	out := make([]string, len(segs))
+	for i, s := range segs {
+		out[i] = strings.ToLower(s)
+	}
+	return out
 }
 
 // find reports whether a rule of list matches req, and the text that explains it: the rule, or for
@@ -166,9 +310,6 @@ func (c ruleChecker) find(list []Rule, req Request, some bool) (string, bool) {
 	cmd := field(req.Call.Input, "command")
 	if some {
 		b, pattern := bashrule.Allowed(cmd, nil, patterns)
-		if !slices.Contains(patterns, pattern) { // an unprovable command: bashrule's sentence (M2-F-1)
-			return pattern, b == bashrule.Deny
-		}
 		return "Bash(" + pattern + ")", b == bashrule.Deny
 	}
 	b, why := bashrule.Allowed(cmd, patterns, nil)
@@ -207,24 +348,12 @@ func (c ruleChecker) pathMatch(spec, p string) bool {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(c.root, p)
 	}
-	switch {
-	case strings.HasPrefix(spec, "//"):
-		spec = spec[1:]
-	case strings.HasPrefix(spec, "~/"):
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return false
-		}
-		spec = filepath.Join(home, spec[2:])
-	case strings.HasPrefix(spec, "**/"):
-		spec = "/" + spec
-	default:
-		spec = filepath.Join(c.root, spec)
+	spec, ok := c.specPath(spec)
+	if !ok {
+		return false
 	}
-	split := func(s string) []string {
-		return strings.Split(strings.TrimPrefix(filepath.ToSlash(filepath.Clean(s)), "/"), "/")
-	}
-	return glob(split(spec), split(p))
+	// Case is ignored where the file system usually ignores it (M3-C2-6).
+	return glob(foldAll(splitPath(spec)), foldAll(splitPath(p)))
 }
 
 // glob matches path segments against pattern segments, where "**" matches any number of segments.

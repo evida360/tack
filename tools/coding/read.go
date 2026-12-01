@@ -23,6 +23,8 @@ const (
 	readMaxLineRunes = 2000
 	readBinarySniff  = 8192
 	readMaxImage     = 5 << 20
+	readDefaultChars = 40000 // characters of numbered lines per Read, below the loop's MaxToolResultChars
+	readChunk        = 64 << 10
 )
 
 const readSchema = `{"type":"object","properties":{` +
@@ -92,6 +94,8 @@ func (r reader) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 		return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
 	case fi.IsDir():
 		return errorResult(msgIsDir, in.FilePath), nil
+	case !fi.Mode().IsRegular(): // a FIFO, socket or device could block the open for ever
+		return errorResult(msgNotRegular, in.FilePath), nil
 	}
 	stamp := StampOf(fi)
 	record := func(res tool.Result) (tool.Result, error) {
@@ -113,7 +117,10 @@ func (r reader) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 		return record(tool.Result{Text: ws.Rel(abs), Images: []llm.Image{{MediaType: mt, Data: data}}})
 	}
 
-	f, err := os.Open(abs) //nolint:gosec // abs comes from Workspace.Resolve [E14-S02]
+	f, _, err := openRegular(abs)
+	if errors.Is(err, errNotRegular) { // the file was swapped for a FIFO after the Stat
+		return errorResult(msgNotRegular, in.FilePath), nil
+	}
 	if err != nil {
 		return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
 	}
@@ -133,36 +140,145 @@ func (r reader) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 		return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
 	}
 
-	br := bufio.NewReader(f)
+	// The file is read in bounded chunks: a line is kept only when it is shown, and then only up to
+	// readMaxLineRunes runes; the lines after the window are counted, not stored.
+	br := bufio.NewReaderSize(f, readChunk)
 	var out []string
-	total := 0 // lines seen so far
-	for {
+	chars := 0
+	lineNo := 0 // lines read so far, shown or not
+	eof := false
+	for !eof {
 		if err := ctx.Err(); err != nil {
 			return tool.Result{}, fmt.Errorf("read cancelled: %w", err)
 		}
-		line, err := br.ReadString('\n')
-		if line == "" && err != nil {
-			if !errors.Is(err, io.EOF) {
-				return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
-			}
+		if lineNo+1 >= in.Offset && len(out) >= in.Limit {
 			break
 		}
-		total++
-		if total >= in.Offset && len(out) < in.Limit {
-			out = append(out, fmt.Sprintf("%6d\t%s", total, cleanLine(line)))
+		keep := lineNo+1 >= in.Offset
+		text, extra, got, atEOF, err := readLine(br, keep)
+		if err != nil {
+			return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
 		}
-		if err != nil { // EOF after a final line without a newline
+		eof = atEOF
+		if !got {
 			break
 		}
+		lineNo++
+		if !keep {
+			continue
+		}
+		if lineNo == 1 {
+			text = strings.TrimPrefix(text, bom) // a byte order mark is not text
+		}
+		line := fmt.Sprintf("%6d\t%s", lineNo, finishLine(text, extra))
+		if len(out) > 0 && chars+1+len(line) > r.opts.ReadMaxChars {
+			break // the line was read but is not shown; it counts among the remaining ones
+		}
+		chars += len(line)
+		if len(out) > 0 {
+			chars++
+		}
+		out = append(out, line)
+	}
+	total := lineNo
+	if !eof {
+		rest, err := countLines(br)
+		if err != nil {
+			return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
+		}
+		total += rest
 	}
 	if total < in.Offset {
 		return record(textResult(msgOffsetPastEnd, in.FilePath, total, in.Offset))
 	}
 	text := strings.Join(out, "\n")
 	if remaining := total - (in.Offset - 1) - len(out); remaining > 0 {
-		text += "\n" + fmt.Sprintf(msgMoreLines, remaining, in.Offset+in.Limit)
+		text += "\n" + fmt.Sprintf(msgMoreLines, remaining, in.Offset+len(out))
 	}
 	return record(tool.TextResult(text))
+}
+
+// readLine reads the next line without its newline and one carriage return. When keep is false the
+// line is only skipped. A kept line holds at most readMaxLineRunes*UTFMax bytes; extra is the number
+// of runes that were counted beyond them. got is false at the end of the file, and atEOF when the
+// line just read was the last (it had no final newline).
+func readLine(br *bufio.Reader, keep bool) (text string, extra int, got, atEOF bool, err error) {
+	const keepBytes = readMaxLineRunes * utf8.UTFMax
+	var buf []byte
+	seenBytes := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		if len(chunk) > 0 {
+			seenBytes = true
+		}
+		end := err == nil // the chunk ends with the newline
+		if end {
+			chunk = bytes.TrimSuffix(bytes.TrimSuffix(chunk, []byte("\n")), []byte("\r"))
+		}
+		if keep {
+			if room := keepBytes - len(buf); room > 0 {
+				take := min(room, len(chunk))
+				buf = append(buf, chunk[:take]...)
+				chunk = chunk[take:]
+			}
+			extra += utf8.RuneCount(chunk)
+		}
+		switch {
+		case end:
+			return string(buf), extra, true, false, nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		case errors.Is(err, io.EOF):
+			if !seenBytes {
+				return "", 0, false, true, nil
+			}
+			return string(buf), extra, true, true, nil
+		default:
+			return "", 0, false, false, err
+		}
+	}
+}
+
+// finishLine repairs invalid UTF-8 and cuts a kept line to readMaxLineRunes runes, naming how many
+// runes were left out (extra of them were never kept).
+func finishLine(text string, extra int) string {
+	text = strings.ToValidUTF8(text, "�")
+	count := utf8.RuneCountInString(text)
+	if count+extra <= readMaxLineRunes {
+		return text
+	}
+	cut := 0
+	for i := 0; i < min(count, readMaxLineRunes); i++ {
+		_, size := utf8.DecodeRuneInString(text[cut:])
+		cut += size
+	}
+	return text[:cut] + fmt.Sprintf(msgLineTruncated, count+extra-readMaxLineRunes)
+}
+
+// countLines counts the lines left in br, a final one without a newline included.
+func countLines(br *bufio.Reader) (int, error) {
+	buf := make([]byte, readChunk)
+	n := 0
+	var last byte
+	seen := false
+	for {
+		m, err := br.Read(buf)
+		if m > 0 {
+			chunk := buf[:m]
+			n += bytes.Count(chunk, []byte{'\n'})
+			last, seen = chunk[len(chunk)-1], true
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	if seen && last != '\n' {
+		n++
+	}
+	return n, nil
 }
 
 // cleanLine strips one trailing newline and then one carriage return, repairs invalid UTF-8

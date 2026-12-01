@@ -25,6 +25,7 @@ type Registry struct {
 
 type entry struct {
 	matcher string
+	timeout time.Duration // 0: the registry timeout
 	fn      RunnerFunc
 }
 
@@ -61,6 +62,12 @@ func NewRegistry(opts ...RegistryOption) *Registry {
 // On registers fn for event. matcher is "" or "*" for every call, or a path.Match pattern against
 // the tool name; it applies to tool events only (PreToolUse, PostToolUse, PostToolUseFailure).
 func (r *Registry) On(event Event, matcher string, fn RunnerFunc) error {
+	return r.OnWithTimeout(event, matcher, 0, fn)
+}
+
+// OnWithTimeout is On with a time limit of its own for fn, used instead of the registry's when it is
+// above zero; a command hook with a long timeout of its own is then not cut at the registry's default.
+func (r *Registry) OnWithTimeout(event Event, matcher string, timeout time.Duration, fn RunnerFunc) error {
 	if fn == nil {
 		return errors.New("hook: nil function")
 	}
@@ -69,7 +76,7 @@ func (r *Registry) On(event Event, matcher string, fn RunnerFunc) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.hooks[event] = append(r.hooks[event], entry{matcher, fn})
+	r.hooks[event] = append(r.hooks[event], entry{matcher, timeout, fn})
 	return nil
 }
 
@@ -102,7 +109,7 @@ func (r *Registry) Run(ctx context.Context, in Input) (Output, error) {
 		if !e.matches(in) {
 			continue
 		}
-		out, err := r.call(ctx, e.fn, in)
+		out, err := r.call(ctx, e, in)
 		if err != nil {
 			r.onError(in.Event, err)
 			continue
@@ -128,8 +135,12 @@ func (r *Registry) Run(ctx context.Context, in Input) (Output, error) {
 
 // call runs fn with the registry's timeout. The hook runs on its own goroutine so that a hook that
 // ignores its context cannot hold up the run; such a goroutine ends when the hook returns.
-func (r *Registry) call(ctx context.Context, fn RunnerFunc, in Input) (Output, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+func (r *Registry) call(ctx context.Context, e entry, in Input) (Output, error) {
+	timeout := r.timeout
+	if e.timeout > 0 {
+		timeout = e.timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	type result struct {
 		out Output
@@ -142,7 +153,7 @@ func (r *Registry) call(ctx context.Context, fn RunnerFunc, in Input) (Output, e
 				done <- result{err: fmt.Errorf("hook: panic: %v", p)}
 			}
 		}()
-		out, err := fn(ctx, in)
+		out, err := e.fn(ctx, in)
 		done <- result{out, err}
 	}()
 	select {

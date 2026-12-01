@@ -35,7 +35,7 @@ func newTree(t *testing.T, files map[string]string) *workspace.Workspace {
 func walkRels(t *testing.T, ws *workspace.Workspace, dir string) []string {
 	t.Helper()
 	var rels []string
-	err := walk(context.Background(), ws, dir, func(_, rel string, d fs.DirEntry) error {
+	err := walk(context.Background(), ws, dir, nil, func(_, rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			rel += "/"
 		}
@@ -106,7 +106,7 @@ func TestWalk_Cancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	visited := 0
-	err := walk(ctx, ws, ws.Root(), func(string, string, fs.DirEntry) error {
+	err := walk(ctx, ws, ws.Root(), nil, func(string, string, fs.DirEntry) error {
 		visited++
 		return nil
 	})
@@ -139,7 +139,7 @@ func TestWalk_SkipDir(t *testing.T) {
 	// E14-S04 AC-2 (fn may skip a directory)
 	ws := newTree(t, map[string]string{"a/x.go": "", "b/y.go": ""})
 	var rels []string
-	err := walk(context.Background(), ws, ws.Root(), func(_, rel string, d fs.DirEntry) error {
+	err := walk(context.Background(), ws, ws.Root(), nil, func(_, rel string, d fs.DirEntry) error {
 		rels = append(rels, rel)
 		if rel == "a" {
 			return fs.SkipDir

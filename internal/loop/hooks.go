@@ -1,6 +1,8 @@
 package loop
 
 import (
+	"context"
+
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/hook"
 )
@@ -9,6 +11,11 @@ import (
 // Continue; a panic in a hook is recovered the same way. It never returns a failure today; the
 // second result exists so callers stay unchanged if a future CCR makes hook errors fatal.
 func (r *run) runHook(in hook.Input) (out hook.Output, f *core.Failure) {
+	return r.runHookCtx(r.ctx, in)
+}
+
+// runHookCtx is runHook with the hook's context.
+func (r *run) runHookCtx(ctx context.Context, in hook.Input) (out hook.Output, f *core.Failure) {
 	if r.cfg.Hooks == nil {
 		return hook.Output{}, nil
 	}
@@ -22,7 +29,7 @@ func (r *run) runHook(in hook.Input) (out hook.Output, f *core.Failure) {
 			out, f = hook.Output{}, nil
 		}
 	}()
-	res, err := r.cfg.Hooks.Run(r.ctx, in)
+	res, err := r.cfg.Hooks.Run(ctx, in)
 	if err != nil {
 		r.cfg.Logger.Warn("tack.hook.error", "run_id", r.id, "reason", "error") // the text may carry host data; the host's runner reports it itself
 		return hook.Output{}, nil

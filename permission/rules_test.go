@@ -2,7 +2,9 @@ package permission_test
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -154,6 +156,7 @@ func TestChecker_BashDenyWrappers(t *testing.T) {
 		`bash -c 'rm -rf x'`, `sh -c "echo ok; rm -rf x"`, `xargs rm < f`, `sudo rm -rf x`, `timeout 5 rm -rf x`,
 		`nice -n 5 rm x`, `./rm x`, `env -i PATH=/bin /usr/bin/rm x`, `sudo -u root env rm x`, `eval 'rm -rf x'`,
 		`bash -c "bash -c 'rm x'"`, `exec rm x`, `builtin rm x`, `nohup rm x &`, `time rm x`, `zsh -lc 'rm x'`,
+		`find . -exec rm -rf {} +`, `doas rm x`, `busybox rm x`, `stdbuf -o0 rm x`, `setsid rm x`, `find . -delete`, // M2-F-1
 	} {
 		input, err := json.Marshal(map[string]string{"command": cmd})
 		if err != nil {
@@ -183,16 +186,42 @@ func TestChecker_BashDenyWrappers(t *testing.T) {
 	}
 }
 
-func TestChecker_UnprovenReason(t *testing.T) {
-	// M2-F-1: an unprovable command is denied with the plain sentence as the reason, not Bash(...);
-	// a matched pattern keeps its rule text.
-	c := permission.NewChecker(rules(t, []string{"Bash"}, nil, []string{"Bash(rm *)"}), "/work")
-	want := permission.Decision{Behavior: permission.Deny, Reason: "the command name is not a plain word, so the deny rules cannot be checked"}
-	if d := decide(t, c, permission.ModeDefault, "Bash", false, `{"command":"\"$(echo rm)\" -rf x"}`); !cmp.Equal(want, d) {
-		t.Errorf("unprovable = %+v, want %+v", d, want)
-	}
-	if d := decide(t, c, permission.ModeBypass, "Bash", false, `{"command":"command rm x"}`); d.Reason != "Bash(rm *)" {
-		t.Errorf("wrapped rm reason = %q, want Bash(rm *)", d.Reason)
+func TestChecker_UnprovenBash(t *testing.T) {
+	// M3-C2-3: under deny Bash(rm *), with AutoAllowBash or an allow-all Bash(*) rule, a wrapper or
+	// path around rm is a plain Deny, and a command word that is not a plain word cannot be checked:
+	// Ask where the mode can ask, Deny where it cannot, before the allow rules and AutoAllowBash.
+	const unproven = "the command name is not a plain word, so the deny rules cannot be checked"
+	auto := rules(t, nil, nil, []string{"Bash(rm *)"})
+	auto.AutoAllowBash = true
+	for name, c := range map[string]permission.Checker{
+		"AutoAllowBash": permission.NewChecker(auto, "/work"),
+		"allow Bash(*)": permission.NewChecker(rules(t, []string{"Bash(*)"}, nil, []string{"Bash(rm *)"}), "/work"),
+	} {
+		for _, tc := range []struct {
+			cmd               string
+			canAsk, cannotAsk permission.Decision
+		}{
+			{`command rm x`, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}},
+			{`/bin/rm x`, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}},
+			{`$'rm' x`, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}, permission.Decision{Behavior: permission.Deny, Reason: "Bash(rm *)"}},
+			{`"$(echo rm)" x`, permission.Decision{Behavior: permission.Ask, Reason: unproven}, permission.Decision{Behavior: permission.Deny, Reason: unproven}},
+			{`bash -c "$CMD"`, permission.Decision{Behavior: permission.Ask, Reason: unproven}, permission.Decision{Behavior: permission.Deny, Reason: unproven}},
+			{`"$GO" test ./...`, permission.Decision{Behavior: permission.Ask, Reason: unproven}, permission.Decision{Behavior: permission.Deny, Reason: unproven}},
+		} {
+			input, err := json.Marshal(map[string]string{"command": tc.cmd})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, mode := range []permission.Mode{permission.ModeDefault, permission.ModeAcceptEdits, permission.ModePlan, permission.ModeDontAsk, permission.ModeBypass} {
+				want := tc.cannotAsk
+				if mode == permission.ModeDefault || mode == permission.ModeAcceptEdits {
+					want = tc.canAsk
+				}
+				if d := decide(t, c, mode, "Bash", false, string(input)); !cmp.Equal(want, d) {
+					t.Errorf("%s, %s, %q = %+v, want %+v", name, mode, tc.cmd, d, want)
+				}
+			}
+		}
 	}
 }
 
@@ -266,6 +295,91 @@ func TestChecker_BashWritesOutside(t *testing.T) {
 	cd := permission.NewChecker(rules(t, []string{"Bash(echo *)"}, nil, []string{"Bash(echo *)"}), "/r")
 	if d := decide(t, cd, permission.ModeDefault, "Bash", false, `{"command":"echo a > /tmp/x"}`); d.Behavior != permission.Deny {
 		t.Errorf("deny rule = %+v", d)
+	}
+}
+
+func TestChecker_WritesThroughArguments(t *testing.T) {
+	// M3-C2-4: writer commands whose destination lies outside the root ask, under AutoAllowBash and
+	// under allow patterns; a symlink inside the root that points outside counts as outside.
+	const reason = "the command writes outside the workspace"
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	auto := permission.Rules{AutoAllowBash: true}
+	for name, c := range map[string]permission.Checker{
+		"AutoAllowBash": permission.NewChecker(auto, root),
+		"allow rules": permission.NewChecker(rules(t, []string{"Bash(cp *)", "Bash(tee *)", "Bash(sed *)", "Bash(mv *)",
+			"Bash(dd *)", "Bash(install *)", "Bash(ln *)", "Bash(touch *)", "Bash(echo *)"}, nil, nil), root),
+	} {
+		for _, cmd := range []string{"cp a /etc/x", "tee /etc/x", "sed -i s/a/b/ /etc/hosts", "mv a ../x", "dd if=a of=/etc/x",
+			"install a /usr/local/bin/x", "ln -s a /etc/x", "touch ../x", "echo x > link/f", "cp a link/f"} {
+			in, _ := json.Marshal(map[string]string{"command": cmd})
+			if d := decide(t, c, permission.ModeDefault, "Bash", false, string(in)); d.Behavior != permission.Ask || d.Reason != reason {
+				t.Errorf("%s: %q = %+v, want ask %q", name, cmd, d, reason)
+			}
+		}
+		for _, cmd := range []string{"cp a b", "touch sub/x", "sed -i s/a/b/ f", "echo x > sub/f"} {
+			in, _ := json.Marshal(map[string]string{"command": cmd})
+			if d := decide(t, c, permission.ModeDefault, "Bash", false, string(in)); d.Behavior != permission.Allow {
+				t.Errorf("%s: %q = %+v, want allow", name, cmd, d)
+			}
+		}
+	}
+}
+
+func TestChecker_SearchDeniedPath(t *testing.T) {
+	// M3-V-1 (narrowing M3-C2-6): a Grep or Glob is denied only when the searched path itself matches
+	// a Read deny rule; a search that merely contains a denied file runs, and HiddenPaths keeps that
+	// file out of it.
+	c := permission.NewChecker(rules(t, nil, nil, []string{"Read(./secrets/**)", "Read(./.env)", "Read(**/id_rsa)"}), "/work")
+	for _, tc := range []struct {
+		name, input string
+		want        permission.Decision
+	}{
+		{"Grep", `{"pattern":"TODO"}`, permission.Decision{Behavior: permission.Allow}},
+		{"Grep", `{"pattern":"KEY","path":"."}`, permission.Decision{Behavior: permission.Allow}},
+		{"Glob", `{"pattern":"**/*.go"}`, permission.Decision{Behavior: permission.Allow}},
+		{"Glob", `{"pattern":"**/*.pem","path":"/work"}`, permission.Decision{Behavior: permission.Allow}},
+		{"Grep", `{"pattern":"KEY","path":".env"}`, permission.Decision{Behavior: permission.Deny, Reason: "Read(./.env)"}},
+		{"Grep", `{"pattern":"KEY","path":"./secrets/a"}`, permission.Decision{Behavior: permission.Deny, Reason: "Read(./secrets/**)"}},
+		{"Glob", `{"pattern":"*","path":"secrets"}`, permission.Decision{Behavior: permission.Deny, Reason: "Read(./secrets/**)"}},
+		{"Grep", `{"pattern":"KEY","path":"./src"}`, permission.Decision{Behavior: permission.Allow}},
+		{"Read", `{"file_path":"./README.md"}`, permission.Decision{Behavior: permission.Allow}},
+	} {
+		if d := decide(t, c, permission.ModeDefault, tc.name, true, tc.input); !cmp.Equal(tc.want, d) {
+			t.Errorf("%s %s = %+v, want %+v", tc.name, tc.input, d, tc.want)
+		}
+	}
+}
+
+func TestHiddenPaths(t *testing.T) {
+	// M3-V-1: the files and directories the Read deny rules hide from Grep and Glob.
+	hidden := permission.HiddenPaths(rules(t, nil, nil, []string{"Read(./secrets/**)", "Read(./.env)", "Bash(rm *)", "Edit(./docs/**)"}), "/work")
+	for abs, want := range map[string]bool{
+		"/work/.env": true, "/work/secrets": true, "/work/secrets/k.pem": true,
+		"/work/src": false, "/work/src/.env": false, "/work/docs/a.md": false, "/work/a.go": false,
+	} {
+		if got := hidden(abs); got != want {
+			t.Errorf("hidden(%s) = %v, want %v", abs, got, want)
+		}
+	}
+	if permission.HiddenPaths(permission.Rules{}, "/work") != nil {
+		t.Error("no Read deny rules: want a nil matcher")
+	}
+	if all := permission.HiddenPaths(rules(t, nil, nil, []string{"Read"}), "/work"); all == nil || !all("/work/a.go") {
+		t.Error("a bare Read deny rule hides everything")
+	}
+}
+
+func TestChecker_PathCaseInsensitive(t *testing.T) {
+	// M3-C2-6: on case-insensitive file systems (darwin, windows) path rules ignore case.
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("case-sensitive file system")
+	}
+	c := permission.NewChecker(rules(t, nil, nil, []string{"Read(./secrets/**)"}), "/work")
+	if d := decide(t, c, permission.ModeDefault, "Read", true, `{"file_path":"./SECRETS/x"}`); d.Behavior != permission.Deny {
+		t.Errorf("Read ./SECRETS/x = %+v, want deny", d)
 	}
 }
 

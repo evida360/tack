@@ -53,10 +53,20 @@ func NewEdit(opts Options) (tool.Tool, error) {
 			return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
 		case fi.IsDir():
 			return errorResult(msgIsDir, in.FilePath), nil
+		case !fi.Mode().IsRegular():
+			return errorResult(msgNotRegular, in.FilePath), nil
+		case fi.Size() > maxEditBytes:
+			return errorResult(msgTooLarge, in.FilePath, fi.Size(), int64(maxEditBytes)), nil
 		}
-		raw, err := os.ReadFile(abs) //nolint:gosec // abs comes from Workspace.Resolve [E14-S03]
+		raw, _, err := readRegular(abs, maxEditBytes)
+		if errors.Is(err, errNotRegular) {
+			return errorResult(msgNotRegular, in.FilePath), nil
+		}
 		if err != nil {
 			return errorResult(msgReadFailed, in.FilePath, reason(err)), nil
+		}
+		if len(raw) > maxEditBytes {
+			return errorResult(msgTooLarge, in.FilePath, int64(len(raw)), int64(maxEditBytes)), nil
 		}
 		if bytes.IndexByte(raw[:min(len(raw), readBinarySniff)], 0) >= 0 {
 			return errorResult(msgBinary, in.FilePath, fi.Size()), nil
@@ -67,11 +77,17 @@ func NewEdit(opts Options) (tool.Tool, error) {
 		if in.OldString == in.NewString {
 			return errorResult(msgIdentical), nil
 		}
-		content, oldS, newS := string(raw), in.OldString, in.NewString
+		// A byte order mark is not part of the text the model saw: it is matched around and kept.
+		content, hasBOM := strings.CutPrefix(string(raw), bom)
+		oldS, newS := in.OldString, in.NewString
+		if crlf := strings.Count(content, "\r\n"); crlf > 0 && crlf == strings.Count(content, "\n") {
+			// A CRLF file gets CRLF in both strings, whether or not old_string spans lines: Read hides the \r.
+			oldS, newS = toCRLF(oldS), toCRLF(newS)
+		}
 		count := strings.Count(content, oldS)
 		if count == 0 && strings.Contains(content, "\r\n") && strings.Contains(oldS, "\n") && !strings.Contains(oldS, "\r\n") {
-			oldS = strings.ReplaceAll(oldS, "\n", "\r\n")
-			newS = strings.ReplaceAll(strings.ReplaceAll(newS, "\r\n", "\n"), "\n", "\r\n")
+			oldS = strings.ReplaceAll(oldS, "\n", "\r\n") // a file that mixes endings
+			newS = toCRLF(newS)
 			count = strings.Count(content, oldS)
 		}
 		switch {
@@ -87,7 +103,11 @@ func NewEdit(opts Options) (tool.Tool, error) {
 		} else {
 			updated = content[:pos] + newS + content[pos+len(oldS):]
 		}
-		if err := o.save(ctx, c, abs, []byte(updated), fi.Mode().Perm()); err != nil {
+		data := []byte(updated)
+		if hasBOM {
+			data = append([]byte(bom), data...)
+		}
+		if err := o.save(ctx, c, abs, data, fi.Mode().Perm()); err != nil {
 			return errorResult(msgWriteFailed, in.FilePath, reason(err)), nil
 		}
 		if in.ReplaceAll {
@@ -95,6 +115,11 @@ func NewEdit(opts Options) (tool.Tool, error) {
 		}
 		return tool.TextResult(fmt.Sprintf(msgEditOK, in.FilePath) + "\n" + changedLines(updated, pos, len(newS))), nil
 	})
+}
+
+// toCRLF turns every line ending of s into CRLF.
+func toCRLF(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
 }
 
 // changedLines formats, as Read does, the lines of content around the span [pos, pos+n).

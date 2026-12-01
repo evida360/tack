@@ -19,10 +19,12 @@ type Options struct {
 	Env           []string                                        // nil → resolved by NewBash (E15-S01)
 	Sandbox       Sandbox                                         // nil → commands run without a sandbox (E15-S03)
 	MaxBackground int                                             // ≤ 0 → 8 (E15-S02)
+	Hidden        func(absPath string) bool                       // files and directories Grep and Glob skip, such as the Read deny rules' (M3-V-1); nil → none
 	Now           func() time.Time                                // nil → clock.Real
+	ReadMaxChars  int                                             // ≤ 0 → 40000: characters of numbered lines one Read returns, below the loop's 50,000-character cut
 }
 
-// withDefaults fills Tracker, MaxBackground and Now; it returns an error when Workspace is nil.
+// withDefaults fills Tracker, MaxBackground, Now and ReadMaxChars; it returns an error when Workspace is nil.
 func (o Options) withDefaults() (Options, error) {
 	if o.Workspace == nil {
 		return o, errors.New("coding: Options.Workspace is required")
@@ -35,6 +37,9 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if o.Now == nil {
 		o.Now = clock.Real
+	}
+	if o.ReadMaxChars <= 0 {
+		o.ReadMaxChars = readDefaultChars
 	}
 	return o, nil
 }

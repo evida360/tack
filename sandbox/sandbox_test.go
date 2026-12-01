@@ -129,19 +129,19 @@ func TestSandbox_NetworkOn(t *testing.T) {
 func TestProfileAndArgs_Pure(t *testing.T) {
 	// E15-S03 AC-5
 	cfg := Config{WriteDirs: []string{`/a b/c"d`, `/e\f`}}
-	p := seatbeltProfile(cfg)
+	p := seatbeltProfile(cfg, nil)
 	for _, want := range []string{`(subpath "/a b/c\"d")`, `(subpath "/e\\f")`, "(deny network*)", "(version 1)", "(deny file-write*)"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("profile lacks %s:\n%s", want, p)
 		}
 	}
 	cfg.Network = true
-	if p := seatbeltProfile(cfg); strings.Contains(p, "network") {
+	if p := seatbeltProfile(cfg, nil); strings.Contains(p, "network") {
 		t.Errorf("profile with network on mentions it:\n%s", p)
 	}
 
 	argv := []string{"echo", "x y"}
-	args := bwrapArgs(Config{WriteDirs: []string{"/w w"}}, argv, "/w w")
+	args := bwrapArgs(Config{WriteDirs: []string{"/w w"}}, layout{}, argv, "/w w")
 	joined := strings.Join(args, "\x00")
 	for _, want := range []string{"--bind\x00/w w\x00/w w", "--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session", "--chdir\x00/w w\x00--\x00echo\x00x y"} {
 		if !strings.Contains(joined, want) {
@@ -151,7 +151,7 @@ func TestProfileAndArgs_Pure(t *testing.T) {
 	if args[0] != "bwrap" || !strings.HasSuffix(joined, "echo\x00x y") {
 		t.Errorf("bwrap args = %q", args)
 	}
-	if on := bwrapArgs(Config{Network: true}, argv, "/"); strings.Contains(strings.Join(on, " "), "--unshare-net") {
+	if on := bwrapArgs(Config{Network: true}, layout{}, argv, "/"); strings.Contains(strings.Join(on, " "), "--unshare-net") {
 		t.Error("--unshare-net with the network on")
 	}
 

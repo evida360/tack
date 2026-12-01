@@ -157,7 +157,7 @@ func Run(ctx context.Context, scenarios []Scenario, targets []Target, cfg Config
 func runCase(ctx context.Context, sc Scenario, tg Target, cfg Config) CaseResult {
 	c := CaseResult{Scenario: sc.ID, Target: tg.Name, Passed: true, CostKnown: true}
 	for rep := 1; rep <= cfg.Reps; rep++ {
-		r := runRep(ctx, sc, tg, cfg)
+		r := runRep(ctx, sc, tg, cfg, rep)
 		c.Reps = append(c.Reps, r)
 		c.CostUSD += r.Usage.CostUSD
 		c.CostKnown = c.CostKnown && (r.Usage.Calls == 0 || r.Usage.CostKnown)
@@ -172,7 +172,7 @@ func runCase(ctx context.Context, sc Scenario, tg Target, cfg Config) CaseResult
 }
 
 // runRep runs the scenario once and grades the outcome.
-func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
+func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config, rep int) RepResult {
 	fail := func(format string, args ...any) RepResult { return RepResult{Reason: fmt.Sprintf(format, args...)} }
 	p, err := tg.Provider(sc)
 	if err != nil {
@@ -185,7 +185,7 @@ func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
 	var coding *codingRun
 	var permissions permission.Checker
 	if sc.Pack == "coding" {
-		if coding, err = startCoding(ctx, sc, cfg); err != nil {
+		if coding, err = startCoding(ctx, sc, cfg, codingRunID(sc.ID, rep)); err != nil {
 			return fail("%v", err)
 		}
 		defer coding.close()
@@ -201,6 +201,9 @@ func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
 	}
 	var calls []core.Event
 	req := tack.RunRequest{Input: []llm.Block{llm.TextBlock(sc.Input)}}
+	if coding != nil {
+		req.RunID = codingRunID(sc.ID, rep) // the key of the rep's plan mode
+	}
 	if s := bytes.TrimSpace(sc.OutputSchema); len(s) > 0 && string(s) != "null" {
 		req.OutputSchema = sc.OutputSchema
 	}

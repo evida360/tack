@@ -20,10 +20,12 @@ const (
 	Allow Behavior = "allow"
 	Ask   Behavior = "ask"
 	Deny  Behavior = "deny"
+	// Unproven is the deny check's verdict for a command it cannot check: a command word that is
+	// not a plain word, or a wrapper or sh -c or eval script that cannot be read (M3-C2-3).
+	Unproven Behavior = "unproven"
 )
 
-// reasonUnproven is the reason Allowed gives with Deny for a command the deny patterns cannot be
-// checked against (M2-F-1).
+// reasonUnproven is the reason Allowed gives with Unproven.
 const reasonUnproven = "the command name is not a plain word, so the deny rules cannot be checked"
 
 // Allowed decides cmd. A simple command that matches a deny pattern makes it Deny, with that
@@ -31,8 +33,8 @@ const reasonUnproven = "the command name is not a plain word, so the deny rules 
 // command, timeout and the like), a command path (/bin/rm is rm), and the script of sh, bash, zsh
 // or dash -c and of eval, parsed in turn, and ANSI-C quoting ($'rm') is resolved where it can be.
 // When deny patterns exist and a command word is still not a plain word, or such a script cannot
-// be read, no pattern can be ruled out: the command cannot be proved safe and is Deny, with
-// reasonUnproven as the reason (M2-A-1, M2-F-1). find's -exec, -execdir, -ok and -okdir commands are checked too, and
+// be read, no pattern can be ruled out: the verdict is Unproven, with reasonUnproven as the reason
+// (M2-A-1, M3-C2-3, M2-F-1). find's -exec, -execdir, -ok and -okdir commands are checked too, and
 // find -delete matches a deny pattern for rm. Otherwise it is Allow only when every simple command, in
 // pipelines, lists, subshells, functions and command or process substitutions, matches an allow
 // pattern; the first one that does not is the reason for Ask. A statement
@@ -76,7 +78,7 @@ func Allowed(cmd string, allow, deny []string) (Behavior, string) {
 	case d.denied != "":
 		return Deny, d.denied
 	case d.unproven:
-		return Deny, reasonUnproven
+		return Unproven, reasonUnproven
 	case commands == 0 || unmatched != "":
 		return Ask, unmatched
 	}
@@ -336,12 +338,13 @@ func denyWords(args []*syntax.Word) []word {
 	return out
 }
 
-// literalText returns the value of w when it has no expansion: unquoted text without the backslashes
+// literal returns the value of w when it has no expansion: unquoted text without the backslashes
 // bash removes, single-quoted text as is, and double-quoted text without its escapes. ANSI-C ($'…')
 // and locale ($"…") quoting, parameter, command, arithmetic and process expansion, and unquoted
 // brace expansion make it non-literal.
-//
-// With ansi set (the deny check), ANSI-C quoting that ansiC can resolve counts as literal.
+func literal(w *syntax.Word) (string, bool) { return literalText(w, false) }
+
+// literalText is literal; with ansi set, ANSI-C quoting that ansiC can resolve counts as literal.
 func literalText(w *syntax.Word, ansi bool) (string, bool) {
 	var b strings.Builder
 	for _, part := range w.Parts {

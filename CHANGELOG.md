@@ -30,6 +30,27 @@ The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in 
 - `mcpclient` reconnects when a write to a dead stdio server fails with EPIPE (E25).
 - The Anthropic provider maps `ParallelToolCalls: false` to `disable_parallel_tool_use` (E28).
 
+### Changed in M3 (post-implementation review, A-R39…A-R54)
+- **Security of `tack code`:**
+  - Instruction files can no longer import files from outside the project, secret-looking files, or `/proc`, `/sys` and `/dev`. A dotfiles repository's own `~/AGENTS.md` is no longer read as a project file; move it to `~/.config/tack/AGENTS.md`.
+  - Repository settings need a one-time trust answer before their hooks, allow rules, mode and sandbox settings apply. Their deny and ask rules always apply, and bypass comes only from the user's own settings.
+  - Bash deny rules hold under the sandbox's auto-allow. A command that cannot be checked asks (or is denied where the mode cannot ask). Writes outside the workspace through `cp`, `tee`, `sed -i` and similar ask. "Always allow" offers only the exact command.
+  - The sandbox hides home secret files, uses a private temp directory and a per-workspace cache, and masks host sockets under `/run` on Linux. Commands and hooks no longer see API keys, database passwords or the SSH agent.
+- **File tools:**
+  - FIFOs and devices no longer hang Read or Grep.
+  - Read has a 40,000-character budget and stays bounded on huge files.
+  - CRLF files keep CRLF, and a BOM is kept.
+  - Grep and Glob skip files that Read deny rules cover instead of being blocked.
+- **Hooks:**
+  - Claude Code matchers are regular expressions.
+  - Hooks run in the project with `CLAUDE_PROJECT_DIR`.
+  - Their own timeouts are honoured.
+  - Block reasons are capped.
+  - A Stop hook can block at most 3 times per run and receives `stop_hook_active`.
+- **web_fetch:** a slow page keeps what was read, and `tack code` caps pages at 20,000 characters.
+- **Subagents** get at most the parent's remaining budget.
+- **MCP:** an unknown call outcome is reported as such.
+
 ### Measured
 - Live coding benchmark (2026-11-30, OpenRouter, worst of 3 reps, every rep sandboxed): Claude Sonnet 5.5 8/8 = 100%, Gemini 3.8 Flash 7/8 = 87.5% (M-3.3 target for Claude: ≥ 75%).
 

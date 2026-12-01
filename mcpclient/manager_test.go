@@ -100,7 +100,7 @@ func TestReconnectOnce(t *testing.T) {
 
 		// The call may have been written before the client saw the server gone, so it is not
 		// repeated (M2-B-2): it fails, and the reconnected server answers the next call.
-		if res, err := tl.Call(t.Context(), tool.Call{Input: []byte(`{"path":"b"}`)}); err == nil && res.Text != "contents of b" {
+		if res, err := tl.Call(t.Context(), tool.Call{Input: []byte(`{"path":"b"}`)}); err == nil && res.Text != "contents of b" && !res.IsError {
 			t.Fatalf("result after the kill = %+v, want an error or the reconnected server's answer", res)
 		}
 		if res := call(t, tl, `{"path":"c"}`); res.Text != "contents of c" {
@@ -224,7 +224,8 @@ func TestManager_RestrictedEnvironment(t *testing.T) {
 
 func TestReconnect_NoRepeatAfterPossibleRun(t *testing.T) {
 	// M2-B-2: the server ran the tool and the connection dropped before the reply; the manager
-	// reconnects but does not call the tool again, and the call fails.
+	// reconnects but does not call the tool again, and the result says the outcome is unknown
+	// (CP-SCR10-103).
 	srv, pidfile := e2eServer(t)
 	m := NewManager([]Server{srv})
 	t.Cleanup(func() { _ = m.Close() })
@@ -238,8 +239,9 @@ func TestReconnect_NoRepeatAfterPossibleRun(t *testing.T) {
 			crash = tl
 		}
 	}
-	if _, err := crash.Call(t.Context(), tool.Call{Input: []byte(`{}`)}); err == nil {
-		t.Fatal("Call() of a tool whose server died during the call: error = nil")
+	const unknown = "Error: the connection to the MCP server dropped during the call, so the tool may or may not have run. Check its effect before you call it again."
+	if res, err := crash.Call(t.Context(), tool.Call{Input: []byte(`{}`)}); err != nil || !res.IsError || res.Text != unknown {
+		t.Fatalf("Call() of a tool whose server died during the call = %+v, %v; want the CP-SCR10-103 error result", res, err)
 	}
 	all := pids(t, pidfile)
 	if len(all) != 2 {

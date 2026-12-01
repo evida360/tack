@@ -148,6 +148,10 @@ func (a *agentTool) call(ctx context.Context, c tool.Call) (tool.Result, error) 
 	if !ok {
 		return tool.Result{}, fmt.Errorf("subagent: unknown subagent %q", in.Name)
 	}
+	// A child gets no more than the parent run has left, so none starts once a limit is used up (M2-B-1b).
+	if left, ok := core.RemainingBudget(ctx); ok && usedUp(left) {
+		return tool.ErrorResult(fmt.Sprintf(textFailed, core.FailBudgetExhausted)), nil
+	}
 	child, err := a.spawn(ctx, def)
 	if err != nil {
 		return tool.Result{}, fmt.Errorf("subagent: spawn %s: %w", def.Name, err)

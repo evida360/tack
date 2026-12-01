@@ -56,6 +56,7 @@ type run struct {
 	stopReason    string
 	compacted     bool
 	compactions   int
+	stopBlocks    int // Stop hook blocks that continued the run (M2-A-9)
 
 	lastInputTokens int // input tokens the last model call reported (set by E04-S02)
 	lastEstimate    int // the estimate made before that call (set by E06-S05)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/evida360/tack/tool"
 )
@@ -41,20 +42,29 @@ func NewWrite(opts Options) (tool.Tool, error) {
 		if err != nil {
 			return errorResult(msgOutsideWorkspace, in.FilePath, o.Workspace.Root()), nil //nolint:nilerr // the model must see an error result, not a failure (CP-SCR10-19)
 		}
-		mode := newFileMode
+		mode, keepBOM := newFileMode, false
 		switch fi, err := os.Stat(abs); {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
 			return errorResult(msgWriteFailed, in.FilePath, reason(err)), nil
 		case fi.IsDir():
 			return errorResult(msgIsDir, in.FilePath), nil
+		case !fi.Mode().IsRegular():
+			return errorResult(msgNotRegular, in.FilePath), nil
+		case fi.Size() > maxEditBytes:
+			return errorResult(msgTooLarge, in.FilePath, fi.Size(), int64(maxEditBytes)), nil
 		default:
 			if res, bad := o.checkRead(c, in.FilePath, abs, fi); bad {
 				return res, nil
 			}
 			mode = fi.Mode().Perm()
+			keepBOM = startsWithBOM(abs) && !strings.HasPrefix(in.Content, bom) // the file had a mark the new text lacks
 		}
-		if err := o.save(ctx, c, abs, []byte(in.Content), mode); err != nil {
+		data := []byte(in.Content)
+		if keepBOM {
+			data = append([]byte(bom), data...)
+		}
+		if err := o.save(ctx, c, abs, data, mode); err != nil {
 			return errorResult(msgWriteFailed, in.FilePath, reason(err)), nil
 		}
 		return textResult(msgWriteOK, len(in.Content), o.Workspace.Rel(abs)), nil

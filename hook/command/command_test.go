@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,6 +81,88 @@ func TestStdoutJSON(t *testing.T) {
 	}
 }
 
+func TestProjectContext(t *testing.T) {
+	// M2-A-5: with WithProject the command runs in the root with CLAUDE_PROJECT_DIR and
+	// TACK_PROJECT_DIR set, so "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh" resolves; the payload's
+	// cwd is the root
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks := filepath.Join(root, ".claude", "hooks")
+	if err := os.MkdirAll(hooks, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncat >/dev/null\necho \"guarded by $CLAUDE_PROJECT_DIR|$TACK_PROJECT_DIR|$(pwd -P)\" >&2\nexit 2\n"
+	if err := os.WriteFile(filepath.Join(hooks, "guard.sh"), []byte(script), 0o700); err != nil { //nolint:gosec // an executable test script
+		t.Fatal(err)
+	}
+	out, err := New(`"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh"`, 0, WithProject(root))(t.Context(), preToolUse)
+	want := "guarded by " + root + "|" + root + "|" + root
+	if err != nil || out.Decision != hook.Block || out.Reason != want {
+		t.Fatalf("Run() = %+v, %v; want Block with reason %q", out, err, want)
+	}
+
+	file := filepath.Join(t.TempDir(), "stdin.json")
+	t.Setenv(outEnv, file)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(helperEnv, "echo")
+	if _, err := New("'"+exe+"'; exit $?", 0, WithProject(root))(t.Context(), preToolUse); err != nil {
+		t.Fatal(err)
+	}
+	got := readJSON(t, file)
+	if got["cwd"] != root {
+		t.Errorf("payload cwd = %v, want %s", got["cwd"], root)
+	}
+	for _, key := range []string{"transcript_path", "permission_mode"} {
+		if _, ok := got[key]; ok {
+			t.Errorf("payload has %s: %v", key, got)
+		}
+	}
+}
+
+func TestWithEnv(t *testing.T) {
+	// M3-C3-2: with WithEnv the command sees only that environment, plus the project variables
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TACK_SENTINEL_SECRET", "must-not-reach-the-hook")
+	out := filepath.Join(root, "env.txt")
+	cmd := `env > "$CLAUDE_PROJECT_DIR/env.txt"`
+	if _, err := New(cmd, 0, WithProject(root), WithEnv([]string{"PATH=" + os.Getenv("PATH"), "KEEP=1"}))(t.Context(), preToolUse); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if strings.Contains(got, "must-not-reach-the-hook") || !strings.Contains(got, "KEEP=1") ||
+		!strings.Contains(got, "CLAUDE_PROJECT_DIR="+root) || !strings.Contains(got, "TACK_PROJECT_DIR="+root) {
+		t.Errorf("hook environment:\n%s", got)
+	}
+}
+
+func TestBlockReasonIsTruncated(t *testing.T) {
+	// M2-A-8: a block reason from stderr is cut to 2,000 characters on a rune boundary, then
+	// CP-SCR10-6 on its own line
+	out, err := New(`yes 'é' | head -n 60000 | tr -d '\n' >&2; exit 2`, 0)(t.Context(), preToolUse)
+	if err != nil || out.Decision != hook.Block {
+		t.Fatalf("Run() = %+v, %v; want Block", out, err)
+	}
+	want := strings.Repeat("é", 2000) + "\n[output truncated: 58000 more characters]"
+	if out.Reason != want {
+		t.Fatalf("reason has %d bytes and ends %q, want 2,000 characters and the CP-SCR10-6 line", len(out.Reason), out.Reason[max(0, len(out.Reason)-60):])
+	}
+	if out, _ = run(t, "block", 0, preToolUse); out.Reason != "blocked by policy" {
+		t.Fatalf("short reason = %q", out.Reason)
+	}
+}
+
 func TestErrorsAndTimeout(t *testing.T) {
 	// E09-S03 AC-4, EC-CONC-02
 	if _, err := run(t, "exit1", 0, preToolUse); err == nil {
@@ -130,7 +213,8 @@ func TestStdinPayload(t *testing.T) {
 			map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "s2", "prompt": "سلام"}},
 		{hook.Input{Event: hook.SessionStart}, map[string]any{"hook_event_name": "SessionStart", "session_id": ""}},
 		{hook.Input{Event: hook.PreCompact, SessionID: "s3"}, map[string]any{"hook_event_name": "PreCompact", "session_id": "s3"}},
-		{hook.Input{Event: hook.Stop, SessionID: "s3"}, map[string]any{"hook_event_name": "Stop", "session_id": "s3"}},
+		{hook.Input{Event: hook.Stop, SessionID: "s3"}, map[string]any{"hook_event_name": "Stop", "session_id": "s3", "stop_hook_active": false}},
+		{hook.Input{Event: hook.SubagentStop, SessionID: "s3"}, map[string]any{"hook_event_name": "SubagentStop", "session_id": "s3", "stop_hook_active": false}},
 	} {
 		if _, err := run(t, "echo", 0, c.in); err != nil {
 			t.Fatalf("Run(%s) error = %v", c.in.Event, err)
@@ -140,6 +224,25 @@ func TestStdinPayload(t *testing.T) {
 		if diff := cmp.Diff(c.want, got); diff != "" {
 			t.Errorf("stdin payload of %s (-want +got):\n%s", c.in.Event, diff)
 		}
+	}
+}
+
+func TestCommand_StopHookActive(t *testing.T) {
+	// M2-A-9: a Stop hook that runs because an earlier one blocked reads stop_hook_active true.
+	file := filepath.Join(t.TempDir(), "stdin.json")
+	t.Setenv(outEnv, file)
+	if _, err := runCtx(t, hook.WithStopHookActive(t.Context()), "echo", 0, hook.Input{Event: hook.Stop, SessionID: "s1"}); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if got := readJSON(t, file)["stop_hook_active"]; got != true {
+		t.Errorf("stop_hook_active = %v, want true", got)
+	}
+	// Only the Stop events carry it.
+	if _, err := runCtx(t, hook.WithStopHookActive(t.Context()), "echo", 0, preToolUse); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if got, ok := readJSON(t, file)["stop_hook_active"]; ok {
+		t.Errorf("PreToolUse payload has stop_hook_active %v", got)
 	}
 }
 

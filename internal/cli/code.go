@@ -4,15 +4,18 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +42,10 @@ import (
 
 const maxSkillListing = 4000
 
+// webFetchMaxChars caps one web_fetch page in `tack code`: about 5,000 tokens, instead of the loop's
+// 50,000-character cut.
+const webFetchMaxChars = 20000
+
 // codeIO carries the process seams of `tack code`: Ctrl+C and exit (chatIO), the working directory,
 // the environment, the agent loader (given the environment after --provider and --model) and the
 // sandbox factory.
@@ -48,7 +55,9 @@ type codeIO struct {
 	env        func(string) string
 	load       func(env func(string) string) envLoader
 	newSandbox func(ctx context.Context, cfg sandbox.Config) (coding.Sandbox, error)
-	noticed    func() // called after a background notice is queued; tests only
+	noticed    func()      // called after a background notice is queued; tests only
+	terminal   func() bool // stdin is a terminal, so the project trust question may be asked (M3-C3-2)
+	tempDir    string      // the parent of the sandbox's private temp directory; "" is the OS temp directory
 }
 
 // codeCommand is the `tack code` handler.
@@ -64,7 +73,14 @@ func codeCommand(args []string, stdin io.Reader, stdout, stderr io.Writer, env f
 		chatIO: chatIO{interrupts: sigs, exit: os.Exit}, cwd: cwd, env: env,
 		load:       func(e func(string) string) envLoader { return loadAgentEnv(e, cwd) },
 		newSandbox: newOSSandbox,
+		terminal:   stdinIsTerminal,
 	})
+}
+
+// stdinIsTerminal reports whether the process's stdin is a terminal.
+func stdinIsTerminal() bool {
+	fi, err := os.Stdin.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 // newOSSandbox starts the sandbox of this OS (E15-S03).
@@ -115,6 +131,7 @@ type codeSession struct {
 
 	sessions    *filestore.Store
 	projectDir  string
+	tmpDir      string // the sandbox's private temp directory, removed at exit (M3-V-2)
 	ws          *workspace.Workspace
 	now         func() time.Time
 	pol         *policy
@@ -158,6 +175,11 @@ func runCode(args []string, stdin io.Reader, stdout, stderr io.Writer, cio codeI
 		return configExit(stderr, err)
 	}
 	defer func() { _ = pack.Close() }()
+	defer func() {
+		if s.tmpDir != "" {
+			_ = os.RemoveAll(s.tmpDir)
+		}
+	}()
 	defer close(s.stop)
 
 	info := stdout
@@ -203,30 +225,47 @@ func runCode(args []string, stdin io.Reader, stdout, stderr io.Writer, cio codeI
 // after the banner.
 func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, stdin io.Reader, stdout io.Writer) (*codeSession, *coding.Pack, []func(io.Writer), error) {
 	ctx := context.Background()
+	tmpDir, ok := "", false
+	defer func() { // a failed setup removes the private temp directory it made; runCode removes it otherwise (M3-V-2)
+		if !ok && tmpDir != "" {
+			_ = os.RemoveAll(tmpDir)
+		}
+	}()
 	ws, err := workspace.New(cio.cwd, f.addDirs...)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	root := ws.Root()
-	pol, err := loadPolicy(env, root, nil)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	configHome := userConfigHome(env)
 	if configHome == "" {
 		return nil, nil, nil, errors.New("HOME is not set")
 	}
-	sum := sha256.Sum256([]byte(root))
-	projectDir := filepath.Join(configHome, "tack", "projects", hex.EncodeToString(sum[:])[:16])
+	projectDir := projectDirFor(configHome, root)
+	items, digest, err := projectTrustItems(root)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	sessions, err := filestore.New(filepath.Join(projectDir, "sessions"))
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	s := &codeSession{
-		chat: chat{stdout: stdout}, sessions: sessions, projectDir: projectDir, ws: ws, pol: pol, mode: pol.Mode,
+		chat: chat{stdout: stdout}, sessions: sessions, projectDir: projectDir, ws: ws,
 		now: ae.Now, tasks: interact.NewTaskList(nil), noticed: cio.noticed,
 		stdin: stdin, lines: make(chan string), stop: make(chan struct{}),
 	}
+	var notes []func(io.Writer)
+	trusted := len(items) > 0 && s.trusted(items, digest, !f.print && cio.terminal != nil && cio.terminal())
+	if len(items) > 0 && !trusted {
+		notes = append(notes, func(w io.Writer) { sayItems(w, "CP-SCR07-28", items) })
+	}
+	// Commands and hooks never see the key variables the configuration names (M3-C2-2, M3-C3-2).
+	safeEnv := coding.SafeEnv(os.Environ(), keyEnvNames(f.config, env, cio.cwd)...)
+	pol, err := loadPolicy(env, root, trusted, safeEnv, nil)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	s.pol, s.mode = pol, pol.Mode
 	s.plan = interact.NewPlanMode(nil) // --print prompts no one: exit_plan_mode reports an error
 	if !f.print {
 		s.plan = interact.NewPlanMode(s.approvePlan)
@@ -240,12 +279,11 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 			return nil, nil, nil, fmt.Errorf("--mode %s is not one of %s", f.mode, modeNames)
 		}
 	}
-	if s.mode == permission.ModePlan { // plan mode is the PlanMode switch, so exit_plan_mode can leave it
+	startInPlan := s.mode == permission.ModePlan // plan mode is the PlanMode switch, so exit_plan_mode can leave it
+	if startInPlan {
 		s.mode = permission.ModeDefault
-		s.plan.Enter(s.sessionID)
 	}
 
-	var notes []func(io.Writer)
 	switch {
 	case f.resume != "":
 		if _, err := sessions.Load(ctx, f.resume); err != nil {
@@ -261,17 +299,27 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 			s.sessionID = metas[0].ID
 		}
 	}
+	if startInPlan { // plan mode is kept per session; a new session gets its ID at the first run (begin)
+		s.plan.Enter(s.sessionID)
+	}
 	if id := s.sessionID; id != "" {
 		notes = append(notes, func(w io.Writer) { say(w, "CP-SCR03-8", map[string]string{"id": id}) })
 	}
 
 	var sb coding.Sandbox
+	cacheDir := "" // the sandbox's per-workspace cache directory (M3-C2-5)
 	if !f.noSandbox && pol.Sandbox.Enabled {
-		dirs := append(ws.Dirs(), os.TempDir())
-		if cache, err := os.UserCacheDir(); err == nil {
-			dirs = append(dirs, cache)
+		dirs := ws.Dirs()
+		if cacheDir = workspaceCache(root); cacheDir != "" {
+			dirs = append(dirs, cacheDir)
 		}
-		sb, err = cio.newSandbox(ctx, sandbox.Config{WriteDirs: dirs, Network: pol.Sandbox.Network})
+		// A private temp directory per run instead of the host's /tmp (M3-V-2); runCode removes it.
+		if tmpDir, err = os.MkdirTemp(cio.tempDir, "tack-sandbox-"); err != nil {
+			return nil, nil, nil, err
+		}
+		s.tmpDir = tmpDir
+		sb, err = cio.newSandbox(ctx, sandbox.Config{WriteDirs: dirs, Network: pol.Sandbox.Network, TempDir: s.tmpDir,
+			HidePaths: expandHome(pol.HidePaths, env("HOME"))})
 		switch {
 		case err == nil:
 			pol.setAutoAllowBash(pol.Sandbox.AutoAllow)
@@ -285,7 +333,8 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 	}
 
 	home := env("HOME")
-	instr, err := instructions.Load(ctx, instructions.Options{Root: root, Home: home, ConfigDir: filepath.Join(configHome, "tack")})
+	instr, err := instructions.Load(ctx, instructions.Options{Root: root, Home: home, ConfigDir: filepath.Join(configHome, "tack"),
+		Refuse: permission.HiddenPaths(pol.rules, root)}) // imports the Read deny rules cover are refused (M3-V-4)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -298,9 +347,20 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Commands never see the key variables the configuration names (M3-C2-2); in the sandbox the
+	// usual caches point into its per-workspace cache directory (M3-C2-5).
+	bashEnv := slices.Clone(safeEnv)
+	if sb != nil && s.tmpDir != "" {
+		bashEnv = append(bashEnv, "TMPDIR="+s.tmpDir)
+	}
+	if sb != nil && cacheDir != "" {
+		bashEnv = append(bashEnv, "XDG_CACHE_HOME="+cacheDir, "GOCACHE="+filepath.Join(cacheDir, "go-build"),
+			"npm_config_cache="+filepath.Join(cacheDir, "npm"), "PIP_CACHE_DIR="+filepath.Join(cacheDir, "pip"))
+	}
 	pack, err := coding.NewPack(coding.Options{
 		Workspace: ws, ReadImages: profiles.Lookup(llm.KindOf(ae.Provider), ae.Model).Caps.Vision,
-		BeforeWrite: s.beforeWrite, Sandbox: sb, Now: s.now,
+		BeforeWrite: s.beforeWrite, Sandbox: sb, Now: s.now, Env: bashEnv,
+		Hidden: permission.HiddenPaths(pol.rules, root), // Grep and Glob skip what the Read deny rules cover (M3-V-1)
 	}, s.backgroundDone)
 	if err != nil {
 		return nil, nil, nil, err
@@ -311,23 +371,123 @@ func setupCode(f codeFlags, env func(string) string, ae agentEnv, cio codeIO, st
 		return nil, nil, nil, err
 	}
 	s.agent, s.full = agent, agent
+	ok = true
 	return s, pack, notes, nil
 }
 
+// expandHome makes each "~" or "~/…" path absolute under home; a path starting with "~" without a
+// home, and any other relative path, is left out.
+func expandHome(paths []string, home string) []string {
+	var out []string
+	for _, p := range paths {
+		switch {
+		case p == "~" && home != "":
+			out = append(out, home)
+		case strings.HasPrefix(p, "~/") && home != "":
+			out = append(out, filepath.Join(home, p[2:]))
+		case filepath.IsAbs(p):
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// trustFile is the file under a project's directory that records the trust answer for its root.
+const trustFile = "trust.json"
+
+// trusted returns the recorded trust answer for the project when it was given for the same items
+// (digest, M3-V-5); otherwise it asks CP-SCR07-27 when ask is set and records the answer, yes or no,
+// with the digest. Without a valid record and without asking it is false (M3-C3-2). A record that
+// cannot be written still answers this start.
+func (s *codeSession) trusted(items []string, digest string, ask bool) bool {
+	path := filepath.Join(s.projectDir, trustFile)
+	var rec struct {
+		Trusted bool   `json:"trusted"`
+		Items   string `json:"items"` // the digest of the trust-gated items answered for
+	}
+	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &rec) == nil && rec.Items == digest { //nolint:gosec // the project's own record under the user's config directory
+		return rec.Trusted
+	}
+	if !ask {
+		return false
+	}
+	s.inMu.Lock()
+	sayItems(s.stdout, "CP-SCR07-27", items)
+	answer, ok, _ := s.answer()
+	s.inMu.Unlock()
+	if !ok {
+		return false // the end of input decides nothing for later starts
+	}
+	rec.Trusted, rec.Items = yes(answer), digest
+	if data, err := json.Marshal(rec); err == nil {
+		_ = writeFileAtomic(path, append(data, '\n'))
+	}
+	return rec.Trusted
+}
+
+// sayItems prints the CP-SCR07-27 or CP-SCR07-28 line with the trust-gated items in each language.
+func sayItems(w io.Writer, id string, items []string) {
+	fa := map[string]string{itemHooks: "hookها", itemAllow: "قانون\u200cهای اجازه", itemMode: "حالت دسترسی", itemSandbox: "تنظیمات sandbox"}
+	faItems := make([]string, len(items))
+	for i, item := range items {
+		faItems[i] = fa[item]
+	}
+	sayFA(w, id, map[string]string{"items": strings.Join(items, ", ")}, map[string]string{"items": strings.Join(faItems, "، ")})
+}
+
+// workspaceCache returns the sandbox's cache directory for the workspace root, created:
+// <user cache>/tack/sandbox/<12 hex characters of the root's hash>. The whole user cache stays read-only,
+// so a command cannot poison caches that builds outside the sandbox trust (M3-C2-5). "" when it
+// cannot be made.
+func workspaceCache(root string) string {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(root))
+	dir := filepath.Join(cache, "tack", "sandbox", hex.EncodeToString(sum[:6]))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	return dir
+}
+
+// keyEnvNames returns the variable names the configuration file names for keys (apiKeyEnv and
+// authTokenEnv of every provider), sorted by provider; none when the file cannot be read.
+func keyEnvNames(configPath string, env func(string) string, cwd string) []string {
+	path, data, err := readConfig(configPath, env, cwd)
+	if err != nil {
+		return nil
+	}
+	cfg, err := parseConfig(path, data)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
+		for _, v := range []string{cfg.Providers[name].APIKeyEnv, cfg.Providers[name].AuthTokenEnv} {
+			if v != "" {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
 // newAgent builds the agent: the coding pack, the interaction, web and skill tools, the subagents,
-// and the CP-SCR10-100 system prompt. prompts turns on the permission prompt (off in --print, where
+// and the coding system prompt. prompts turns on the permission prompt (off in --print, where
 // Ask means Deny).
 func (s *codeSession) newAgent(env func(string) string, ae agentEnv, pack *coding.Pack, instr string, prompts bool) (*tack.Agent, error) {
 	root := s.ws.Root()
 	asker := interact.Asker(s.askUser)
-	if !prompts { // ask_user reports CP-SCR10-54
+	if !prompts { // ask_user reports its no-answer copy
 		asker = func(context.Context, []interact.Question) ([]interact.Answer, error) { return nil, io.EOF }
 	}
 	ask, err := interact.NewAsk(asker)
 	if err != nil {
 		return nil, err
 	}
-	fetch, err := web.NewFetch()
+	fetch, err := web.NewFetch(web.WithMaxChars(webFetchMaxChars))
 	if err != nil {
 		return nil, err
 	}
@@ -411,6 +571,10 @@ func (s *codeSession) begin(ctx context.Context, line string) (core.RunRequest, 
 		id := ids.Random()
 		if err := s.sessions.Create(ctx, session.Meta{ID: id, CreatedAt: s.now().UTC()}); err != nil {
 			return req, err
+		}
+		if s.plan.Active("") { // plan mode was entered before the session had an ID
+			s.plan.Exit("")
+			s.plan.Enter(id)
 		}
 		s.sessionID, s.fresh = id, true
 	}

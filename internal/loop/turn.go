@@ -75,17 +75,27 @@ func (r *run) turn() (done bool, f *core.Failure) {
 	return false, nil
 }
 
+// maxStopBlocks is how many times Stop hooks may continue one run; a later Block is Continue, so a
+// hook that always blocks cannot keep the run going until MaxTurns (M2-A-9).
+const maxStopBlocks = 3
+
 // endTurn handles an answer without tool calls (§12.5.1 step 11j): the submit reminder, then the
-// Stop hook, whose Block continues the run with its reason as a reminder; otherwise the run is done.
+// Stop hook, whose Block continues the run with its reason as a reminder, at most maxStopBlocks
+// times; otherwise the run is done.
 func (r *run) endTurn(resp llm.Response) (done bool, f *core.Failure) {
 	if cont, f := r.afterNoToolUse(); cont || f != nil {
 		return false, f
 	}
-	out, f := r.runHook(hook.Input{Event: hook.Stop, FinalText: resp.Message.Text(), Usage: r.usage})
+	ctx := r.ctx
+	if r.stopBlocks > 0 { // the run already continues at a Stop hook's request (M2-A-9)
+		ctx = hook.WithStopHookActive(ctx)
+	}
+	out, f := r.runHookCtx(ctx, hook.Input{Event: hook.Stop, FinalText: resp.Message.Text(), Usage: r.usage})
 	if f != nil {
 		return false, f
 	}
-	if out.Decision == hook.Block {
+	if out.Decision == hook.Block && r.stopBlocks < maxStopBlocks {
+		r.stopBlocks++
 		r.addReminder(out.Reason)
 		return false, r.appendUser(llm.UserMessage())
 	}

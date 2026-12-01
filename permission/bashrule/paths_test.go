@@ -29,6 +29,27 @@ func TestWritePaths(t *testing.T) {
 		"cat < in.txt":          {},
 		"echo a > 'q q.txt'":    {"q q.txt"},
 		"a > f1 && b > f2":      {"f1", "f2"},
+		// M3-C2-4: the destinations of writer commands.
+		"cp a /etc/x":                        {"/etc/x"},
+		"cp -r a b dir":                      {"dir"},
+		"mv a ../x":                          {"../x"},
+		"install -m 644 a /usr/local/bin/x":  {"/usr/local/bin/x"},
+		"tee /etc/x":                         {"/etc/x"},
+		"tee -a f1 f2":                       {"f1", "f2"},
+		"sed -i s/a/b/ /etc/hosts":           {"/etc/hosts"},
+		"sed -i.bak -e s/a/b/ -e s/c/d/ f":   {"f"},
+		"sed s/a/b/ f":                       {},
+		"perl -i -pe s/a/b/ f":               {"f"},
+		"dd if=a of=/dev/sda bs=1M":          {"/dev/sda"},
+		"touch ../x":                         {"../x"},
+		"mkdir -p -m 755 a/b":                {"a/b"},
+		"ln -s /etc/passwd x":                {"/etc/passwd", "x"},
+		"rm -rf x y":                         {"x", "y"},
+		"truncate -s 0 f":                    {"f"},
+		"cp a $B":                            {"?"},
+		"/bin/cp a /etc/x":                   {"/etc/x"},
+		"sudo tee /etc/x":                    {"/etc/x"},
+		"echo a | tee -a /etc/x > /dev/null": {"/etc/x", "/dev/null"},
 	} {
 		got, err := bashrule.WritePaths(cmd)
 		if err != nil || !slices.Equal(got, want) {

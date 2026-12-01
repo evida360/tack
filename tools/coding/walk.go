@@ -22,18 +22,21 @@ type ignoreLayer struct {
 }
 
 type walker struct {
-	ctx   context.Context
-	ws    *workspace.Workspace
-	fn    func(abs, rel string, d fs.DirEntry) error
-	count int
+	ctx    context.Context
+	ws     *workspace.Workspace
+	hidden func(abs string) bool // nil → nothing is hidden
+	fn     func(abs, rel string, d fs.DirEntry) error
+	count  int
 }
 
 // walk visits files and directories under dir (an absolute path inside ws), in lexical order.
 // It skips .git directories and ignored entries, does not follow directory symlinks,
-// visits a file symlink only if its target resolves inside ws, and checks ctx every 256 entries.
+// visits only regular files and directories (a FIFO, socket or device is skipped),
+// visits a file symlink only if its target is a regular file that resolves inside ws, and checks ctx every 256 entries.
 // fn may return fs.SkipDir to skip a directory (or the rest of the directory a file is in).
-func walk(ctx context.Context, ws *workspace.Workspace, dir string, fn func(abs, rel string, d fs.DirEntry) error) error {
-	w := &walker{ctx: ctx, ws: ws, fn: fn}
+// An entry for which hidden (when not nil) reports true is skipped with everything under it (M3-V-1).
+func walk(ctx context.Context, ws *workspace.Workspace, dir string, hidden func(string) bool, fn func(abs, rel string, d fs.DirEntry) error) error {
+	w := &walker{ctx: ctx, ws: ws, hidden: hidden, fn: fn}
 	var layers []ignoreLayer
 	if base := w.base(dir); base != "" {
 		if rules := w.readIgnore(filepath.Join(base, ".git", "info", "exclude")); rules != nil {
@@ -135,10 +138,13 @@ func (w *walker) dir(abs, rel string, layers []ignoreLayer) error {
 		w.count++
 		eabs, erel := filepath.Join(abs, e.Name()), path.Join(rel, e.Name())
 		isDir := e.IsDir()
+		if t := e.Type(); !isDir && t&fs.ModeSymlink == 0 && t&fs.ModeType != 0 {
+			continue // a FIFO, socket or device is not a file to list or read; opening one could block (M3-C1-1)
+		}
 		if e.Type()&fs.ModeSymlink != 0 && !w.fileSymlinkInside(eabs) {
 			continue
 		}
-		if w.ignored(layers, eabs, isDir) {
+		if w.ignored(layers, eabs, isDir) || (w.hidden != nil && w.hidden(eabs)) {
 			continue
 		}
 		err := w.fn(eabs, erel, e)
@@ -167,5 +173,5 @@ func (w *walker) fileSymlinkInside(abs string) bool {
 		return false
 	}
 	fi, err := os.Stat(target)
-	return err == nil && !fi.IsDir()
+	return err == nil && fi.Mode().IsRegular()
 }

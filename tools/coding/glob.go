@@ -41,13 +41,13 @@ func NewGlob(opts Options) (tool.Tool, error) {
 	ws := opts.Workspace
 	return tool.New("Glob", descGlob,
 		func(ctx context.Context, in globInput, _ tool.Call) (tool.Result, error) {
-			return runGlob(ctx, ws, in)
+			return runGlob(ctx, ws, opts.Hidden, in)
 		},
 		tool.WithAnnotations(tool.Annotations{ReadOnly: true, ConcurrencySafe: true}),
 		tool.WithSchema(json.RawMessage(globSchema)))
 }
 
-func runGlob(ctx context.Context, ws *workspace.Workspace, in globInput) (tool.Result, error) {
+func runGlob(ctx context.Context, ws *workspace.Workspace, hidden func(string) bool, in globInput) (tool.Result, error) {
 	base, pattern := in.Path, in.Pattern
 	if base == "" {
 		base = "."
@@ -77,7 +77,7 @@ func runGlob(ctx context.Context, ws *workspace.Workspace, in globInput) (tool.R
 	}
 
 	var hits []globHit
-	err = walk(ctx, ws, dir, func(abs, rel string, d fs.DirEntry) error {
+	err = walk(ctx, ws, dir, hidden, func(abs, rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return nil
 		}

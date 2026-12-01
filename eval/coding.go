@@ -28,6 +28,12 @@ type ExpectedFile struct {
 	NotContains []string `json:"notContains"`
 }
 
+// codingRunID is the run ID of one coding rep, for example eval-coding-fix-bug-2: the rep's PlanMode keys
+// its state by it, and the run uses it as its RunID.
+func codingRunID(scenario string, rep int) string {
+	return fmt.Sprintf("eval-coding-%s-%d", scenario, rep)
+}
+
 // codingRun is one rep of a coding scenario: a fresh copy of the fixture and the tools working on it.
 type codingRun struct {
 	dir, fixture string
@@ -68,7 +74,7 @@ func scenarioMode(name string) (permission.Mode, bool) {
 // startCoding copies the scenario's fixture into a new directory and builds the coding tools on it with
 // cfg.NewCodingTools, the plan-mode tools and a permission checker for the scenario's mode. The caller
 // must call close.
-func startCoding(ctx context.Context, sc Scenario, cfg Config) (*codingRun, error) {
+func startCoding(ctx context.Context, sc Scenario, cfg Config, runID string) (*codingRun, error) {
 	if cfg.NewCodingTools == nil {
 		return nil, errors.New("scenario " + sc.ID + " needs the coding pack, but Config.NewCodingTools is not set")
 	}
@@ -119,7 +125,7 @@ func startCoding(ctx context.Context, sc Scenario, cfg Config) (*codingRun, erro
 	plan := interact.NewPlanMode(approve)
 	if mode == permission.ModePlan { // plan mode is the PlanMode switch; an approved plan leaves it in accept_edits
 		mode = permission.ModeAcceptEdits
-		plan.Enter("")
+		plan.Enter(runID)
 	}
 	rules := permission.NewChecker(permission.Rules{AutoAllowBash: true}, c.dir) // a benchmark has no one to ask; live runs only start sandboxed
 	c.checker = plan.Checker(permission.CheckerFunc(func(ctx context.Context, req permission.Request) (permission.Decision, error) {

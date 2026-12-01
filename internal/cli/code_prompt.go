@@ -9,7 +9,7 @@ import (
 	"github.com/evida360/tack/instructions"
 )
 
-// codingSystemPrompt is CP-SCR10-100.
+// codingSystemPrompt is the §11 block "coding system prompt" (E16-S03).
 const codingSystemPrompt = `You are tack, an AI coding agent. You work in the user's project at {root} on {os}, using the tools provided.
 
 How to work:
@@ -36,7 +36,7 @@ const (
 	skillsHeader    = "\n\nSkills you can load with load_skill:\n"
 )
 
-// systemPrompt fills CP-SCR10-100. instr is the rendered instructions and skills the skill listing;
+// systemPrompt fills codingSystemPrompt. instr is the rendered instructions and skills the skill listing;
 // each is left out when empty. One replacer pass keeps placeholder-like text in them untouched.
 func systemPrompt(root, goos, instr, skills string) string {
 	if instr != "" {

@@ -129,11 +129,131 @@ func TestFetch_Size(t *testing.T) {
 			srv := serveBody("text/plain", body, setLength)
 			defer srv.Close()
 			res := newFetchHarness(t, nil, srv).fetch(t, srv.URL+"/big")
-			want := "URL: " + srv.URL + "/big\n\n" + strings.Repeat("a", 5<<20) + "\n[output truncated: 1048576 more characters]"
+			note := "[output truncated: more content not shown]" // CP-SCR10-106: without a Content-Length the rest is not counted
+			if setLength {
+				note = "[output truncated: 1048576 more characters]"
+			}
+			want := "URL: " + srv.URL + "/big\n\n" + strings.Repeat("a", 5<<20) + "\n" + note
 			if res.IsError || res.Text != want {
 				t.Errorf("result: IsError %v, %d characters, ends %q; want the first 5 MiB and the CP-SCR10-6 note", res.IsError, len(res.Text), res.Text[max(0, len(res.Text)-60):])
 			}
 		})
+	}
+}
+
+func TestFetch_StalledBodyKeepsWhatWasRead(t *testing.T) {
+	// M2-B-4: past 5 MiB with no Content-Length the body is not read on; the 5 MiB already read are
+	// returned with CP-SCR10-106, even though the body never ends. The client timeout is the default
+	// 15 s and only a guard: the fetch ends as soon as the 5 MiB and the probe byte have arrived.
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(strings.Repeat("a", 5<<20+10)))
+		w.(http.Flusher).Flush()
+		select { // the body never ends
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	res := newFetchHarness(t, nil, srv).fetch(t, srv.URL+"/slow")
+	want := "URL: " + srv.URL + "/slow\n\n" + strings.Repeat("a", 5<<20) + "\n[output truncated: more content not shown]"
+	if res.IsError || res.Text != want {
+		t.Fatalf("result: IsError %v, %d characters, ends %q; want the first 5 MiB and the note", res.IsError, len(res.Text), res.Text[max(0, len(res.Text)-60):])
+	}
+}
+
+// brokenBody serves the response head and prefix, then cuts the connection without ending the chunked body,
+// so the client's read fails after exactly the prefix; nothing here depends on a timer.
+func brokenBody(prefix int) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		if prefix > 0 {
+			_, _ = w.Write([]byte(strings.Repeat("b", prefix)))
+		} else {
+			w.WriteHeader(http.StatusOK)
+		}
+		w.(http.Flusher).Flush()
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+}
+
+func TestFetch_ReadFailureKeepsWhatWasRead(t *testing.T) {
+	// M3-P-N1: a body read that fails after some bytes (1 MiB, or exactly 5 MiB) gives those bytes and
+	// CP-SCR10-106; with no byte read it is CP-SCR10-102
+	for name, size := range map[string]int{"1 MiB": 1 << 20, "exactly 5 MiB": 5 << 20} {
+		t.Run(name, func(t *testing.T) {
+			srv := brokenBody(size)
+			defer srv.Close()
+			res := newFetchHarness(t, nil, srv).fetch(t, srv.URL+"/cut")
+			want := "URL: " + srv.URL + "/cut\n\n" + strings.Repeat("b", size) + "\n[output truncated: more content not shown]"
+			if res.IsError || res.Text != want {
+				t.Fatalf("result: IsError %v, %d characters, ends %q; want the bytes read and CP-SCR10-106", res.IsError, len(res.Text), res.Text[max(0, len(res.Text)-60):])
+			}
+		})
+	}
+	srv := brokenBody(0)
+	defer srv.Close()
+	if res := newFetchHarness(t, nil, srv).fetch(t, srv.URL+"/cut"); !res.IsError || !strings.HasPrefix(res.Text, "Error: could not fetch "+srv.URL+"/cut: ") {
+		t.Fatalf("result = %+v, want CP-SCR10-102", res)
+	}
+}
+
+// timeoutErr is a read error whose Timeout is true, like the client timeout firing in the middle of a body.
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }
+
+// prefixThenErr yields the prefix, then err.
+type prefixThenErr struct {
+	prefix []byte
+	err    error
+}
+
+func (r *prefixThenErr) Read(p []byte) (int, error) {
+	if len(r.prefix) == 0 {
+		return 0, r.err
+	}
+	n := copy(p, r.prefix)
+	r.prefix = r.prefix[n:]
+	return n, nil
+}
+
+func (r *prefixThenErr) Close() error { return nil }
+
+func TestFetch_TimeoutAfterBytesIsReportedAsTimeoutWithoutThem(t *testing.T) {
+	// M3-P-N1: readBody hands back what was read together with a timeout error, and with no bytes the
+	// same error becomes CP-SCR10-102 "timeout" (injected, so no timer is involved)
+	resp := &http.Response{ContentLength: -1, Body: &prefixThenErr{prefix: []byte(strings.Repeat("c", 100)), err: timeoutErr{}}}
+	body, more, err := readBody(resp)
+	var ne net.Error
+	if len(body) != 100 || more != 0 || !errors.As(err, &ne) || !ne.Timeout() {
+		t.Fatalf("readBody = %d bytes, more %d, err %v; want 100 bytes and a timeout error", len(body), more, err)
+	}
+	res, gotErr := (fetcher{}).failed(t.Context(), "http://x/y", timeoutErr{})
+	if gotErr != nil || !res.IsError || res.Text != "Error: could not fetch http://x/y: timeout." {
+		t.Fatalf("failed() = %+v, %v; want CP-SCR10-102 with the reason timeout", res, gotErr)
+	}
+}
+
+func TestFetch_MaxChars(t *testing.T) {
+	// M2-B-11: WithMaxChars caps the page text, on a rune boundary, with CP-SCR10-6
+	srv := serveBody("text/plain", []byte(strings.Repeat("س", 300)), false)
+	defer srv.Close()
+	res := newFetchHarnessWith(t, nil, []Option{WithMaxChars(100)}, srv).fetch(t, srv.URL+"/p")
+	want := "URL: " + srv.URL + "/p\n\n" + strings.Repeat("س", 100) + "\n[output truncated: 200 more characters]"
+	if res.IsError || res.Text != want {
+		t.Fatalf("result = %q, want %q", res.Text, want)
+	}
+	short := newFetchHarnessWith(t, nil, []Option{WithMaxChars(1000)}, srv).fetch(t, srv.URL+"/p")
+	if strings.Contains(short.Text, "truncated") {
+		t.Fatalf("a page under the cap was cut: %q", short.Text)
 	}
 }
 

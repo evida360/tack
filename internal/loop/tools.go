@@ -176,6 +176,8 @@ func (r *run) authorize(c *call, t tool.Tool) (reason string, denied bool) {
 func (r *run) execute(batch []*call) *core.Failure {
 	sem := make(chan struct{}, max(1, r.cfg.MaxParallelTools))
 	finished := make(chan struct{}, len(batch))
+	// Every call of the batch sees what is left of the budget before the batch (M2-B-1b).
+	ctx := core.WithRemainingBudget(r.ctx, r.remaining())
 	for _, c := range batch {
 		go func() {
 			defer func() { finished <- struct{}{} }()
@@ -185,7 +187,7 @@ func (r *run) execute(batch []*call) *core.Failure {
 			case <-r.ctx.Done():
 				return
 			}
-			r.callTool(c)
+			r.callTool(ctx, c)
 		}()
 	}
 	remaining, ctxDone := len(batch), r.ctx.Done()
@@ -208,12 +210,13 @@ func (r *run) execute(batch []*call) *core.Failure {
 	return nil
 }
 
-// callTool runs c's tool under ToolTimeout with panics recovered, and stores its result in c.
-// A timeout, an error or a panic becomes an error result for the model and a log line for the host.
-func (r *run) callTool(c *call) {
-	ctx, cancel := r.ctx, context.CancelFunc(func() {})
+// callTool runs c's tool with base, the run context, under ToolTimeout with panics recovered, and
+// stores its result in c. A timeout, an error or a panic becomes an error result for the model and a
+// log line for the host.
+func (r *run) callTool(base context.Context, c *call) {
+	ctx, cancel := base, context.CancelFunc(func() {})
 	if r.cfg.ToolTimeout > 0 {
-		ctx, cancel = context.WithTimeout(r.ctx, r.cfg.ToolTimeout)
+		ctx, cancel = context.WithTimeout(base, r.cfg.ToolTimeout)
 	}
 	defer cancel()
 	defer func() {

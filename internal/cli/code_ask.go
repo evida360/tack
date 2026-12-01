@@ -14,7 +14,7 @@ import (
 	"github.com/evida360/tack/tools/interact"
 )
 
-// reasonDeclined is the denial reason the model receives (CP-SCR10-3) when the user says no.
+// reasonDeclined is the {reason} of the loop's permission-denied copy when the user says no.
 const reasonDeclined = "the user declined"
 
 // readInput sends the input lines to s.lines until the end of input or until runCode returns. The
@@ -128,7 +128,7 @@ func (s *codeSession) approvePlan(_ context.Context, plan string) (bool, string,
 
 // askUser is the ask_user asker: each question with numbered options, answered by comma-separated
 // option numbers or, when the line is anything else, free text. The end of input or a Ctrl+C is an
-// error, which the tool reports as CP-SCR10-54.
+// error, which the tool reports with its no-answer copy.
 func (s *codeSession) askUser(_ context.Context, qs []interact.Question) ([]interact.Answer, error) {
 	s.inMu.Lock()
 	defer s.inMu.Unlock()

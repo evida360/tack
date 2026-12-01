@@ -176,6 +176,34 @@ func TestRegistry_FailureIsolation(t *testing.T) {
 	}
 }
 
+func TestRegistry_PerEntryTimeout(t *testing.T) {
+	// M2-A-7: a hook registered with its own timeout is not cut at the registry's default
+	slow := func(ctx context.Context, _ hook.Input) (hook.Output, error) {
+		select {
+		case <-time.After(60 * time.Millisecond):
+			return hook.Output{Decision: hook.Block, Reason: "late"}, nil
+		case <-ctx.Done():
+			return hook.Output{}, ctx.Err()
+		}
+	}
+	var log errorLog
+	r := hook.NewRegistry(hook.WithTimeout(10*time.Millisecond), hook.WithOnError(log.add))
+	must(t, r.OnWithTimeout(hook.Stop, "", 2*time.Second, slow))
+	out, err := r.Run(t.Context(), hook.Input{Event: hook.Stop})
+	if err != nil || out.Decision != hook.Block || out.Reason != "late" || log.count() != 0 {
+		t.Fatalf("Run() = %+v, %v with %d errors; want the slow hook's block", out, err, log.count())
+	}
+	// A hook registered with On still gets the registry's timeout.
+	r = hook.NewRegistry(hook.WithTimeout(10*time.Millisecond), hook.WithOnError(log.add))
+	must(t, r.On(hook.Stop, "", slow))
+	if out, _ = r.Run(t.Context(), hook.Input{Event: hook.Stop}); out.Decision == hook.Block || log.count() != 1 {
+		t.Fatalf("Run() = %+v with %d errors; want a timeout and Continue", out, log.count())
+	}
+	if err := r.OnWithTimeout(hook.Stop, "", 0, nil); err == nil {
+		t.Error("OnWithTimeout(nil function) = nil, want an error")
+	}
+}
+
 func TestRegistry_BadMatcher(t *testing.T) {
 	// E09-S01 AC-5
 	r := hook.NewRegistry()

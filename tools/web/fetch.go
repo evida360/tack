@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
 	"golang.org/x/net/html/charset"
@@ -38,6 +39,7 @@ const (
 	textContentType      = `Error: unsupported content type %s.`                                                                                                             // CP-SCR10-57
 	textFetchFailed      = `Error: could not fetch %s: %s.`                                                                                                                  // CP-SCR10-102
 	textTruncated        = `[output truncated: %d more characters]`                                                                                                          // CP-SCR10-6
+	textMoreContent      = `[output truncated: more content not shown]`                                                                                                      // CP-SCR10-106
 )
 
 // Option configures the tool NewFetch returns.
@@ -47,7 +49,13 @@ type fetchConfig struct {
 	guard     *guard
 	timeout   time.Duration
 	extractor func(ctx context.Context, markdown, prompt string) (string, error)
+	maxChars  int
 }
+
+// WithMaxChars caps the page text a fetch returns at n characters (cut on a rune boundary, with
+// CP-SCR10-6 naming how many were left out); n <= 0 means no cap beyond the 5 MiB body limit. A host
+// that wants a smaller page than 50,000 characters sets it, because the loop cuts a result there anyway.
+func WithMaxChars(n int) Option { return func(c *fetchConfig) { c.maxChars = n } }
 
 // WithExtractor sets a function that reduces a fetched page to the part a prompt asks for (E29-S01).
 // With it, the tool takes an optional "prompt" input; when the prompt is non-empty, the extractor's
@@ -84,7 +92,7 @@ func NewFetch(opts ...Option) (tool.Tool, error) {
 	if c.extractor != nil {
 		schemaJSON = `{"additionalProperties":false,"properties":{"prompt":{"type":"string"},"url":{"type":"string"}},"required":["url"],"type":"object"}`
 	}
-	f := fetcher{extractor: c.extractor, client: &http.Client{
+	f := fetcher{extractor: c.extractor, maxChars: c.maxChars, client: &http.Client{
 		Timeout: c.timeout,
 		// No proxy (the zero Proxy): a proxy would resolve the target itself, out of the guard's reach.
 		Transport: &http.Transport{DialContext: c.guard.dialContext, DisableKeepAlives: true},
@@ -105,6 +113,7 @@ func NewFetch(opts ...Option) (tool.Tool, error) {
 
 type fetcher struct {
 	client    *http.Client
+	maxChars  int
 	extractor func(ctx context.Context, markdown, prompt string) (string, error)
 }
 
@@ -149,9 +158,12 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 	default:
 		return tool.ErrorResult(fmt.Sprintf(textContentType, mediaType)), nil
 	}
-	body, more, err := readBody(resp)
+	body, more, err := readBody(resp) // more < 0: the body went on and its length is unknown
 	if err != nil {
-		return f.failed(ctx, in.URL, err)
+		if len(body) == 0 || ctx.Err() != nil {
+			return f.failed(ctx, in.URL, err)
+		}
+		more = -1 // a slow link or a stalled server: what was read is returned, marked as cut
 	}
 	text := decodeDeclared(body, mediaType, params["charset"])
 	if mediaType == "text/html" {
@@ -164,8 +176,24 @@ func (f fetcher) call(ctx context.Context, c tool.Call) (tool.Result, error) {
 			return tool.Result{}, fmt.Errorf("web_fetch: extract: %w", err)
 		}
 	}
+	if f.maxChars > 0 {
+		if n := utf8.RuneCountInString(text); n > f.maxChars {
+			cut := 0
+			for range f.maxChars {
+				_, size := utf8.DecodeRuneInString(text[cut:])
+				cut += size
+			}
+			text = text[:cut]
+			if more >= 0 {
+				more += int64(n - f.maxChars)
+			}
+		}
+	}
 	out := "URL: " + resp.Request.URL.String() + "\n\n" + text
-	if more > 0 {
+	switch {
+	case more < 0:
+		out += "\n" + textMoreContent
+	case more > 0:
 		out += "\n" + fmt.Sprintf(textTruncated, more)
 	}
 	return tool.TextResult(out), nil
@@ -188,17 +216,19 @@ func (fetcher) failed(ctx context.Context, rawURL string, err error) (tool.Resul
 }
 
 // readBody reads at most fetchMaxBody bytes and says how many more the response had: from
-// Content-Length when the server sent one, otherwise by reading the rest within the timeout.
+// Content-Length when the server sent one; otherwise it only checks, with one more byte, that there
+// is more (reported as -1: the amount is unknown), because reading on to count could run into the timeout and lose the body
+// already read. When the read fails after some bytes, those bytes are returned with the error.
 func readBody(resp *http.Response) ([]byte, int64, error) {
-	body, err := io.ReadAll(io.LimitReader(resp.Body, fetchMaxBody))
-	if err != nil || len(body) < fetchMaxBody {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, fetchMaxBody+1))
+	if err != nil || len(body) <= fetchMaxBody {
 		return body, 0, err
 	}
+	body = body[:fetchMaxBody]
 	if resp.ContentLength >= 0 {
 		return body, resp.ContentLength - fetchMaxBody, nil
 	}
-	rest, err := io.Copy(io.Discard, resp.Body)
-	return body, rest, err
+	return body, -1, nil
 }
 
 // decodeDeclared converts body to UTF-8 when its encoding is declared, and drops a UTF-8 BOM. HTML

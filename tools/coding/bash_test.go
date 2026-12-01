@@ -8,13 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/evida360/tack/sandbox"
 	"github.com/evida360/tack/schema"
 	"github.com/evida360/tack/tool"
 	"github.com/evida360/tack/workspace"
@@ -194,6 +197,95 @@ func TestBash_SandboxWrapAndHint(t *testing.T) {
 	plain, _ := newBashTool(t, nil)
 	if res := runBash(t, plain, t.Context(), "echo 'Operation not permitted'; exit 1", 0); strings.Contains(res.Text, "sandbox") {
 		t.Errorf("unexpected hint: %q", res.Text)
+	}
+}
+
+// checkDirectoryCarries runs `cd sub` and then `pwd` in the next call (M3-V-6).
+func checkDirectoryCarries(t *testing.T, b tool.Tool, root string) {
+	t.Helper()
+	ctx := t.Context()
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	first := runBash(t, b, ctx, "cd sub", 0)
+	second := runBash(t, b, ctx, "pwd", 0)
+	for _, res := range []tool.Result{first, second} {
+		if strings.Contains(res.Text, "Operation not permitted") || res.IsError {
+			t.Errorf("result = %+v", res)
+		}
+	}
+	if second.Text != root+"/sub" {
+		t.Errorf("pwd after cd sub = %q, want %q", second.Text, root+"/sub")
+	}
+}
+
+func TestBash_DirectoryCarriesWithoutSandbox(t *testing.T) {
+	// M3-V-6
+	b, root := newBashTool(t, nil)
+	checkDirectoryCarries(t, b, root)
+}
+
+func TestBash_DirectoryCarriesInSeatbelt(t *testing.T) {
+	// M3-V-6
+	if runtime.GOOS != "darwin" {
+		t.Skip("Seatbelt runs on darwin only")
+	}
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec is not available")
+	}
+	checkDirectoryCarriesInSandbox(t)
+}
+
+func TestBash_DirectoryCarriesInBwrap(t *testing.T) {
+	// M3-V-6
+	if runtime.GOOS != "linux" {
+		t.Skip("bubblewrap runs on linux only")
+	}
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("bwrap is not available")
+	}
+	checkDirectoryCarriesInSandbox(t)
+}
+
+// checkDirectoryCarriesInSandbox runs checkDirectoryCarries under this OS's real sandbox, with a
+// private temp directory, so the host's temp directory is not writable.
+func checkDirectoryCarriesInSandbox(t *testing.T) {
+	t.Helper()
+	b, root := newBashTool(t, func(o *Options) {
+		sb, err := sandbox.New(t.Context(), sandbox.Config{WriteDirs: []string{o.Workspace.Root()}, TempDir: t.TempDir()})
+		if errors.Is(err, sandbox.ErrUnavailable) {
+			t.Skipf("sandbox unavailable: %v", err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.Sandbox = sb
+	})
+	checkDirectoryCarries(t, b, root)
+}
+
+func TestBash_DirectoryFdHiddenFromCommand(t *testing.T) {
+	// M3-V-6: the command cannot write the directory report; exec away keeps the directory.
+	b, root := newBashTool(t, nil)
+	ctx := t.Context()
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if res := runBash(t, b, ctx, "cd sub; echo /etc >&3 2>/dev/null; echo $?", 0); res.Text == "0" {
+		t.Errorf("the command could write fd 3: %+v", res)
+	}
+	if res := runBash(t, b, ctx, "pwd", 0); res.Text != root+"/sub" {
+		t.Errorf("pwd = %q, want %q", res.Text, root+"/sub")
+	}
+	runBash(t, b, ctx, "cd ..; exec true", 0)
+	if res := runBash(t, b, ctx, "pwd", 0); res.Text != root+"/sub" {
+		t.Errorf("pwd after exec = %q, want %q unchanged", res.Text, root+"/sub")
+	}
+	if res := runBash(t, b, ctx, "cd ..; exec 3>&-; pwd", 0); res.Text != root {
+		t.Errorf("cd .. with fd 3 closed = %q", res.Text)
+	}
+	if res := runBash(t, b, ctx, "pwd", 0); res.Text != root {
+		t.Errorf("pwd after closing fd 3 = %q, want %q", res.Text, root)
 	}
 }
 

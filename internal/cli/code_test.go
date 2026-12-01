@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,8 @@ type codeFixture struct {
 	now        time.Time
 	sandbox    func(context.Context, sandbox.Config) (coding.Sandbox, error)
 	ci         chatIO
+	tty        bool   // stdin is a terminal, so the trust question may be asked (M3-C3-2)
+	tempDir    string // the parent of the sandbox's private temp directory; "" is the OS temp directory
 }
 
 func newCodeFixture(t *testing.T) *codeFixture {
@@ -53,6 +57,23 @@ func (f *codeFixture) write(t *testing.T, rel, body string) {
 	}
 }
 
+// trust records a yes to the project trust question for the fixture's root.
+// The record holds the digest of the project's current trust-gated items (M3-V-5).
+func (f *codeFixture) trust(t *testing.T) {
+	t.Helper()
+	_, digest, err := projectTrustItems(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := projectDirFor(filepath.Join(f.home, ".config"), f.root)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "trust.json"), []byte(`{"trusted":true,"items":"`+digest+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // run runs `tack code args...` on provider p with stdin as the typed input.
 func (f *codeFixture) run(t *testing.T, p llm.Provider, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
@@ -68,6 +89,8 @@ func (f *codeFixture) run(t *testing.T, p llm.Provider, stdin string, args ...st
 			}
 		},
 		newSandbox: f.sandbox,
+		terminal:   func() bool { return f.tty },
+		tempDir:    f.tempDir,
 	}
 	code = runCode(args, strings.NewReader(stdin), &out, &errb, cio)
 	return code, out.String(), errb.String()
@@ -188,6 +211,7 @@ func TestCode_SandboxUnavailable(t *testing.T) {
 	}
 
 	f.write(t, ".tack/settings.json", `{"sandbox":{"failIfUnavailable":true}}`)
+	f.trust(t) // sandbox keys of a project file need a trusted root (M3-C3-2)
 	code, stdout, stderr = f.run(t, tacktest.NewScriptedProvider(tacktest.TextStep("x")), "go\n/exit\n")
 	if code != 2 || !strings.Contains(stderr, "bwrap not found") {
 		t.Fatalf("failIfUnavailable: exit %d, stderr %q, stdout %q; want 2", code, stderr, stdout)
@@ -212,6 +236,7 @@ func TestCode_SandboxAutoAllow(t *testing.T) {
 	}
 
 	f.write(t, ".tack/settings.json", `{"sandbox":{"autoAllow":false}}`)
+	f.trust(t) // sandbox keys of a project file need a trusted root (M3-C3-2)
 	p = tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("c1", "Bash", `{"command":"echo auto-allowed"}`)), tacktest.TextStep("ok"))
 	if code, stdout, stderr = f.run(t, p, "", "--print", "go"); code != 0 {
 		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
@@ -391,5 +416,207 @@ func TestCode_AgentAliases(t *testing.T) {
 	}
 	if got := toolResultText(reqs[2]); !strings.Contains(got, "looks fine") {
 		t.Fatalf("agent result = %q, want the child's answer", got)
+	}
+}
+
+func TestCode_SandboxCacheAndEnv(t *testing.T) {
+	// M3-C2-5: the sandbox gets a per-workspace cache directory, not the whole user cache, and the
+	// usual caches point into it. M3-C2-2: Bash never sees the key variable the configuration names.
+	f := newCodeFixture(t)
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(f.home, ".cache"))
+	t.Setenv("TACK_QWEN", "sentinel-key-value")
+	f.write(t, "tack.json", `{"providers":{"local":{"wire":"openai-chat","baseURL":"http://127.0.0.1:1/v1","apiKeyEnv":"TACK_QWEN"}},"default":{"provider":"local","model":"m"}}`)
+	userSettings := filepath.Join(f.home, ".config", "tack", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(userSettings), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userSettings, []byte(`{"sandbox":{"hidePaths":["~/vault"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got sandbox.Config
+	f.sandbox = func(_ context.Context, cfg sandbox.Config) (coding.Sandbox, error) {
+		got = cfg
+		return fakeSandbox{}, nil
+	}
+	p := tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("c1", "Bash", `{"command":"env"}`)), tacktest.TextStep("ok"))
+	if code, stdout, stderr := f.run(t, p, "", "--print", "go"); code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+	var sub string
+	for _, d := range got.WriteDirs {
+		if d == cache {
+			t.Errorf("WriteDirs holds the whole user cache %s", cache)
+		}
+		if strings.HasPrefix(d, filepath.Join(cache, "tack", "sandbox")+string(filepath.Separator)) {
+			sub = d
+		}
+	}
+	if sub == "" {
+		t.Fatalf("WriteDirs = %q, want a per-workspace directory under %s", got.WriteDirs, filepath.Join(cache, "tack", "sandbox"))
+	}
+	out := toolResultText(p.Requests()[1])
+	if strings.Contains(out, "sentinel-key-value") || strings.Contains(out, "TACK_QWEN") {
+		t.Errorf("Bash env shows the configured key variable:\n%s", out)
+	}
+	if !strings.Contains(out, "GOCACHE="+filepath.Join(sub, "go-build")) || !strings.Contains(out, "XDG_CACHE_HOME="+sub) {
+		t.Errorf("Bash env lacks the per-workspace caches under %s:\n%s", sub, out)
+	}
+	// M3-V-2: a private temp directory instead of the host's: writable, set as TMPDIR, gone at exit.
+	if got.TempDir == "" || slices.Contains(got.WriteDirs, os.TempDir()) || !strings.Contains(out, "TMPDIR="+got.TempDir+"\n") {
+		t.Errorf("TempDir %q, WriteDirs %q; want a private TMPDIR and not the host temp directory:\n%s", got.TempDir, got.WriteDirs, out)
+	}
+	if _, err := os.Stat(got.TempDir); err == nil {
+		t.Errorf("the private temp directory %s is left after exit", got.TempDir)
+	}
+	if want := []string{filepath.Join(f.home, "vault")}; !slices.Equal(got.HidePaths, want) {
+		t.Errorf("HidePaths = %q, want %q from the user's sandbox.hidePaths", got.HidePaths, want)
+	}
+}
+
+func TestCode_SandboxTempDirRemovedWhenSetupFails(t *testing.T) {
+	// M3-V-2: a setup that fails after the private temp directory is made leaves no directory behind.
+	f := newCodeFixture(t)
+	f.tempDir = t.TempDir()
+	var made string
+	f.sandbox = func(_ context.Context, cfg sandbox.Config) (coding.Sandbox, error) {
+		made = cfg.TempDir
+		return nil, errors.New("sandbox setup broke")
+	}
+	if code, _, stderr := f.run(t, tacktest.NewScriptedProvider(tacktest.TextStep("ok")), "", "--print", "go"); code == 0 {
+		t.Fatalf("exit 0, want a setup failure; stderr %q", stderr)
+	}
+	if made == "" || filepath.Dir(made) != f.tempDir {
+		t.Fatalf("TempDir = %q, want one under %s", made, f.tempDir)
+	}
+	left, err := filepath.Glob(filepath.Join(f.tempDir, "tack-sandbox-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) > 0 {
+		t.Errorf("setup failed but left %q", left)
+	}
+}
+
+const (
+	trustQuestion = "This folder has its own settings (hooks, allow rules). Do you trust it? If not, only its restrictions apply [y yes / n no]"
+	trustIgnored  = "! This folder's settings (hooks, allow rules) were not applied because the folder is not trusted"
+)
+
+// trustProject writes a project settings file with trust-gated items: a hook and an allow rule.
+func trustProject(t *testing.T, f *codeFixture) {
+	t.Helper()
+	f.write(t, ".tack/settings.json", `{"permissions":{"allow":["Bash(echo *)"]},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"true"}]}]}}`)
+}
+
+func TestCode_TrustDeclinedIsRecorded(t *testing.T) {
+	// M3-C3-2: the question is asked once per root; a recorded no is not asked again, and each start
+	// says the project settings were not applied.
+	f := newCodeFixture(t)
+	f.tty = true
+	trustProject(t, f)
+	code, stdout, stderr := f.run(t, tacktest.NewScriptedProvider(), "n\n/exit\n", "--no-sandbox")
+	if code != 0 || !strings.Contains(stdout, trustQuestion) || !strings.Contains(stdout, trustIgnored) {
+		t.Fatalf("exit %d stderr %q, want CP-SCR07-27 then CP-SCR07-28:\n%s", code, stderr, stdout)
+	}
+	if !strings.Contains(stdout, "(hookها، قانون\u200cهای اجازه)") {
+		t.Errorf("the Persian line lacks the Persian items:\n%s", stdout)
+	}
+	code, stdout, stderr = f.run(t, tacktest.NewScriptedProvider(), "/exit\n", "--no-sandbox")
+	if code != 0 || strings.Contains(stdout, trustQuestion) || !strings.Contains(stdout, trustIgnored) {
+		t.Fatalf("second start: exit %d stderr %q, want no question and CP-SCR07-28:\n%s", code, stderr, stdout)
+	}
+}
+
+func TestCode_TrustAcceptedApplies(t *testing.T) {
+	// M3-C3-2: a recorded yes applies the project's allow rules without asking again.
+	f := newCodeFixture(t)
+	f.tty = true
+	trustProject(t, f)
+	if code, stdout, stderr := f.run(t, tacktest.NewScriptedProvider(), "y\n/exit\n", "--no-sandbox"); code != 0 || strings.Contains(stdout, trustIgnored) {
+		t.Fatalf("exit %d stderr %q:\n%s", code, stderr, stdout)
+	}
+	p := tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("c1", "Bash", `{"command":"echo trusted-allow"}`)), tacktest.TextStep("ok"))
+	code, stdout, stderr := f.run(t, p, "", "--no-sandbox", "--print", "go")
+	if code != 0 || strings.Contains(stdout+stderr, trustQuestion) {
+		t.Fatalf("exit %d stderr %q:\n%s", code, stderr, stdout)
+	}
+	if got := toolResultText(p.Requests()[1]); !strings.Contains(got, "trusted-allow") {
+		t.Errorf("Bash result = %q, want the project allow rule to apply", got)
+	}
+}
+
+func TestCode_TrustNonInteractive(t *testing.T) {
+	// M3-C3-2: without a terminal nothing is asked: CP-SCR07-28, and the project allow rule does not apply.
+	f := newCodeFixture(t)
+	trustProject(t, f)
+	p := tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("c1", "Bash", `{"command":"echo trusted-allow"}`)), tacktest.TextStep("ok"))
+	code, stdout, stderr := f.run(t, p, "", "--no-sandbox", "--print", "go")
+	if code != 0 || strings.Contains(stdout+stderr, trustQuestion) || !strings.Contains(stderr, trustIgnored) {
+		t.Fatalf("exit %d, want CP-SCR07-28 and no question:\nstdout %s\nstderr %s", code, stdout, stderr)
+	}
+	if got := toolResultText(p.Requests()[1]); got != "Error: permission denied: no approver" {
+		t.Errorf("Bash result = %q, want the untrusted allow rule ignored", got)
+	}
+}
+
+func TestCode_HookEnv(t *testing.T) {
+	// M3-C3-2: a hook does not see the configured key variable, and sees CLAUDE_PROJECT_DIR.
+	f := newCodeFixture(t)
+	t.Setenv("TACK_QWEN", "sentinel-key-value")
+	f.write(t, "tack.json", `{"providers":{"local":{"wire":"openai-chat","baseURL":"http://127.0.0.1:1/v1","apiKeyEnv":"TACK_QWEN"}},"default":{"provider":"local","model":"m"}}`)
+	settings := filepath.Join(f.home, ".config", "tack", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	hooks := `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"env > \"$CLAUDE_PROJECT_DIR/hookenv.txt\""}]}]}}`
+	if err := os.WriteFile(settings, []byte(hooks), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, stderr := f.run(t, tacktest.NewScriptedProvider(tacktest.TextStep("ok")), "", "--no-sandbox", "--print", "go"); code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+	data, err := os.ReadFile(filepath.Join(f.root, "hookenv.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(data); strings.Contains(got, "sentinel-key-value") || !strings.Contains(got, "CLAUDE_PROJECT_DIR="+f.root) {
+		t.Errorf("hook environment:\n%s", got)
+	}
+}
+
+func TestCode_GrepSkipsDeniedFiles(t *testing.T) {
+	// M3-V-1: with deny Read(./.env), a root Grep runs and never shows .env's content.
+	f := newCodeFixture(t)
+	f.write(t, ".tack/settings.json", `{"permissions":{"deny":["Read(./.env)"]}}`)
+	f.write(t, ".env", "TODO=sk-secret-value\n")
+	f.write(t, "main.go", "// TODO: visible\n")
+	p := tacktest.NewScriptedProvider(tacktest.ToolStep(tacktest.Use("c1", "Grep", `{"pattern":"TODO","output_mode":"content"}`)), tacktest.TextStep("ok"))
+	if code, stdout, stderr := f.run(t, p, "", "--no-sandbox", "--print", "go"); code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+	if got := toolResultText(p.Requests()[1]); strings.Contains(got, "sk-secret-value") || !strings.Contains(got, "visible") {
+		t.Errorf("Grep result = %q, want main.go only", got)
+	}
+}
+
+func TestCode_TrustAskedAgainWhenItemsChange(t *testing.T) {
+	// M3-V-5: a recorded answer holds only for the trust-gated items it was given for.
+	f := newCodeFixture(t)
+	f.tty = true
+	trustProject(t, f)
+	if code, stdout, stderr := f.run(t, tacktest.NewScriptedProvider(), "y\n/exit\n", "--no-sandbox"); code != 0 || !strings.Contains(stdout, trustQuestion) {
+		t.Fatalf("exit %d stderr %q:\n%s", code, stderr, stdout)
+	}
+	if _, stdout, _ := f.run(t, tacktest.NewScriptedProvider(), "/exit\n", "--no-sandbox"); strings.Contains(stdout, trustQuestion) {
+		t.Fatalf("asked again with unchanged items:\n%s", stdout)
+	}
+	f.write(t, ".tack/settings.json", `{"permissions":{"allow":["Bash(echo *)","Bash(curl *)"]},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"true"}]}]}}`)
+	if _, stdout, _ := f.run(t, tacktest.NewScriptedProvider(), "n\n/exit\n", "--no-sandbox"); !strings.Contains(stdout, trustQuestion) {
+		t.Fatalf("not asked again after the allow rules changed:\n%s", stdout)
 	}
 }
