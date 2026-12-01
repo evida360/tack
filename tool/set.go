@@ -96,6 +96,17 @@ func (s *Set) LLMSpecs(caps llm.Capabilities) ([]llm.ToolSpec, error) {
 	return out, nil
 }
 
+// Normalize returns input without the null-valued optional properties that the named tool's schema
+// cannot accept (schema.Schema.Normalize). Validate and run the result. An unknown name returns
+// input unchanged.
+func (s *Set) Normalize(name string, input json.RawMessage) json.RawMessage {
+	i, ok := s.index[name]
+	if !ok {
+		return input
+	}
+	return s.compiled[i].Normalize(input)
+}
+
 // Validate checks input against the named tool's original schema. It returns
 // ErrUnknownTool, or nil, or a *schema.ValidationError.
 func (s *Set) Validate(name string, input json.RawMessage) error {

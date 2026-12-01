@@ -41,6 +41,21 @@
      "reasoning": "anthropic_blocks", "cache": "explicit", "minCacheTokens": 4096, "midSystemMessages": false,
      "effortStyle": "none", "noSchemaRefCycles": false, "samplingParams": false},
    "notes": "Conservative fallback for Claude models without their own profile. Unknown prices: cost is not known."},
+  {"id": "anthropicmsg/openrouter-claude-5", "wire": "anthropicmsg", "match": "anthropic/claude-*-5*",
+   "capabilities": {"contextWindow": 1000000, "maxOutputTokens": 128000, "defaultMaxTokens": 16000,
+     "tools": true, "parallelTools": true, "strictTools": false, "vision": true,
+     "reasoning": "anthropic_blocks", "cache": "explicit", "minCacheTokens": 4096, "midSystemMessages": false,
+     "effortStyle": "anthropic", "efforts": ["minimal", "low", "medium", "high", "xhigh", "max"],
+     "noSchemaRefCycles": false, "samplingParams": false},
+   "effortMap": {"minimal": "low"},
+   "notes": "Claude 5.x on OpenRouter's Anthropic-compatible endpoint. Every Claude 5.x family matches (claude-<family>-5, -5.x and -5-x); 4.x ids use dots (claude-opus-4.8) and keep the openrouter-claude fallback, which this profile precedes. Effort: live on 2026-12-01 OpenRouter /api/v1/messages accepted output_config.effort low for anthropic/claude-sonnet-5.5 (HTTP 200) and rejected bogus with 400, listing low, medium, high, xhigh and max. Effort was verified live only for anthropic/claude-sonnet-5.5; the other families list the same supported_parameters (reasoning, reasoning_effort, no temperature), so they share its effort fields. Window and output limit: OpenRouter /api/v1/models on 2026-12-01 lists every 5.x id (claude-sonnet-5 and 5.5, claude-opus-5 and 5.5, claude-haiku-5.5, claude-fable-5, 5.1 and 5.2, and their :batch variants) with context_length 1000000 and max_completion_tokens 128000. Other fields as openrouter-claude."},
+  {"id": "openaichat/openrouter-claude-5", "wire": "openaichat", "match": "anthropic/claude-*-5*",
+   "capabilities": {"contextWindow": 1000000, "maxOutputTokens": 128000, "defaultMaxTokens": 16000,
+     "tools": true, "parallelTools": true, "strictTools": false, "vision": true,
+     "reasoning": "reasoning_details", "cache": "explicit", "minCacheTokens": 4096, "midSystemMessages": false,
+     "effortStyle": "reasoning_object", "efforts": ["low", "medium", "high"],
+     "noSchemaRefCycles": false, "samplingParams": false},
+   "notes": "Claude 5.x on OpenRouter's chat completions endpoint. Every Claude 5.x family matches (claude-<family>-5, -5.x and -5-x); 4.x ids use dots (claude-opus-4.8) and keep the openrouter-claude fallback, which this profile precedes. Effort was verified live only for anthropic/claude-sonnet-5.5; the other families list the same supported_parameters (reasoning, reasoning_effort, no temperature), so they share its effort fields. Window and output limit: OpenRouter /api/v1/models on 2026-12-01 lists every 5.x id (claude-sonnet-5 and 5.5, claude-opus-5 and 5.5, claude-haiku-5.5, claude-fable-5, 5.1 and 5.2, and their :batch variants) with context_length 1000000 and max_completion_tokens 128000. Cost comes from usage.cost, so no pricing is set."},
   {"id": "anthropicmsg/openrouter-claude", "wire": "anthropicmsg", "match": "anthropic/claude-*",
    "capabilities": {"contextWindow": 200000, "maxOutputTokens": 64000, "defaultMaxTokens": 16000,
      "tools": true, "parallelTools": true, "strictTools": false, "vision": true,
@@ -69,5 +84,5 @@
      "noSchemaRefCycles": false, "samplingParams": true},
    "pricing": {"inputPerMTok": 0, "outputPerMTok": 0, "cacheReadPerMTok": 0, "cacheWritePerMTok": 0},
    "effortMap": {"minimal": "false", "low": "true", "medium": "true", "high": "true"},
-   "notes": "Self-hosted Qwen on vLLM, llama.cpp (--jinja) or Ollama. The context window is the server's setting; hosts override it with Registry.With."}
+   "notes": "Self-hosted Qwen on vLLM, llama.cpp (--jinja) or Ollama. The context window is the server's setting; hosts override it with Registry.With. llama.cpp b12276 (live, 2026-12-01) accepts $defs cycles and rejects only a root {\"$ref\":\"#\"} with HTTP 500, which the openaichat llamacpp dialect rewrites into $defs."}
 ]

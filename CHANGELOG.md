@@ -16,6 +16,33 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
 - The `tack` CLI: `doctor`, `run`, `chat`, `eval` (suite v1, 20 scenarios, worst of three, cost cap, JSON and Markdown reports) and `models`, with Persian and English output (E08).
 - `examples/runner-seam` and `examples/callback-seam`: the two host integration shapes (E08).
 
+### Changed (post-implementation review, BLUEPRINT §18.6 A-R01…A-R32)
+- **Providers:**
+  - context-length errors from OpenRouter and llama.cpp are recognised, so compaction runs instead of failing;
+  - status mapping matches across the two wires, and `retry-after-ms` is read;
+  - tool calls that reuse an index stay separate;
+  - up to 3 cache marks per request, and marks are never dropped;
+  - Gemini cache hits are counted as reads;
+  - Claude 5.x on OpenRouter gets its 1M-token window;
+  - llama.cpp gets root `$ref`s rewritten.
+- **Loop:**
+  - compaction keeps room for the answer;
+  - a long Retry-After takes the fallback first;
+  - resumed runs keep their token calibration;
+  - an unknown session id is `agent_invalid_request`;
+  - tool inputs are normalised once (an optional `null` its schema forbids is dropped), while the history keeps the model's bytes.
+- **Tools and schemas:** compact inferred schemas, `tool.InputError`, and deterministic validation messages.
+- **Sessions:** the file store appends without rereading the file, creates sessions crash-safely, and tolerates bad lines in older segments.
+- **CLI and eval:**
+  - every command takes `--help`;
+  - `chat --resume` checks the id first;
+  - eval stops a case at its first failing rep (`--all-reps` runs them all), shows unknown costs as `?`, and reports the multi-turn cache share.
+
+### Measured (review, 2026-12-01)
+- Building tool specs takes 0.13 ms per run instead of 11.7 ms.
+- A file-store append on a long session takes 0.20 ms instead of 30.7 ms.
+- Gemini 3.8 Flash with explicit cache marks costs about half as much when OpenRouter routing prefers `google-ai-studio` (live A/B, docs/review/main.md).
+
 ### Measured (live, 2026-11-29)
 - `tack eval` suite v1, worst of 3: Claude Sonnet 5.5 95%, Gemini 3.8 Flash 85%, self-hosted Qwen 3.8 27B 75%; structured output 100% on Claude and Gemini.
 

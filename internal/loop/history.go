@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/evida360/tack/core"
@@ -64,6 +65,11 @@ func markLast(msgs []llm.Message, i int) {
 func (r *run) appendUser(m llm.Message) *core.Failure {
 	pending := r.reminders
 	r.reminders = nil
+	for i := len(pending) - 1; i > 0; i-- { // identical reminders are kept once (ENGINE-12)
+		if slices.Contains(pending[:i], pending[i]) {
+			pending = slices.Delete(pending, i, i+1)
+		}
+	}
 	if r.profile.Caps.MidSystemMessages {
 		if f := r.appendMessage(m, "", "", nil); f != nil || len(pending) == 0 {
 			return f

@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/evida360/tack/session"
@@ -73,38 +74,65 @@ func (s *Store) dir(id string) (string, error) {
 	return filepath.Join(s.root, id), nil
 }
 
-// Create stores a new empty session; ErrExists if the id is taken.
+// Create stores a new empty session; ErrExists if the id is taken. The session is built in a
+// .tmp-<id>-<random> directory, synced and renamed into place, so a crash never leaves a
+// half-made session that blocks its id (TOOLS-STATE-5); List ignores the temporary names.
 func (s *Store) Create(_ context.Context, meta session.Meta) (err error) {
 	dir, err := s.dir(meta.ID)
 	if err != nil {
 		return err
 	}
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("create %q: %w", meta.ID, session.ErrExists)
-		}
-		return fmt.Errorf("create %q: %w", meta.ID, err)
-	}
-	defer func() {
-		if err != nil {
-			_ = os.RemoveAll(dir)
-		}
-	}()
-	if err := s.writeFile(filepath.Join(dir, entriesFile), nil); err != nil {
+	exists := fmt.Errorf("create %q: %w", meta.ID, session.ErrExists)
+	if _, err := os.Stat(dir); err == nil {
+		return exists
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("create %q: %w", meta.ID, err)
 	}
 	doc, err := json.Marshal(metaDoc{Format: formatVersion, Meta: meta})
 	if err != nil {
 		return fmt.Errorf("create %q: encode meta: %w", meta.ID, err)
 	}
-	tmp := filepath.Join(dir, metaFile+".tmp")
-	if err := s.writeFile(tmp, doc); err != nil {
+	tmp, err := os.MkdirTemp(s.root, ".tmp-"+meta.ID+"-")
+	if err != nil {
 		return fmt.Errorf("create %q: %w", meta.ID, err)
 	}
-	if err := os.Rename(tmp, filepath.Join(dir, metaFile)); err != nil {
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
+	if err := s.writeFile(filepath.Join(tmp, entriesFile), nil); err != nil {
+		return fmt.Errorf("create %q: %w", meta.ID, err)
+	}
+	if err := s.writeFile(filepath.Join(tmp, metaFile), doc); err != nil {
+		return fmt.Errorf("create %q: %w", meta.ID, err)
+	}
+	if err := s.syncDir(tmp); err != nil {
+		return fmt.Errorf("create %q: %w", meta.ID, err)
+	}
+	// A session directory is never empty, so the rename fails if another Create won the race.
+	if err := os.Rename(tmp, dir); err != nil {
+		if errors.Is(err, fs.ErrExist) || errors.Is(err, syscall.ENOTEMPTY) {
+			return exists
+		}
+		return fmt.Errorf("create %q: %w", meta.ID, err)
+	}
+	if err := s.syncDir(s.root); err != nil {
 		return fmt.Errorf("create %q: %w", meta.ID, err)
 	}
 	return nil
+}
+
+// syncDir fsyncs a directory, so that the names created in it survive a crash; WithoutSync skips it.
+func (s *Store) syncDir(path string) error {
+	if s.opts.noSync {
+		return nil
+	}
+	d, err := os.Open(path) //nolint:gosec // path is the root or a directory made under it [TOOLS-STATE-5]
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
 }
 
 func (s *Store) writeFile(path string, data []byte) error {
@@ -134,7 +162,7 @@ func (s *Store) Load(_ context.Context, id string) (session.Snapshot, error) {
 	if err != nil {
 		return session.Snapshot{}, err
 	}
-	data, err := io.ReadAll(f)
+	data, err := readAll(f)
 	if cerr := closeLocked(f); err == nil {
 		err = cerr
 	}
@@ -143,25 +171,40 @@ func (s *Store) Load(_ context.Context, id string) (session.Snapshot, error) {
 	}
 	data = data[:completeLen(data)]
 	snap := session.Snapshot{Meta: meta, NextSeq: int64(bytes.Count(data, []byte("\n"))) + 1}
-	var all []session.Entry
-	lines := bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))
-	if len(data) == 0 {
-		lines = nil
-	}
-	for i, line := range lines {
+	// Segments only grow, so the last segment is at the end of the file. Lines are decoded from the
+	// end back to its segment_start, or to a line of another segment; earlier segments are never
+	// decoded, so a bad old line cannot break the session (TOOLS-STATE-7).
+	for end := len(data) - 1; end >= 0; {
+		start := bytes.LastIndexByte(data[:end], '\n') + 1
 		var e session.Entry
-		if err := json.Unmarshal(line, &e); err != nil {
-			return session.Snapshot{}, fmt.Errorf("load %q: line %d: %w: %w", id, i+1, err, session.ErrInvalid)
+		if err := json.Unmarshal(data[start:end], &e); err != nil {
+			line := bytes.Count(data[:start], []byte("\n")) + 1
+			return session.Snapshot{}, fmt.Errorf("load %q: line %d: %w: %w", id, line, err, session.ErrInvalid)
 		}
-		snap.Segment = max(snap.Segment, e.Segment)
-		all = append(all, e)
-	}
-	for _, e := range all {
-		if e.Segment == snap.Segment {
-			snap.Entries = append(snap.Entries, e)
+		if len(snap.Entries) == 0 {
+			snap.Segment = e.Segment
+		} else if e.Segment != snap.Segment {
+			break
 		}
+		snap.Entries = append(snap.Entries, e)
+		if e.Kind == session.KindSegmentStart {
+			break
+		}
+		end = start - 1
 	}
+	slices.Reverse(snap.Entries)
 	return snap, nil
+}
+
+// readAll reads f into a buffer of its size (io.ReadAll would grow one step by step).
+func readAll(f *os.File) ([]byte, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, fi.Size()+bytes.MinRead))
+	_, err = buf.ReadFrom(f)
+	return buf.Bytes(), err
 }
 
 func readMeta(dir, id string) (session.Meta, error) {
@@ -231,21 +274,27 @@ func (s *Store) Append(_ context.Context, id string, expectedNextSeq int64, entr
 		return err
 	}
 	defer func() { err = errors.Join(err, closeLocked(f)) }()
-	data, err := io.ReadAll(f)
+	fi, err := f.Stat()
 	if err != nil {
 		return fmt.Errorf("append %q: %w", id, err)
 	}
-	good := completeLen(data)
-	if next := int64(bytes.Count(data[:good], []byte("\n"))) + 1; next != expectedNextSeq {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Nlink == 0 { // a Delete ran while we waited for the lock
+		return fmt.Errorf("append %q: %w", id, session.ErrNotFound)
+	}
+	good, next, err := tail(f, fi.Size())
+	if err != nil {
+		return fmt.Errorf("append %q: %w", id, err)
+	}
+	if next != expectedNextSeq {
 		return fmt.Errorf("append %q: next seq is %d, caller expected %d: %w", id, next, expectedNextSeq, session.ErrConflict)
 	}
-	if good < len(data) {
-		if err := f.Truncate(int64(good)); err != nil {
+	if good < fi.Size() {
+		if err := f.Truncate(good); err != nil {
 			return fmt.Errorf("append %q: truncate torn line: %w", id, err)
 		}
 	}
-	if _, err := f.WriteAt(buf.Bytes(), int64(good)); err != nil {
-		_ = f.Truncate(int64(good))
+	if _, err := f.WriteAt(buf.Bytes(), good); err != nil {
+		_ = f.Truncate(good)
 		return fmt.Errorf("append %q: %w", id, err)
 	}
 	if !s.opts.noSync {
@@ -256,7 +305,48 @@ func (s *Store) Append(_ context.Context, id string, expectedNextSeq int64, entr
 	return nil
 }
 
-// Delete removes the session; ErrNotFound if absent.
+// tailWindow is how much of the end of entries.jsonl Append reads first.
+const tailWindow = 64 << 10
+
+// tail returns the length of the file's complete lines and the Seq after the last of them,
+// reading only the end of the file: tailWindow bytes, doubled until they hold the whole last line
+// (TOOLS-STATE-2). Seqs are gap-free from 1, so that Seq is the line count plus one; if the last
+// line cannot be decoded, the lines are counted instead.
+func tail(f *os.File, size int64) (good, next int64, err error) {
+	for window := int64(tailWindow); ; window *= 2 {
+		start := max(0, size-window)
+		buf := make([]byte, size-start)
+		if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
+			return 0, 0, err
+		}
+		nl := bytes.LastIndexByte(buf, '\n')
+		prev := -1
+		if nl >= 0 {
+			prev = bytes.LastIndexByte(buf[:nl], '\n')
+		}
+		switch {
+		case nl < 0 && start == 0: // nothing but a torn line
+			return 0, 1, nil
+		case nl < 0 || (prev < 0 && start > 0): // the last line starts before the window
+			continue
+		}
+		good = start + int64(nl) + 1
+		var last struct {
+			Seq int64 `json:"seq"`
+		}
+		if json.Unmarshal(buf[prev+1:nl], &last) == nil && last.Seq > 0 {
+			return good, last.Seq + 1, nil
+		}
+		all := make([]byte, good)
+		if _, err := f.ReadAt(all, 0); err != nil && !errors.Is(err, io.EOF) {
+			return 0, 0, err
+		}
+		return good, int64(bytes.Count(all, []byte("\n"))) + 1, nil
+	}
+}
+
+// Delete removes the session; ErrNotFound if absent. It holds the session's lock, so it waits for
+// an Append in progress, and an Append that was waiting finds the session gone (MAIN-N11).
 func (s *Store) Delete(_ context.Context, id string) error {
 	dir, err := s.dir(id)
 	if err != nil {
@@ -268,7 +358,12 @@ func (s *Store) Delete(_ context.Context, id string) error {
 		}
 		return fmt.Errorf("delete %q: %w", id, err)
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	f, err := openEntries(dir, id, os.O_RDONLY, syscall.LOCK_EX)
+	if err != nil {
+		return fmt.Errorf("delete %q: %w", id, err)
+	}
+	err = os.RemoveAll(dir)
+	if err = errors.Join(err, closeLocked(f)); err != nil {
 		return fmt.Errorf("delete %q: %w", id, err)
 	}
 	return nil

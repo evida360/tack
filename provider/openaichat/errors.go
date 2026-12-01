@@ -15,6 +15,27 @@ import (
 type wireError struct {
 	Code    json.RawMessage `json:"code"`
 	Message string          `json:"message"`
+	Type    json.RawMessage `json:"type"`
+	// Metadata.Raw is the upstream provider's error behind OpenRouter's "Provider returned error":
+	// a string or an object.
+	Metadata struct {
+		Raw json.RawMessage `json:"raw"`
+	} `json:"metadata"`
+}
+
+// classifyText is the text classifyStatus searches: the message, OpenRouter's metadata.raw and
+// the string code and type (MAIN-N1). It is never logged or returned.
+func (e wireError) classifyText() string {
+	parts := []string{e.Message}
+	for _, raw := range []json.RawMessage{e.Metadata.Raw, e.Code, e.Type} {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			parts = append(parts, s)
+		} else if len(raw) > 0 && raw[0] == '{' {
+			parts = append(parts, string(raw))
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // numericCode returns the error's code when it is a JSON number.
@@ -26,14 +47,29 @@ func (e wireError) numericCode() (int, bool) {
 	return n, true
 }
 
-// contextLengthPhrases are the lower-case message fragments that mark an overlong prompt.
+// contextLengthPhrases are the lower-case message fragments and error codes that mark an overlong
+// prompt.
 func contextLengthPhrases() []string {
-	return []string{"context length", "maximum context", "too many tokens", "prompt is too long"}
+	return []string{
+		"context length", "maximum context", "too many tokens", "prompt is too long", "context size",
+		"maximum number of tokens", "context_length_exceeded", "exceed_context_size_error",
+	}
 }
 
-// classifyStatus maps an HTTP status, or a numeric error code in a body, to an error code. msg is
-// the provider's message, consulted for 400 and 422.
-func classifyStatus(status int, msg string) llm.ErrorCode {
+// contextTooLong reports whether text names an overlong prompt.
+func contextTooLong(text string) bool {
+	lower := strings.ToLower(text)
+	for _, phrase := range contextLengthPhrases() {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// classifyStatus maps an HTTP status, or a numeric error code in a body, to an error code. text is
+// the error's classifyText, consulted for 400 and 422.
+func classifyStatus(status int, text string) llm.ErrorCode {
 	switch status {
 	case 401, 402, 403:
 		return llm.ErrAuth
@@ -44,11 +80,8 @@ func classifyStatus(status int, msg string) llm.ErrorCode {
 	case 413:
 		return llm.ErrContextTooLong
 	case 400, 422:
-		lower := strings.ToLower(msg)
-		for _, phrase := range contextLengthPhrases() {
-			if strings.Contains(lower, phrase) {
-				return llm.ErrContextTooLong
-			}
+		if contextTooLong(text) {
+			return llm.ErrContextTooLong
 		}
 		return llm.ErrInvalidRequest
 	case 429:
@@ -79,30 +112,70 @@ func (p *Provider) newError(code llm.ErrorCode, status int, msg string, partial 
 }
 
 // bodyError maps the error object found in a response body or stream chunk. A numeric code is
-// treated as an HTTP status; any other code is a server error.
+// treated as an HTTP status; any other code is a server error, unless the error names an
+// overlong prompt.
 func (p *Provider) bodyError(e wireError, partial bool) *llm.Error {
 	msg := e.Message
 	if msg == "" {
 		msg = "provider returned an error object"
 	}
 	if n, ok := e.numericCode(); ok {
-		return p.newError(classifyStatus(n, msg), n, msg, partial, nil)
+		code := classifyStatus(n, e.classifyText())
+		if p.schemaError(n, msg) {
+			code = llm.ErrInvalidRequest
+		}
+		return p.newError(code, n, msg, partial, nil)
+	}
+	if contextTooLong(e.classifyText()) {
+		return p.newError(llm.ErrContextTooLong, 0, msg, partial, nil)
 	}
 	return p.newError(llm.ErrServer, 0, msg, partial, nil)
 }
 
 // statusError maps a non-2xx response. body is the (truncated) response body.
 func (p *Provider) statusError(resp *http.Response, body []byte) *llm.Error {
-	msg := http.StatusText(resp.StatusCode)
+	msg, text := http.StatusText(resp.StatusCode), ""
 	var parsed struct {
 		Error wireError `json:"error"`
 	}
-	if json.Unmarshal(body, &parsed) == nil && parsed.Error.Message != "" {
-		msg = parsed.Error.Message
+	if json.Unmarshal(body, &parsed) == nil {
+		if parsed.Error.Message != "" {
+			msg = parsed.Error.Message
+		}
+		text = parsed.Error.classifyText()
 	}
-	e := p.newError(classifyStatus(resp.StatusCode, msg), resp.StatusCode, msg, false, nil)
-	e.RetryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), p.cfg.Now())
+	code := classifyStatus(resp.StatusCode, msg+" "+text)
+	if p.schemaError(resp.StatusCode, msg) {
+		code = llm.ErrInvalidRequest
+	}
+	e := p.newError(code, resp.StatusCode, msg, false, nil)
+	e.RetryAfter = retryAfter(resp.Header, p.cfg.Now())
 	return e
+}
+
+// schemaError reports a llama.cpp HTTP 500 about a tool schema it cannot convert to a grammar:
+// the request is invalid, and retrying cannot help (M-C20).
+func (p *Provider) schemaError(status int, msg string) bool {
+	return p.cfg.Dialect == DialectLlamaCpp && status == http.StatusInternalServerError && strings.HasPrefix(msg, "JSON schema error")
+}
+
+// retryAfter reads the wait a response asks for: retry-after-ms (milliseconds) when it holds a
+// positive number, otherwise Retry-After (MAIN-N9).
+func retryAfter(h http.Header, now time.Time) time.Duration {
+	if d := parseRetryAfterMs(h.Get("Retry-After-Ms")); d > 0 {
+		return d
+	}
+	return parseRetryAfter(h.Get("Retry-After"), now)
+}
+
+// parseRetryAfterMs reads a retry-after-ms value, which may have a fraction. Invalid, negative and
+// overlarge values give 0.
+func parseRetryAfterMs(value string) time.Duration {
+	ms, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil || !(ms > 0) || ms > float64(math.MaxInt64/int64(time.Millisecond)) {
+		return 0
+	}
+	return time.Duration(ms * float64(time.Millisecond))
 }
 
 // parseRetryAfter reads a Retry-After value given in seconds or as an HTTP date, the date

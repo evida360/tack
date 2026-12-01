@@ -32,11 +32,12 @@ func (r *run) submitTool() (tool.Tool, bool) {
 // tool_result block. An invalid submit consumes one retry; the turn fails the run once none is left.
 func (r *run) handleSubmit(use llm.ToolUse) llm.Block {
 	name := r.cfg.SubmitToolName
-	if err := r.tools.Validate(name, use.Input); err != nil {
+	input := r.tools.Normalize(name, use.Input) // the validated bytes are the output bytes
+	if err := r.tools.Validate(name, input); err != nil {
 		r.submitRetries--
 		return errorResult(use.ID, fmt.Sprintf(TextSubmitInvalid, err.Error(), name))
 	}
-	r.output = bytes.Clone(use.Input)
+	r.output = bytes.Clone(input)
 	return resultBlock(use.ID, tool.TextResult(TextSubmitAccepted))
 }
 

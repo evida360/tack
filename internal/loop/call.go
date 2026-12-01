@@ -45,10 +45,13 @@ func (r *run) call(req llm.Request, compact func(reason string) *core.Failure) (
 			}
 			compacted = true
 		case e.Retryable() && attempts < r.cfg.Retry.MaxAttempts:
-			if f := r.backoff(attempts, e); f != nil {
+			fellBack, f := r.backoff(attempts, e)
+			if f != nil {
 				return llm.Response{}, f
 			}
-			continue
+			if !fellBack {
+				continue
+			}
 		case e.Retryable() && r.fallBack(func(fb core.Fallback) bool { return fb.OnUnavailable }, string(e.Code)):
 		default:
 			return llm.Response{}, r.failureFor(e)
@@ -84,17 +87,24 @@ func (r *run) attempt(req llm.Request) (llm.Response, *llm.Error) {
 }
 
 // backoff waits before the attempt after attempt n failed with e. The wait is full jitter up to
-// min(MaxDelay, BaseDelay·2^(n−1)), raised to e.RetryAfter. A wait that would pass the run's
-// deadline fails at once with e's failure (EC-TIME-02); an interrupted wait ends the run.
-func (r *run) backoff(n int, e *llm.Error) *core.Failure {
+// min(MaxDelay, BaseDelay·2^(n−1)), raised to e.RetryAfter. A wait above MaxDelay or past the
+// run's deadline first takes the next OnUnavailable fallback, without waiting, and reports
+// fellBack (MAIN-N3). Otherwise a wait past the deadline fails at once with e's failure
+// (EC-TIME-02); an interrupted wait ends the run.
+func (r *run) backoff(n int, e *llm.Error) (fellBack bool, f *core.Failure) {
 	ceiling := r.cfg.Retry.BaseDelay
 	for i := 1; i < n && ceiling < r.cfg.Retry.MaxDelay; i++ {
 		ceiling *= 2
 	}
 	delay := max(time.Duration(r.e.jitter()*float64(min(ceiling, r.cfg.Retry.MaxDelay))), e.RetryAfter)
 	// The deadline comes from context.WithTimeout, so it is compared with the same wall clock.
-	if deadline, ok := r.ctx.Deadline(); ok && clock.Real().Add(delay).After(deadline) {
-		return r.failureFor(e)
+	deadline, ok := r.ctx.Deadline()
+	pastDeadline := ok && clock.Real().Add(delay).After(deadline)
+	if (pastDeadline || delay > r.cfg.Retry.MaxDelay) && r.fallBack(func(fb core.Fallback) bool { return fb.OnUnavailable }, string(e.Code)) {
+		return true, nil
+	}
+	if pastDeadline {
+		return false, r.failureFor(e)
 	}
 	r.em.send(coreEvent(core.EventRetry, r.turns, func(ev *core.Event) {
 		ev.Attempt, ev.Delay, ev.Reason = n+1, delay, string(e.Code)
@@ -102,14 +112,16 @@ func (r *run) backoff(n int, e *llm.Error) *core.Failure {
 	r.cfg.Logger.Warn("tack.model.retry", "run_id", r.id, "provider", r.provider.Name(), "model", r.model,
 		"attempt", n+1, "delay_ms", delay.Milliseconds(), "code", string(e.Code))
 	if err := r.e.sleep(r.ctx, delay); err != nil {
-		return r.contextFailure()
+		return false, r.contextFailure()
 	}
-	return nil
+	return false, nil
 }
 
 // fallBack switches the run to the next fallback that want accepts, taking fallbacks in config
 // order and never going back (fallbacksUsed is the position after the last one taken). It updates
-// the provider, model and profile, logs tack.model.fallback and emits retry{Reason: fallback}.
+// the provider, model and profile, and the specs and binding when the new profile's
+// NoSchemaRefCycles differs (a fallback whose specs cannot be built is skipped); StrictTools needs
+// no rebuild, as providers apply it. It logs tack.model.fallback and emits retry{Reason: fallback}.
 // It reports false when none is left.
 func (r *run) fallBack(want func(core.Fallback) bool, reason string) bool {
 	for i := r.fallbacksUsed; i < len(r.cfg.Fallbacks); i++ {
@@ -117,8 +129,16 @@ func (r *run) fallBack(want func(core.Fallback) bool, reason string) bool {
 		if !want(fb) {
 			continue
 		}
-		r.provider, r.model, r.fallbacksUsed = fb.Provider, fb.Model, i+1
-		r.profile = r.e.profiles.Lookup(llm.KindOf(fb.Provider), fb.Model)
+		profile := r.e.profiles.Lookup(llm.KindOf(fb.Provider), fb.Model)
+		if refIndex(profile.Caps) != refIndex(r.profile.Caps) {
+			// The fallback needs other schemas: rebuild the specs and the binding (ENGINE-4).
+			specs, err := r.specsFor(profile.Caps)
+			if err != nil {
+				continue
+			}
+			r.specs, r.binding = specs, llm.BindingHash(r.cfg.System, specs)
+		}
+		r.provider, r.model, r.profile, r.fallbacksUsed = fb.Provider, fb.Model, profile, i+1
 		r.cfg.Logger.Warn("tack.model.fallback", "run_id", r.id, "provider", fb.Provider.Name(), "model", fb.Model, "reason", reason)
 		r.em.send(coreEvent(core.EventRetry, r.turns, func(ev *core.Event) { ev.Attempt, ev.Reason = 1, "fallback" }))
 		return true

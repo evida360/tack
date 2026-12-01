@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -126,6 +127,33 @@ func TestStream_ReusesConnectionAfterDone(t *testing.T) {
 	}
 	if n := conns.Load(); n != 1 {
 		t.Fatalf("%d connections for 5 calls, want 1", n)
+	}
+}
+
+func TestStream_DrainIsBoundedByTime(t *testing.T) {
+	// M-P14: a server that keeps the body open after [DONE] does not hold Stream back
+	release := make(chan struct{})
+	p := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w, sseBody(t, "text.sse")+"\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}, nil)
+	t.Cleanup(func() { close(release) })
+	done := make(chan error, 1)
+	go func() {
+		_, err := stream(t, p, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Stream = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stream still blocked on the open body after 5 s")
 	}
 }
 

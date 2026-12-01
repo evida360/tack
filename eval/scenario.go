@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"github.com/evida360/tack/llm"
@@ -114,6 +116,30 @@ func Load(path string) ([]Scenario, error) {
 	return out, nil
 }
 
+// response returns the text of the response whose key is the same JSON value as input: key order,
+// spacing, string escapes and number spelling do not matter. Keys are tried in sorted order. An
+// input that is not valid JSON matches only a key with the same text.
+func (d ToolDef) response(input json.RawMessage) (string, bool) {
+	var want any
+	decoded := json.Unmarshal(input, &want) == nil
+	for _, key := range slices.Sorted(maps.Keys(d.Responses)) {
+		if key == "*" {
+			continue
+		}
+		if !decoded {
+			if key == string(input) {
+				return d.Responses[key], true
+			}
+			continue
+		}
+		var got any
+		if json.Unmarshal([]byte(key), &got) == nil && reflect.DeepEqual(got, want) {
+			return d.Responses[key], true
+		}
+	}
+	return "", false
+}
+
 // BuildTools returns the scenario's fake tools.
 func (s Scenario) BuildTools() ([]tool.Tool, error) {
 	tools := make([]tool.Tool, 0, len(s.Tools))
@@ -126,9 +152,7 @@ func (s Scenario) BuildTools() ([]tool.Tool, error) {
 			Name: d.Name, Description: d.Description, InputSchema: schema,
 			Annotations: tool.Annotations{ReadOnly: true, ConcurrencySafe: d.ConcurrencySafe},
 		}, func(_ context.Context, call tool.Call) (tool.Result, error) {
-			var compact bytes.Buffer
-			_ = json.Compact(&compact, call.Input) // the loop has validated the input; invalid JSON just misses the exact match
-			if text, ok := d.Responses[compact.String()]; ok {
+			if text, ok := d.response(call.Input); ok {
 				return tool.TextResult(text), nil
 			}
 			if text, ok := d.Responses["*"]; ok {

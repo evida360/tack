@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -345,13 +346,13 @@ func TestSession_ConflictMapsBusy(t *testing.T) {
 			t.Errorf("entries = %v, want run_end with agent_failed at Seq 4", entryLines(entries))
 		}
 
-		// A session that cannot be loaded fails the same way and leaves no lock behind.
+		// An unknown session fails agent_invalid_request (MAIN-N7) and leaves no lock behind.
 		for range 2 {
 			unknown := userText("hello")
 			unknown.SessionID = "nope"
-			if _, err := e.Run(t.Context(), unknown, nil); core.FailureOf(err) == nil || core.FailureOf(err).Code != core.FailInternal ||
+			if _, err := e.Run(t.Context(), unknown, nil); core.FailureOf(err) == nil || core.FailureOf(err).Code != core.FailInvalidRequest ||
 				!errors.Is(err, session.ErrNotFound) {
-				t.Errorf("Run() on an unknown session error = %v, want agent_failed wrapping session.ErrNotFound", err)
+				t.Errorf("Run() on an unknown session error = %v, want agent_invalid_request wrapping session.ErrNotFound", err)
 			}
 		}
 	})
@@ -587,5 +588,39 @@ func TestSession_ExactToolCallBytesAcrossResume(t *testing.T) {
 				t.Errorf("tool input sent %s in the first run and %s after resume, want %s both times", before, after, want)
 			}
 		})
+	}
+}
+
+func TestSession_UnknownIDIsInvalidRequest(t *testing.T) {
+	// MAIN-N7: a session ID the store does not know is the caller's mistake, not an internal error.
+	p := tacktest.NewScriptedProvider(tacktest.TextStep("unused"))
+	cfg := config(p)
+	cfg.Store = memstore.New()
+	req := userText("go")
+	req.SessionID = "no-such-session"
+	_, _, err := runOnce(t, cfg, req)
+	if f := core.FailureOf(err); f == nil || f.Code != core.FailInvalidRequest || !errors.Is(err, session.ErrNotFound) || len(p.Requests()) != 0 {
+		t.Errorf("Run() error = %v, requests %d; want agent_invalid_request wrapping ErrNotFound, and no call", err, len(p.Requests()))
+	}
+}
+
+func TestSession_ResumeSeedsCalibration(t *testing.T) {
+	// ENGINE-7: the first compaction check after a resume is anchored to the input tokens the last
+	// stored call reported. The provider counted 1,650 tokens for a request estimated far lower,
+	// so the resumed request is over the threshold of 1,600 (window 2,000) and is compacted.
+	answer := tacktest.TextStep("ok")
+	answer.Response.Usage = llm.Usage{InputTokens: 1650, OutputTokens: 5, Calls: 1}
+	p := tacktest.NewScriptedProvider(answer, tacktest.TextStep("خلاصه"), tacktest.TextStep("ادامه"))
+	cfg := windowConfig(t, p, 2000)
+	cfg.Store = memstore.New()
+	out, _, err := runOnce(t, cfg, userText("سلام"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed := userText("go on")
+	resumed.SessionID = out.SessionID
+	_, events, err := runOnce(t, cfg, resumed)
+	if err != nil || !slices.Contains(eventTypes(events), core.EventCompacted) || len(p.Requests()) != 3 {
+		t.Errorf("resumed Run() events %v, requests %d, %v; want a compaction before the answer", eventTypes(events), len(p.Requests()), err)
 	}
 }

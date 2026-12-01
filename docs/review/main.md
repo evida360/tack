@@ -210,10 +210,11 @@ Each task names its acceptance test. A task marked "A-Rnn" changes specified beh
   - On openaichat, a marked block with empty text moves the mark to the last non-empty part of that request, and an assistant message ending in `tool_use` keeps its mark.
   - Golden tests.
   - Owned: `provider/openaichat/request.go`, `provider/openaichat/dialects_test.go`, `provider/openaichat/testdata/requests/**`.
-- **M-C14 — Seed the estimate calibration on resume (ENGINE-7).**
+- **M-C14 — Seed the estimate calibration on resume (ENGINE-7), and map a missing session (MAIN-N7, loop part).**
   - `loadSession` seeds `lastInputTokens` and `lastEstimate` from the last stored assistant usage.
-  - Test: the first compaction check after a resume uses the calibrated estimate.
-  - Owned: `internal/loop/session.go`, `internal/loop/compact.go`, `internal/loop/compact_test.go`.
+  - `storeFailure` maps `session.ErrNotFound` to `agent_invalid_request`.
+  - Tests: the first compaction check after a resume uses the calibrated estimate; an unknown session ID fails `agent_invalid_request`.
+  - Owned: `internal/loop/session.go`, `internal/loop/session_test.go`, `internal/loop/compact.go`, `internal/loop/compact_test.go`.
 - **M-C15 — Build the base tool set once per Engine (TOOLS-STATE-6).**
   - Build the base `tool.Set` and its LLM specs once in `loop.New`, one per NoSchemaRefCycles value. Each run uses `base.With(req.Tools…, submit)`.
   - Add tools to the loop benchmarks, with numbers before and after.
@@ -226,6 +227,11 @@ Each task names its acceptance test. A task marked "A-Rnn" changes specified beh
   - Wrap the transport so that a 2xx response that is not `text/event-stream` has its error object (at most 64 KiB) mapped through the 2xx table.
   - httptest tests for a JSON 200 error body and for SSE without `event:` lines.
   - Owned: `provider/anthropicmsg/config.go`, `provider/anthropicmsg/errors.go`, `provider/anthropicmsg/stream.go`, tests.
+- **M-C19 — Hook context deduplication and a single request build (ENGINE-12, ENGINE-13).**
+  - Identical pending reminders added in one append are kept once.
+  - The request is built once per turn.
+  - Add a long-history benchmark.
+  - Owned: `internal/loop/history.go`, `internal/loop/turn.go`, `internal/loop/compact.go`, `internal/loop/call.go`, `internal/loop/bench_test.go`, and their tests. Do this task after M-C15, which also edits `bench_test.go`.
 - **M-C18 — Filestore at scale and after crashes (TOOLS-STATE-2, 5, 7; MAIN-N11 store part).**
   - Append reads only the tail.
   - Create builds the session in a `.tmp-` directory, fsyncs it and renames it into place.
@@ -246,10 +252,9 @@ Each task names its acceptance test. A task marked "A-Rnn" changes specified beh
 - **M-P17 — No host text in `tack.hook.error` (MAIN-N5).**
   - Log a fixed `reason`; the error goes to the host through OnError only.
   - Owned: `internal/loop/hooks.go`, `internal/loop/hooks_test.go`.
-- **M-P18 — Unknown `--resume` id (MAIN-N7).**
-  - chat checks the session first and fails with CP-SCR09-3 and exit 2.
-  - `storeFailure` maps `ErrNotFound` to `agent_invalid_request`.
-  - Owned: `internal/cli/chat.go`, `internal/cli/chat_test.go`, `internal/loop/session.go` (the mapping only), `internal/loop/session_test.go`.
+- **M-P18 — Unknown `--resume` id (MAIN-N7, CLI part).**
+  - chat checks the session first and fails with CP-SCR09-3 and exit 2. The loop part is in M-C14.
+  - Owned: `internal/cli/chat.go`, `internal/cli/chat_test.go`.
 - **M-P19 — One bad meta.json does not break List (MAIN-N8).** Owned: `session/filestore/list.go`, `session/filestore/list_test.go`.
 - **M-P20 — Correct cache-read share and eval markers (SURFACE-9, part of SURFACE-8).**
   - Compute M-4.1 over multi-turn reps on explicit-cache profiles, and report the first-rep share separately.
@@ -273,7 +278,22 @@ Each task names its acceptance test. A task marked "A-Rnn" changes specified beh
   - Fork sets a new `CreatedAt`.
   - A UTF-8 BOM before front matter is accepted.
   - Owned: `internal/loop/budget.go`, `session/fork.go`, `internal/frontmatter/frontmatter.go`, and their tests.
-- **M-P26 — Hook context deduplication and a single request build (ENGINE-12, ENGINE-13).** Owned: `internal/loop/history.go` (dedupe only), `internal/loop/turn.go`, `internal/loop/bench_test.go`.
+
+### Queued for the next platform batch
+- **M-P27 — Claude 5.x limits on OpenRouter (MAIN-N14, from the verifier's live check of the public models list).**
+  - Add profiles for `anthropic/claude-*-5*` (Sonnet, Opus and Haiku 5.x) on both wires, with a 1,000,000-token window and 128,000 maximum output. Keep the 200,000 fallback for older `anthropic/claude-*` models.
+  - Add a models test that `anthropic/claude-sonnet-5.5` resolves to the new profile.
+  - Owned: `models/profiles.json`, `models/models_test.go`.
+
+- **M-P29 — Recursive schemas on self-hosted servers.**
+  - Extend `schema.RelaxRefCycles` to replace root `#` references (and any cycle without `$defs`) with a plain object.
+  - Set `noSchemaRefCycles: true` on `selfhosted/qwen`.
+  - Test with the exact `structured-recursive-tree` schema from testdata/eval/v1/structured.jsonl.
+  - Owned: `schema/relax.go`, `schema/schema_test.go`, `schema/testdata/**`, `models/profiles.json`, `models/models_test.go`.
+- **M-C20 (core) — A schema error on llama.cpp is not retryable.**
+  - On the llamacpp dialect, an HTTP 500 whose message starts with "JSON schema error" maps to invalid_request, so tack does not retry it 3 times.
+  - Test with the captured body.
+  - Owned: `provider/openaichat/errors.go`, `provider/openaichat/errors_test.go`.
 
 ### Waiting for the owner
 - **GATE-4:** add live provider smoke tests to the nightly job (each run spends a little).
@@ -284,10 +304,88 @@ Each task names its acceptance test. A task marked "A-Rnn" changes specified beh
 - **PROVIDERS-10:** byte-level replay check in C.12 (CCR).
 - **PROVIDERS-9 and ENGINE-11:** live checks, run by the coordinator within the owner's budget.
 
-## Live checks (owner budget: $6 on OpenRouter for this review, counted from 2026-11-30, plus the local model)
-| Date | Check | Spend |
-|---|---|---|
-| — | — | $0.00 |
+## Round 2 result (2026-12-01)
+- **Verdict (tack-verifier):** 29 of 30 tasks pass. M-P27 is incomplete: only `anthropic/claude-sonnet-5?5*` matches (MAIN-N17).
+- **Gate:**
+  - Mac: gofmt, golangci-lint, tidy, govulncheck and gitleaks are clean.
+  - Helper VM: the race suite is green; coverage 88.9%.
+- **Measured (helper VM):**
+  - tool specs per run: 11.7 ms → 0.13 ms;
+  - filestore Append on a long session: 30.7 ms → 0.20 ms; Load: 223 ms → 25 ms;
+  - a turn over a long history: 270 µs → 209 µs.
+- **New findings:**
+  - **MAIN-N15 (S3, QUALITY):** after M-P22, `schema.Infer` advertises and validates with the compact schema. A typed tool now rejects `null` for an optional field, which models often send and encoding/json accepts. Each rejection costs a corrective turn.
+  - **MAIN-N16 (S3, QUALITY):** M-P29 flattens every cyclic `$ref` for all `noSchemaRefCycles` profiles, so Gemini loses the recursive structure it handled at M1. A live probe shows that llama.cpp accepts `$defs` cycles and rejects only the root `#`.
+  - **MAIN-N17 (S4, GAP):** the M-P27 profiles match Sonnet only.
+  - **S4, TEST:** the `Nlink == 0` branch of filestore Append (M-C18) has no test.
+- **Amendments:** A-R10 onward in BLUEPRINT §18.6.
+
+## Round 3 tasks
+### tack-core (opus / high), in this order
+- **M-C21 — Root `#` references on llama.cpp (MAIN-N16).**
+  - Revert M-P29's schema part to dac5e20, so Gemini gets its M1 schemas again. Set `selfhosted/qwen` back to `noSchemaRefCycles: false`.
+  - On the llamacpp dialect only, rewrite each root `{"$ref":"#"}` to `#/$defs/<free name>`, holding a copy of the root. A schema with no root reference is sent byte for byte.
+  - Owned: `schema/relax.go`, `schema/schema_test.go`, `schema/testdata/**`, `models/**`, `provider/openaichat/**`.
+- **M-C22 — Claude 5.x profiles for every family (MAIN-N17).**
+  - Take each family's limits from the public model list, and match every 5.x id on both wires.
+  - Add one models test per family.
+  - Owned: `models/profiles.json`, `models/models_test.go`.
+- **M-C23 — Test Append after an unlink (the M-C18 gap).** Owned: `session/filestore/filestore_test.go`.
+
+### tack-platform (sonnet / medium), in this order
+- **M-P30 — Typed tools accept `null` for optional fields (MAIN-N15).**
+  - The advertised schema stays compact.
+  - Validation accepts `null` for every optional property at any depth. A required property still rejects it.
+  - Owned: `schema/schema.go`, `schema/nullable_test.go`, `tool/typed.go`, `tool/typed_test.go`.
+- **GATE-2 — PROGRESS.md made true:**
+  - current position;
+  - V-07, V-09 and V-11;
+  - the synthetic cassettes;
+  - the session log;
+  - accepted risks;
+  - one list of owner items.
+
+  Owned: `docs/PROGRESS.md`.
+
+## Round 3 result (2026-12-01)
+- **Verdict (tack-verifier):** M-C21, M-C22, M-C23 and GATE-2 pass. M-P30 fails (MAIN-N18).
+- **Gate:** Mac checks are clean. Helper VM: the race suite is green; coverage 89.0%.
+- **MAIN-N18 (S2, BUG):** M-P30 drops null optionals inside `Schema.Validate`, but callers keep the original bytes. Structured output can then hold `"note":null` against its schema, and raw or MCP tools receive nulls their schema forbids.
+- **Round 3b, platform:**
+  - **M-P31:**
+    - `Schema.Validate` goes back to pure validation.
+    - New `Schema.Normalize` and `Set.Normalize`. A null stays when the property's schema could accept it.
+    - The loop normalizes once and uses those bytes for validation, hooks, permissions, execution and the structured output. The history keeps the model's original input.
+  - **M-C23 hardening:** the spin loop gets a 10 s failure deadline.
+- **MAIN-N19 (S3, QUALITY; live batch B3 and cassette `usage_cache.json`):** OpenRouter Gemini reports cache hits with `cached_tokens` ≈ `cache_write_tokens` ≈ prompt. A-R03 maps them to writes, so the cache-read share misses them, which explains the drop from 40.2% to 16.3%. Fix M-P32: overlapping tokens count as reads, and the parts still sum to the prompt.
+- **Notes for the owner (S4):**
+  - OpenRouter lists Claude 4.6–4.8 at 1M / 128k, but they keep the 200k / 64k fallback.
+  - A 1M window lets compaction wait until about 800k tokens, which makes every call expensive. A token cap on compaction is proposed as an owner decision.
+
+## Round 3b result (2026-12-01)
+- **Verdict (tack-verifier):** M-P31, M-P32 and the M-C23 guard pass. Main is ready to commit.
+- **Gate:**
+  - Mac: gofmt, lint, tidy, govulncheck and gitleaks are clean.
+  - Helper VM: the race suite is green; coverage 89.0%.
+- **MAIN-N20 (S4, DOC):** the overlap in OpenRouter usage is billed as a read plus a write. The A-R32 and `mapUsage` wording now say so.
+- **Gemini production setting (live B4):**
+  - Keep `cache: explicit`, and send OpenRouter routing `{"order":["google-ai-studio"],"allow_fallbacks":true}` through `openaichat.Config.Routing`. AI Studio comes first, with failover kept. This is about half the cost of the unpinned setting.
+  - The CLI's tack.json has no routing key yet (an owner item).
+
+## Live checks (owner budget: $6 on OpenRouter for this review, counted from 2026-12-01, plus the local model)
+| Date | Check | Result | Spend (running) |
+|---|---|---|---|
+| 2026-12-01 | Public model list (no key) | Claude Sonnet 5.5 on OpenRouter: 1,000,000-token window, 128,000 output; Gemini 3.8 Flash: 1,048,576 and 65,536 → MAIN-N14 | $0.00 |
+| 2026-12-01 | M-C03 tool-message cache marks, live | OpenRouter accepts the content parts (HTTP 200). Claude's cache read grows per tool turn (535 → 593 → 649 → 705). Gemini prompts were too small to cache | $0.01 |
+| 2026-12-01 | `tack eval` v1, reps 3, M1 → now | Claude Sonnet 5.5: 95% → 95%, cache share 47.1% → 47.7%, cost $0.18. Gemini 3.8 Flash: 85% → 80%, cache share 40.2% → 16.3% (one run; A/B pending), cost $0.070 → $0.043 | $0.24 |
+| 2026-12-01 | Local Qwen 3.8 27B on llama.cpp (free) | 15/20 → 14/20, structured output 66.7% → 85.7%, cache share 77.2% → 74.4%. `structured-recursive-tree` still fails `agent_unavailable` | $0.24 |
+| 2026-12-01 | llama.cpp over-window error body | HTTP 400 `exceed_context_size_error` (captured for M-C09) | $0.24 |
+| 2026-12-01 | `output_config.effort` on OpenRouter's Anthropic endpoint | Accepted (low, medium, high, xhigh, max) → effortStyle for the M-P27 profiles | $0.24 |
+| 2026-12-01 | Gemini 3.8 Flash cache A/B: explicit marks (A) vs automatic (B); ~7.8k-token system prompt, 7-call tool task, 3 runs each | All runs pass. Mean cost A $0.0243 vs B $0.0236: no measurable benefit from marks. A is erratic: cache writes, and full misses after a write. B reads about 4k tokens per call steadily. More pairs needed before changing the profile | $0.39 |
+| 2026-12-01 | llama.cpp with a recursive output schema (free) | `items: {"$ref":"#"}` → HTTP 500 "JSON schema error … unsupported $ref #"; a plain object → 200 with a correct tool call. Cause of the qwen `agent_unavailable` → M-P29, M-C20 | $0.39 |
+| 2026-12-01 | llama.cpp: a `$defs` cycle versus a root `#` (free) | `items: {"$ref":"#/$defs/Root"}` → HTTP 200 and a correct full tree; `items: {"$ref":"#"}` → HTTP 500 "unsupported $ref #". Only the root reference is unsupported → MAIN-N16, M-C21 | $0.39 |
+| 2026-12-01 | Gemini 3.8 Flash cache A/B, batch B3: 5 more pairs at 7.8k tokens plus one pair at 20.7k | All 12 runs pass. Over 8 pairs: explicit (A) mean $0.0237, median $0.0294, range $0.012–0.032, bimodal; automatic (B) mean $0.0261, median $0.0263, range $0.018–0.029. 20.7k prompt: A $0.069, B $0.044. In A's cheap runs, every call reports cached ≈ written ≈ prompt at about 1/6 of the uncached price: these are cache hits, which A-R03 labels as writes → MAIN-N19, M-P32. Next: pin the OpenRouter provider (B4) | $0.752 |
+| 2026-12-01 | Gemini explicit cache with a pinned OpenRouter provider, batch B4 (3 runs per pin, 7.8k prompt) | Explicit marks pinned to `google-ai-studio`: $0.0124, $0.0129, $0.0120 (calls after the first cost about 1/6 of a cold call). Pinned to `google-vertex`: $0.0304, $0.0295, $0.0292 (a write, then a full miss). Automatic pinned to AI Studio: $0.0186, $0.0190. Raw usage on AI Studio: the first use reports cached 7723 = written 7723 and is billed at the read price plus the write price; later calls report cached 7723, written 0. Explicit marks + AI Studio cost about half of the unpinned automatic mode | $0.918 |
 
 ## Not yet checked (for the verifier)
 - **Engine:**

@@ -61,6 +61,87 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
+func TestErrorBodies(t *testing.T) {
+	// MAIN-N1, MAIN-N9: context-length errors are found in the message, in OpenRouter's
+	// metadata.raw and in string code/type fields; retry-after-ms wins over Retry-After.
+	cases := []struct {
+		name       string
+		status     int
+		header     http.Header
+		body       string
+		want       llm.ErrorCode
+		retryAfter time.Duration
+	}{
+		{"openrouter metadata.raw", 400, nil,
+			`{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"message\":\"This model's maximum context length is 8192 tokens\"}}","provider_name":"Groq"}}}`,
+			llm.ErrContextTooLong, 0},
+		{"openrouter metadata.raw object", 400, nil,
+			`{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":{"error":{"message":"Input is too long: exceeds the maximum number of tokens"}}}}}`,
+			llm.ErrContextTooLong, 0},
+		{"openai code", 400, nil,
+			`{"error":{"message":"Please reduce the length of the messages.","type":"invalid_request_error","code":"context_length_exceeded"}}`,
+			llm.ErrContextTooLong, 0},
+		{"llama.cpp type", 400, nil,
+			`{"error":{"code":400,"message":"the request exceeds the available context size, try increasing it","type":"exceed_context_size_error"}}`,
+			llm.ErrContextTooLong, 0},
+		{"llama.cpp live", 400, nil, // captured from the owner's llama.cpp server
+			`{"error":{"code":400,"message":"request (300013 tokens) exceeds the available context size (65536 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":300013,"n_ctx":65536}}`,
+			llm.ErrContextTooLong, 0},
+		{"maximum number of tokens", 422, nil,
+			`{"error":{"message":"The input exceeds the maximum number of tokens"}}`, llm.ErrContextTooLong, 0},
+		{"other 400", 400, nil, `{"error":{"message":"max_tokens must be positive","code":"invalid_value"}}`, llm.ErrInvalidRequest, 0},
+		{"200 body with a string code", 200, nil,
+			`{"error":{"message":"too long","code":"context_length_exceeded"}}`, llm.ErrContextTooLong, 0},
+		{"retry-after-ms", 429, http.Header{"Retry-After-Ms": {"250.5"}, "Retry-After": {"7"}},
+			`{"error":{"message":"slow down"}}`, llm.ErrRateLimited, 250500 * time.Microsecond},
+		{"retry-after-ms invalid", 429, http.Header{"Retry-After-Ms": {"soon"}, "Retry-After": {"7"}},
+			`{"error":{"message":"slow down"}}`, llm.ErrRateLimited, 7 * time.Second},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range c.header {
+					w.Header()[k] = v
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, c.body)
+			}, nil)
+			_, err := stream(t, p, nil)
+			if le := asLLMError(t, err); le.Code != c.want || le.RetryAfter != c.retryAfter {
+				t.Errorf("error = %v (RetryAfter %v), want %s with RetryAfter %v", le, le.RetryAfter, c.want, c.retryAfter)
+			}
+		})
+	}
+}
+
+func TestLlamaCppSchemaError(t *testing.T) {
+	// M-C20: llama.cpp answers a tool schema it cannot convert with HTTP 500; retrying cannot help,
+	// so it is invalid_request. Body captured live.
+	schemaErr := `{"error":{"code":500,"message":"JSON schema error at #/properties/children/items: unsupported $ref #, only references into the same document are supported","type":"server_error"}}`
+	for _, c := range []struct {
+		name    string
+		dialect Dialect
+		body    string
+		want    llm.ErrorCode
+	}{
+		{"llamacpp schema error", DialectLlamaCpp, schemaErr, llm.ErrInvalidRequest},
+		{"llamacpp other 500", DialectLlamaCpp, `{"error":{"code":500,"message":"slot unavailable","type":"server_error"}}`, llm.ErrServer},
+		{"generic schema error", DialectGeneric, schemaErr, llm.ErrServer},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = io.WriteString(w, c.body)
+			}, func(cfg *Config) { cfg.Dialect = c.dialect })
+			_, err := stream(t, p, nil)
+			if le := asLLMError(t, err); le.Code != c.want || le.Status != 500 {
+				t.Errorf("error = %v, want %s with status 500", le, c.want)
+			}
+		})
+	}
+}
+
 func FuzzRetryAfter(f *testing.F) {
 	for _, s := range []string{"7", "Wed, 21 Oct 2026 07:28:00 GMT", "soon", "-1", "", "99999999999999999999"} {
 		f.Add(s)

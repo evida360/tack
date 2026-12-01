@@ -66,6 +66,11 @@ func TestStatusMapping(t *testing.T) {
 		{"529", 529, nil, errBody("overloaded_error", "Overloaded"), llm.ErrOverloaded, 0},
 		{"429 date", 429, http.Header{"Retry-After": {"Sat, 28 Nov 2026 12:00:07 GMT"}}, errBody("rate_limit_error", "x"), llm.ErrRateLimited, 7 * time.Second},
 		{"429 invalid", 429, http.Header{"Retry-After": {"soon"}}, errBody("rate_limit_error", "x"), llm.ErrRateLimited, 0},
+		// MAIN-N9: the same statuses as openaichat, and retry-after-ms before Retry-After.
+		{"402", 402, nil, errBody("billing_error", "credit balance is too low"), llm.ErrAuth, 0},
+		{"408", 408, nil, errBody("timeout_error", "request timed out"), llm.ErrTimeout, 0},
+		{"429 ms", 429, http.Header{"Retry-After-Ms": {"1500"}, "Retry-After": {"3"}}, errBody("rate_limit_error", "x"), llm.ErrRateLimited, 1500 * time.Millisecond},
+		{"429 ms invalid", 429, http.Header{"Retry-After-Ms": {"-1"}, "Retry-After": {"3"}}, errBody("rate_limit_error", "x"), llm.ErrRateLimited, 3 * time.Second},
 	}
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	for _, c := range cases {
@@ -100,6 +105,50 @@ event: error
 data: {"type":"error","error":{"type":"` + typ + `","message":"x"}}
 
 `
+}
+
+func TestSuccessStatusErrorBody(t *testing.T) {
+	// PROVIDERS-7: a 2xx answer that is a JSON error object, not a stream, maps by its error
+	// type; it is not a retryable network error.
+	jsonHeader := http.Header{"Content-Type": {"application/json"}}
+	for _, c := range []struct {
+		name string
+		body string
+		want llm.ErrorCode
+	}{
+		{"rate limit", errBody("rate_limit_error", "slow down"), llm.ErrRateLimited},
+		{"overloaded", errBody("overloaded_error", "Overloaded"), llm.ErrOverloaded},
+		{"auth", errBody("authentication_error", "invalid token"), llm.ErrAuth},
+		{"invalid request", errBody("invalid_request_error", "max_tokens: must be positive"), llm.ErrInvalidRequest},
+		{"other", errBody("api_error", "internal"), llm.ErrServer},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			le := streamError(t, serveStatus(t, Config{}, 200, jsonHeader, c.body))
+			if llm.CodeOf(le) != c.want || le.Partial || le.Status != 200 {
+				t.Errorf("error = %v (Status %d, Partial %v), want %s with Status 200", le, le.Status, le.Partial, c.want)
+			}
+		})
+	}
+	// A 2xx answer that is neither a stream nor an error object is still a network failure.
+	le := streamError(t, serveStatus(t, Config{}, 200, jsonHeader, `{"ok":true}`))
+	if llm.CodeOf(le) != llm.ErrNetwork {
+		t.Errorf("non-error JSON body: error = %v, want network", le)
+	}
+}
+
+func TestStream_WithoutEventLines(t *testing.T) {
+	// PROVIDERS-7: some gateways send SSE with data lines only; the type comes from the JSON.
+	var data strings.Builder
+	for line := range strings.Lines(sse(t, "text.sse")) {
+		if !strings.HasPrefix(line, "event:") {
+			data.WriteString(line)
+		}
+	}
+	p, _ := serve(t, Config{}, data.String())
+	resp, _ := call(t, p, weatherRequest("claude-opus-5-5"))
+	if resp.Message.Text() != "سلام" || resp.StopReason != llm.StopEndTurn {
+		t.Errorf("response = %q, %s; want سلام and end_turn", resp.Message.Text(), resp.StopReason)
+	}
 }
 
 func TestMidStreamOverloaded(t *testing.T) {

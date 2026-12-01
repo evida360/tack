@@ -3,12 +3,31 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/evida360/tack/tacktest"
 	"github.com/evida360/tack/tool"
 )
+
+func TestTools_DecodeErrorIsTyped(t *testing.T) {
+	// M-P15: the loop reads the decoder's message through errors.As, not by cutting a string
+	type in struct {
+		N int `json:"n"`
+	}
+	tl, err := tool.New("typed", "d",
+		func(context.Context, in, tool.Call) (tool.Result, error) { return tool.TextResult("ok"), nil },
+		tool.WithSchema(json.RawMessage(`{"type":"object"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tl.Call(t.Context(), tool.Call{Input: json.RawMessage(`{"n":"x"}`)})
+	var ie *tool.InputError
+	if !errors.As(err, &ie) || !errors.Is(err, tool.ErrInvalidInput) || !strings.HasPrefix(ie.Err.Error(), "json: cannot unmarshal string") {
+		t.Fatalf("err = %v, want *tool.InputError wrapping the decoder's error and ErrInvalidInput", err)
+	}
+}
 
 func TestTools_DecodeErrorIsInvalidInput(t *testing.T) {
 	// M-P12 (TOOLS-STATE-3, A-R06): an input the schema accepts but the typed tool cannot decode is

@@ -24,7 +24,7 @@ func (r *run) runHook(in hook.Input) (out hook.Output, f *core.Failure) {
 	}()
 	res, err := r.cfg.Hooks.Run(r.ctx, in)
 	if err != nil {
-		r.cfg.Logger.Warn("tack.hook.error", "run_id", r.id, "error", err.Error())
+		r.cfg.Logger.Warn("tack.hook.error", "run_id", r.id, "reason", "error") // the text may carry host data; the host's runner reports it itself
 		return hook.Output{}, nil
 	}
 	return res, nil

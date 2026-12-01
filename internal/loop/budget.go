@@ -23,7 +23,7 @@ func failureMessages() map[string]string {
 // only while every call's cost is known; otherwise it is skipped and logged once per run.
 func (r *run) checkBudget() *core.Failure {
 	exhausted := &core.Failure{Code: core.FailBudgetExhausted, Message: MsgBudget}
-	if max := r.budget.MaxTokens; max > 0 && r.usage.TotalInputTokens()+r.usage.OutputTokens >= max {
+	if max := r.budget.MaxTokens; max > 0 && r.usage.TotalInputTokens()+r.usage.OutputTokens > max {
 		return exhausted
 	}
 	max := r.budget.MaxCostUSD

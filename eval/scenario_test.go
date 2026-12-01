@@ -59,6 +59,29 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestBuildTools_MatchesDecodedValues(t *testing.T) {
+	// M-P21 (SURFACE-10): key order, spacing, escapes and number spelling do not change the match
+	sc := eval.Scenario{ID: "s", Tools: []eval.ToolDef{{
+		Name: "lookup", Description: "d", Schema: json.RawMessage(`{"type":"object"}`),
+		Responses: map[string]string{`{"a":1,"city":"تهران"}`: "exact", "*": "default"},
+	}}}
+	tools, err := sc.BuildTools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		`{"a":1,"city":"تهران"}`:         "exact",
+		`{ "city" : "تهران", "a": 1.0 }`: "exact",
+		`{"city":"تهران","a":1}`:         "exact",
+		`{"a":2,"city":"تهران"}`:         "default",
+	} {
+		res, err := tools[0].Call(t.Context(), tool.Call{Input: json.RawMessage(in)})
+		if err != nil || res.Text != want {
+			t.Errorf("input %s = %q, %v; want %q", in, res.Text, err, want)
+		}
+	}
+}
+
 func TestBuildTools(t *testing.T) {
 	// E08-S05 AC-1 (fake tools answer from the scenario's responses)
 	sc := eval.Scenario{ID: "t", Tools: []eval.ToolDef{{

@@ -234,11 +234,80 @@ func TestCompaction_FailedSummary(t *testing.T) {
 	}
 }
 
+// profile32k returns a config on p whose model m has a 32,000-token window and the given output
+// limits; reasoning profiles think.
+func profile32k(t *testing.T, p llm.Provider, defaultMax, maxOutput int, reasoning bool) core.Config {
+	t.Helper()
+	caps := llm.Capabilities{ContextWindow: 32_000, DefaultMaxTokens: defaultMax, MaxOutputTokens: maxOutput}
+	if reasoning {
+		caps.Reasoning = llm.ReplayAnthropicBlocks
+	}
+	reg, err := models.NewRegistry(models.Profile{ID: "test/m", Wire: "*", Match: "m", Caps: caps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config(p)
+	cfg.Profiles = reg
+	return cfg
+}
+
+// history24k is a conversation that, with the input "go", is estimated at 24,355 tokens: above
+// 32,000 − 8,192 = 23,808 and below 0.8 × 32,000 = 25,600.
+func history24k() []llm.Message {
+	return []llm.Message{
+		llm.UserMessage(llm.TextBlock(strings.Repeat("a", 36_000))),
+		llm.AssistantMessage(llm.TextBlock(strings.Repeat("b", 37_000))),
+	}
+}
+
+func TestCompaction_OutputRoom(t *testing.T) {
+	// MAIN-N2, ENGINE-8: the checks leave room for the answer. On a 32k window with 8,192 output
+	// tokens, a request of 24,355 tokens is compacted although it is under 0.8 × window, and with
+	// compaction disabled it fails instead of being sent.
+	if est := compact.Estimate(llm.Request{Messages: append(history24k(), llm.UserMessage(llm.TextBlock("go")))}); est != 24_355 {
+		t.Fatalf("the conversation is estimated at %d, want 24,355", est)
+	}
+	p := tacktest.NewScriptedProvider(tacktest.TextStep("خلاصه"), tacktest.TextStep("ادامه"))
+	req := userText("go")
+	req.History = history24k()
+	out, _, err := runOnce(t, profile32k(t, p, 8192, 0, false), req)
+	if err != nil || !out.Compacted || len(p.Requests()) != 2 {
+		t.Errorf("Run() Compacted %v, requests %d, %v; want a compaction, then the answer", out.Compacted, len(p.Requests()), err)
+	}
+
+	p = tacktest.NewScriptedProvider(tacktest.TextStep("unused"))
+	cfg := profile32k(t, p, 8192, 0, false)
+	cfg.Compaction.Disabled = true
+	_, _, err = runOnce(t, cfg, req)
+	if f := core.FailureOf(err); f == nil || f.Code != core.FailContextOverflow || len(p.Requests()) != 0 {
+		t.Errorf("disabled: Run() error %v, requests %d; want agent_context_overflow before any call", err, len(p.Requests()))
+	}
+}
+
+func TestCompaction_SummaryOutputFitsTheWindow(t *testing.T) {
+	// MAIN-N2: the summary's output limit leaves the transcript room in the window, and is never
+	// below MaxSummaryTokens.
+	p := tacktest.NewScriptedProvider(tacktest.TextStep("خلاصه"), tacktest.TextStep("ادامه"))
+	req := userText("go")
+	req.History = history24k()
+	if _, _, err := runOnce(t, profile32k(t, p, 16_000, 20_000, true), req); err != nil {
+		t.Fatal(err)
+	}
+	sum := p.Requests()[0]
+	if want := 32_000 - compact.Estimate(sum) - summaryMargin; sum.MaxTokens != want || want >= 16_000 || want <= core.DefaultMaxSummaryTokens {
+		t.Errorf("summary MaxTokens = %d, want %d (the window minus the transcript and the margin)", sum.MaxTokens, want)
+	}
+	if got := summaryLimit(16_000, 32_000, 31_000, 4000); got != 4000 {
+		t.Errorf("summaryLimit without room = %d, want MaxSummaryTokens 4000", got)
+	}
+}
+
 func TestCompaction_SummaryEffortAndRoom(t *testing.T) {
 	// A-R04: on a reasoning profile the summary call uses the lowest effort the profile accepts and
-	// the profile's default output limit, which leaves room for thinking.
+	// the profile's default output limit, which leaves room for thinking; on a window this small the
+	// limit is what the window leaves (MAIN-N2), still above MaxSummaryTokens.
 	reg, err := models.NewRegistry(models.Profile{ID: "test/m", Wire: "*", Match: "m", Caps: llm.Capabilities{
-		ContextWindow: 2000, MaxOutputTokens: 20_000, DefaultMaxTokens: 16_000, Reasoning: llm.ReplayAnthropicBlocks,
+		ContextWindow: 32_000, MaxOutputTokens: 20_000, DefaultMaxTokens: 16_000, Reasoning: llm.ReplayAnthropicBlocks,
 		EffortStyle: llm.EffortAnthropic, Efforts: []llm.Effort{llm.EffortHigh, llm.EffortLow, llm.EffortMedium},
 	}})
 	if err != nil {
@@ -248,12 +317,12 @@ func TestCompaction_SummaryEffortAndRoom(t *testing.T) {
 	cfg := config(p)
 	cfg.Profiles, cfg.Effort = reg, llm.EffortHigh
 	req := userText("go")
-	req.History = longHistory()
+	req.History = history24k()
 	if _, _, err := runOnce(t, cfg, req); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.Requests()[0]; got.Effort != llm.EffortLow || got.MaxTokens != 16_000 {
-		t.Errorf("summary call effort %q, max tokens %d; want low and 16000", got.Effort, got.MaxTokens)
+	if got := p.Requests()[0]; got.Effort != llm.EffortLow || got.MaxTokens <= core.DefaultMaxSummaryTokens || got.MaxTokens > 16_000 {
+		t.Errorf("summary call effort %q, max tokens %d; want low and between 4000 and 16000", got.Effort, got.MaxTokens)
 	}
 }
 

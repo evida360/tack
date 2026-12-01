@@ -176,6 +176,85 @@ func TestOpenRouter_CacheControlToolRoundTrip(t *testing.T) {
 	mustNotContain(t, body(t, p, req), "cache_control", `"content":[`)
 }
 
+func TestOpenRouter_CacheMarkNeverLost(t *testing.T) {
+	// MAIN-N12: a mark on a block that cannot carry cache_control moves to the last non-empty
+	// part before it, so the request keeps its cached prefix.
+	explicit := caps(func(c *llm.Capabilities) { c.Cache = llm.CacheExplicit })
+	use := toolBlock("t1", "get_time", `{}`)
+	use.CacheBreakpoint = true
+	empty := resultBlock("t2", "")
+	empty.CacheBreakpoint = true
+	for name, msgs := range map[string][]llm.Message{
+		// An assistant message that ends in tool_use: the mark goes to its text.
+		"openrouter_cache_assistant_tool_use.golden.json": {
+			llm.UserMessage(llm.TextBlock("time?")),
+			llm.AssistantMessage(llm.TextBlock("checking"), use),
+		},
+		// A tool result with no text: the mark goes to the result before it.
+		"openrouter_cache_empty_result.golden.json": {
+			llm.UserMessage(llm.TextBlock("time?")),
+			llm.AssistantMessage(toolBlock("t1", "get_time", `{}`), toolBlock("t2", "get_date", `{}`)),
+			llm.UserMessage(resultBlock("t1", "12:00"), empty),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := dialectProvider(t, DialectOpenRouter, explicit, nil, nil)
+			req := llm.Request{Messages: msgs}
+			if got, want := body(t, p, req), string(golden(t, name)); got != want {
+				t.Errorf("body mismatch\n got: %s\nwant: %s", got, want)
+			}
+			if !msgs[len(msgs)-1].Blocks[len(msgs[len(msgs)-1].Blocks)-1].CacheBreakpoint {
+				t.Error("the caller's block lost its mark")
+			}
+		})
+	}
+}
+
+// recursiveTree is the outputSchema of structured-recursive-tree in testdata/eval/v1/structured.jsonl.
+const recursiveTree = `{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#"}}},"required":["name","children"],"additionalProperties":false}`
+
+func TestLlamaCpp_RootRefRewritten(t *testing.T) {
+	// M-C21 (MAIN-N16): llama.cpp rejects {"$ref":"#"} with HTTP 500 but accepts $defs cycles, so
+	// the llamacpp dialect points root references at a $defs copy of the root.
+	tool := func(schema string) llm.Request {
+		return llm.Request{Tools: []llm.ToolSpec{{Name: "submit_result", Description: "Submit the result.", InputSchema: json.RawMessage(schema)}}}
+	}
+	p := dialectProvider(t, DialectLlamaCpp, caps(nil), nil, nil)
+	if got, want := body(t, p, tool(recursiveTree)), string(golden(t, "llamacpp_root_ref.golden.json")); got != want {
+		t.Errorf("body mismatch\n got: %s\nwant: %s", got, want)
+	}
+	// The same request twice gives the same bytes (the cache prefix holds).
+	if a, b := body(t, p, tool(recursiveTree)), body(t, p, tool(recursiveTree)); a != b {
+		t.Errorf("two bodies differ:\n%s\n%s", a, b)
+	}
+
+	// A schema with no root reference is passed on as it is, without decoding, "#" as a plain
+	// value included (the request encoder then compacts it, as for every dialect).
+	const plain = `{ "type": "object", "properties": { "tag": { "enum": ["#", "x"] }, "n": {"$ref": "#/$defs/N"} }, "$defs": {"N": {"type": "string"}} }`
+	in := json.RawMessage(plain)
+	if got, err := rewriteRootRefs(in); err != nil || &got[0] != &in[0] || len(got) != len(in) {
+		t.Errorf("rewriteRootRefs(plain) = %s, %v; want the same bytes", got, err)
+	}
+	if got, err := rewriteRootRefs(json.RawMessage(`{"type":"string"}`)); err != nil || string(got) != `{"type":"string"}` {
+		t.Errorf("rewriteRootRefs(no #) = %s, %v", got, err)
+	}
+	mustContain(t, body(t, p, tool(plain)), `"parameters":{"type":"object","properties":{"tag":{"enum":["#","x"]},"n":{"$ref":"#/$defs/N"}},"$defs":{"N":{"type":"string"}}}`)
+
+	// Other dialects send the root reference as it is.
+	for _, d := range []Dialect{DialectGeneric, DialectVLLM, DialectOllama, DialectOpenRouter} {
+		mustContain(t, body(t, dialectProvider(t, d, caps(nil), nil, nil), tool(recursiveTree)), `"parameters":`+recursiveTree)
+	}
+
+	// An existing $defs.Root keeps its name; the copy is Root2 and leaves out $defs, $schema and $id.
+	const taken = `{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"t","type":"object",` +
+		`"properties":{"next":{"$ref":"#"},"r":{"$ref":"#/$defs/Root"}},"$defs":{"Root":{"type":"string","description":"a b"}}}`
+	const want = `"parameters":{"$defs":{"Root":{"description":"a b","type":"string"},` +
+		`"Root2":{"properties":{"next":{"$ref":"#/$defs/Root2"},"r":{"$ref":"#/$defs/Root"}},"type":"object"}},` +
+		`"$id":"t","$schema":"https://json-schema.org/draft/2020-12/schema",` +
+		`"properties":{"next":{"$ref":"#/$defs/Root2"},"r":{"$ref":"#/$defs/Root"}},"type":"object"}`
+	mustContain(t, body(t, p, tool(taken)), want)
+}
+
 func TestVLLM_TemplateThinking(t *testing.T) {
 	// E02-S04 AC-5
 	c := caps(func(c *llm.Capabilities) {

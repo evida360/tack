@@ -246,6 +246,33 @@ func TestRequest_PreviousRequestMark(t *testing.T) {
 	}
 }
 
+func TestAppendUser_DuplicateRemindersOnce(t *testing.T) {
+	// ENGINE-12: identical reminders pending for one append (a hook's context repeated by
+	// RunRequest.Reminder, say) are appended once, in first-seen order.
+	r := historyRun(t, "", "m")
+	for _, text := range []string{"A", "B", "A", "B"} {
+		r.addReminder(text)
+	}
+	if f := r.appendUser(llm.UserMessage(llm.TextBlock("go"))); f != nil {
+		t.Fatal(f)
+	}
+	want := llm.UserMessage(llm.TextBlock("go"),
+		llm.TextBlock("<system-reminder>\nA\n</system-reminder>"), llm.TextBlock("<system-reminder>\nB\n</system-reminder>"))
+	if diff := cmp.Diff([]llm.Message{want}, r.history); diff != "" {
+		t.Errorf("history (-want +got):\n%s", diff)
+	}
+
+	r = historyRun(t, "anthropicmsg", "claude-opus-5-5")
+	r.addReminder("A")
+	r.addReminder("A")
+	if f := r.appendUser(llm.UserMessage(llm.TextBlock("go"))); f != nil {
+		t.Fatal(f)
+	}
+	if got := r.history[len(r.history)-1].Text(); got != "A" {
+		t.Errorf("MidSystemMessages reminder = %q, want A once", got)
+	}
+}
+
 func TestAppendUser_Reminders(t *testing.T) {
 	// E04-S08 AC-3
 	user := llm.UserMessage(llm.TextBlock("go"))

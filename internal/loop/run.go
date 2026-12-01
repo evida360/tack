@@ -3,12 +3,14 @@ package loop
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/hook"
 	"github.com/evida360/tack/llm"
 	"github.com/evida360/tack/models"
+	"github.com/evida360/tack/schema"
 	"github.com/evida360/tack/tool"
 )
 
@@ -33,7 +35,8 @@ type run struct {
 	profile       models.Profile
 	fallbacksUsed int
 
-	tools   *tool.Set // config tools, request tools, then the submit tool
+	tools   *tool.Set   // config tools, request tools, then the submit tool
+	extras  []tool.Tool // the request tools, then the submit tool
 	specs   []llm.ToolSpec
 	binding string
 
@@ -127,13 +130,17 @@ func (r *run) prepare() *core.Failure {
 		r.effort = r.cfg.Effort
 	}
 	r.profile = r.e.profiles.Lookup(llm.KindOf(r.provider), r.model)
-	all := append(append([]tool.Tool(nil), r.cfg.Tools...), r.req.Tools...)
+	r.extras = append([]tool.Tool(nil), r.req.Tools...)
 	if t, ok := r.submitTool(); ok {
-		all = append(all, t)
+		r.extras = append(r.extras, t)
 	}
-	set, err := tool.NewSet(all...)
+	// The config tools were compiled once in New; only the request's tools are added (TOOLS-STATE-6).
+	set, err := r.e.base, r.e.baseErr
 	if err == nil {
-		r.specs, err = set.LLMSpecs(r.profile.Caps)
+		set, err = set.With(r.extras...)
+	}
+	if err == nil {
+		r.specs, err = r.specsFor(r.profile.Caps)
 	}
 	if err != nil {
 		return &core.Failure{Code: core.FailInvalidRequest, Message: MsgInvalidRequest + ": " + err.Error(), Err: err}
@@ -145,6 +152,29 @@ func (r *run) prepare() *core.Failure {
 	r.em.sessionID = r.sessionID
 	r.binding = llm.BindingHash(r.cfg.System, r.specs)
 	return nil
+}
+
+// specsFor returns the LLM specs of the run's tools for caps: the engine's prepared specs of the
+// config tools, then those of the request's tools, relaxed when caps.NoSchemaRefCycles is set.
+func (r *run) specsFor(caps llm.Capabilities) ([]llm.ToolSpec, error) {
+	i := refIndex(caps)
+	if err := r.e.baseSpecErr[i]; err != nil {
+		return nil, err
+	}
+	out := make([]llm.ToolSpec, 0, len(r.e.baseSpecs[i])+len(r.extras))
+	out = append(out, r.e.baseSpecs[i]...)
+	for _, t := range r.extras {
+		sp := t.Spec()
+		if caps.NoSchemaRefCycles {
+			relaxed, err := schema.RelaxRefCycles(sp.InputSchema)
+			if err != nil {
+				return nil, fmt.Errorf("tool %s: %w", sp.Name, err)
+			}
+			sp.InputSchema = relaxed
+		}
+		out = append(out, sp.LLM())
+	}
+	return out, nil
 }
 
 // begin repairs interrupted tool calls, runs UserPromptSubmit hooks, appends the user turn and

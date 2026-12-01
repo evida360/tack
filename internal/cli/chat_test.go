@@ -90,6 +90,18 @@ func TestChat_Resume(t *testing.T) {
 	}
 }
 
+func TestChat_ResumeUnknownID(t *testing.T) {
+	// M-P18 (MAIN-N7): an unknown --resume id is Bad flag (CP-SCR09-3), exit 2, before any banner
+	p := tacktest.NewScriptedProvider()
+	code, stdout, stderr := chatCapture(t, p, "hello\n", chatIO{}, "--session-dir", t.TempDir(), "--resume", "nope")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "Bad flag: session nope not found") {
+		t.Fatalf("exit %d stdout %q stderr %q, want 2, empty and CP-SCR09-3", code, stdout, stderr)
+	}
+	if len(p.Requests()) != 0 {
+		t.Fatalf("the model was called %d times", len(p.Requests()))
+	}
+}
+
 func TestChat_HistoryWithoutStore(t *testing.T) {
 	// E08-S04 AC-4 (without --session-dir the chat keeps its own history within one process)
 	p := tacktest.NewScriptedProvider(tacktest.TextStep("one"), tacktest.TextStep("two"))

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+
+	"github.com/evida360/tack/internal/clock"
 )
 
 // Lister is implemented by stores that can list their sessions.
@@ -15,7 +17,7 @@ type Lister interface {
 
 // Fork creates the session newID from the current segment of srcID. It copies the entries with
 // Seq <= uptoSeq, plus the segment_start entry when it lies beyond uptoSeq, renumbered from Seq 1
-// with Segment 0. The new session keeps the source's Meta apart from its ID. Fork returns
+// with Segment 0. The new session keeps the source's Meta apart from its ID and CreatedAt (now). Fork returns
 // ErrInvalid when uptoSeq is below 1, ErrNotFound when srcID is absent and ErrExists when newID
 // is taken; in each case nothing is created.
 func Fork(ctx context.Context, store Store, srcID, newID string, uptoSeq int64) error {
@@ -35,7 +37,7 @@ func Fork(ctx context.Context, store Store, srcID, newID string, uptoSeq int64) 
 		entries = append(entries, e)
 	}
 	meta := snap.Meta
-	meta.ID = newID
+	meta.ID, meta.CreatedAt = newID, clock.Real().UTC() // the fork is a new session, not a copy of the old date
 	meta.Labels = maps.Clone(meta.Labels)
 	if err := store.Create(ctx, meta); err != nil {
 		return fmt.Errorf("fork %q to %q: %w", srcID, newID, err)

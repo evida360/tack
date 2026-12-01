@@ -31,6 +31,9 @@ func (p *Provider) buildRequest(req llm.Request, caps llm.Capabilities) ([]byte,
 	if p.cfg.Dialect == DialectOpenRouter {
 		mp.details = true
 		history = llm.ReplayFilter(history, p.cfg.Name, req.Model, llm.BindingHash(req.System, req.Tools))
+		if mp.cache {
+			moveMarks(history) // history is ReplayFilter's copy
+		}
 	}
 	if req.System != "" {
 		w.Messages = append(w.Messages, mp.system(req))
@@ -39,8 +42,15 @@ func (p *Provider) buildRequest(req llm.Request, caps llm.Capabilities) ([]byte,
 		w.Messages = append(w.Messages, mp.message(m)...)
 	}
 	for _, t := range req.Tools {
+		params := t.InputSchema
+		if p.cfg.Dialect == DialectLlamaCpp {
+			var err error
+			if params, err = rewriteRootRefs(params); err != nil {
+				return nil, err
+			}
+		}
 		w.Tools = append(w.Tools, wireTool{Type: "function", Function: &wireFunction{
-			Name: t.Name, Description: t.Description, Strict: t.Strict && caps.StrictTools, Parameters: t.InputSchema,
+			Name: t.Name, Description: t.Description, Strict: t.Strict && caps.StrictTools, Parameters: params,
 		}})
 	}
 	w.Tools = append(w.Tools, p.serverTools(req)...)
@@ -74,6 +84,38 @@ func mergeExtra(body, extra []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%s: merge extra: %w", kind, err)
 	}
 	return out, nil
+}
+
+// moveMarks moves each cache breakpoint on a block that cannot carry cache_control on this wire
+// (a tool use, an image, or empty text) to the nearest earlier block that can, so the request keeps
+// its cached prefix (MAIN-N12). A mark with no such block before it is dropped. It edits msgs'
+// block slices in place, so callers pass a copy.
+func moveMarks(msgs []llm.Message) {
+	pending := false
+	for i := len(msgs) - 1; i >= 0; i-- {
+		blocks := msgs[i].Blocks
+		for j := len(blocks) - 1; j >= 0; j-- {
+			b := &blocks[j]
+			switch {
+			case markable(*b) && (b.CacheBreakpoint || pending):
+				b.CacheBreakpoint, pending = true, false
+			case b.CacheBreakpoint:
+				b.CacheBreakpoint, pending = false, true
+			}
+		}
+	}
+}
+
+// markable reports whether the wire carries cache_control for b: non-empty text, or a tool result
+// with non-empty text.
+func markable(b llm.Block) bool {
+	switch {
+	case b.Kind == llm.KindText:
+		return b.Text != ""
+	case b.Kind == llm.KindToolResult && b.ToolResult != nil:
+		return llm.Message{Blocks: b.ToolResult.Content}.Text() != ""
+	}
+	return false
 }
 
 // mergeSameRole joins consecutive messages of one role into one message.

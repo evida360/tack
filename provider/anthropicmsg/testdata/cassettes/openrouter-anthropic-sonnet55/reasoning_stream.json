@@ -4,7 +4,7 @@
       "request": {
         "method": "POST",
         "path": "/api/v1/messages",
-        "bodySha256": "543dafc43689acf7c720f95b0f987277c3be32c88f0434ee562c82c7707e808c",
+        "bodySha256": "29f68bdd680dc0444edbc03bc9a19a745ffb7733266fc010b2c7b37cc1dea0f9",
         "headers": {
           "Accept": [
             "application/json"

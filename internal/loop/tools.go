@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -51,7 +52,7 @@ type call struct {
 func (r *run) runTools(uses []llm.ToolUse) (results []llm.Block, stop bool, f *core.Failure) {
 	calls := make([]*call, len(uses))
 	for i, use := range uses {
-		calls[i] = &call{use: use, input: use.Input}
+		calls[i] = &call{use: use, input: r.tools.Normalize(use.Name, use.Input)} // the stored tool_use keeps the original bytes
 		r.em.send(coreEvent(core.EventToolCall, r.turns, func(ev *core.Event) {
 			ev.CallID, ev.Name, ev.Input = use.ID, use.Name, use.Input
 		}))
@@ -129,7 +130,7 @@ func (r *run) settle(c *call) {
 		return
 	}
 	if len(out.UpdatedInput) > 0 {
-		c.input = out.UpdatedInput
+		c.input = r.tools.Normalize(c.use.Name, out.UpdatedInput)
 		if bad, ok := r.checkInput(c.use.ID, c.use.Name, c.input); !ok {
 			c.block, c.done = bad, true
 			return
@@ -165,7 +166,7 @@ func (r *run) authorize(c *call, t tool.Tool) (reason string, denied bool) {
 		return d.Reason, true
 	}
 	if len(d.Updated) > 0 {
-		c.input = d.Updated
+		c.input = r.tools.Normalize(c.use.Name, d.Updated)
 	}
 	return "", false
 }
@@ -224,13 +225,13 @@ func (r *run) callTool(c *call) {
 	res, err := c.t.Call(ctx, tool.Call{
 		ID: c.use.ID, Name: c.use.Name, Input: c.input, RunID: r.id, SessionID: r.sessionID, Metadata: r.req.Metadata,
 	})
+	var inputErr *tool.InputError
 	switch {
 	case ctx.Err() == context.DeadlineExceeded && r.ctx.Err() == nil:
 		seconds := int((r.cfg.ToolTimeout + time.Second - 1) / time.Second)
 		c.res, c.synthetic = tool.ErrorResult(fmt.Sprintf(TextToolTimeout, seconds)), true
-	case errors.Is(err, tool.ErrInvalidInput):
-		_, decoder, _ := strings.Cut(err.Error(), "decode input: ")
-		c.res, c.synthetic = tool.ErrorResult(fmt.Sprintf(TextInvalidInput, decoder)), true
+	case errors.As(err, &inputErr):
+		c.res, c.synthetic = tool.ErrorResult(fmt.Sprintf(TextInvalidInput, inputErr.Err)), true
 	case err != nil:
 		r.cfg.Logger.Warn("tack.tool.error", "run_id", r.id, "tool", c.use.Name, "call_id", c.use.ID)
 		c.res, c.synthetic = tool.ErrorResult(TextToolCrashed), true
@@ -250,7 +251,7 @@ func (r *run) complete(c *call) (stop bool) {
 			}
 		}
 		if res.Text != "" && c.t.Spec().Annotations.OpenWorld {
-			res.Text = fmt.Sprintf(UntrustedOpen, c.use.Name) + res.Text + UntrustedClose
+			res.Text = fmt.Sprintf(UntrustedOpen, c.use.Name) + closingTagRe.ReplaceAllString(res.Text, "&lt;$1") + UntrustedClose
 		}
 	}
 	if res.Usage != (llm.Usage{}) {
@@ -289,7 +290,7 @@ func (r *run) resolve(use llm.ToolUse) (llm.Block, tool.Tool) {
 	if !ok { // EC-INT-08
 		return errorResult(use.ID, fmt.Sprintf(TextUnknownTool, use.Name, strings.Join(r.tools.Names(), ", "))), nil
 	}
-	if bad, ok := r.checkInput(use.ID, use.Name, use.Input); !ok {
+	if bad, ok := r.checkInput(use.ID, use.Name, r.tools.Normalize(use.Name, use.Input)); !ok {
 		return bad, nil
 	}
 	return llm.Block{}, t
@@ -320,3 +321,7 @@ func resultBlock(id string, res tool.Result) llm.Block {
 	}
 	return llm.Block{Kind: llm.KindToolResult, ToolResult: &llm.ToolResult{ToolUseID: id, Content: content, IsError: res.IsError}}
 }
+
+// closingTagRe finds what could close the untrusted wrapper early, in any case and with spaces; the
+// match is written as "&lt;/untrusted-content" so the model still reads it but the tag is gone.
+var closingTagRe = regexp.MustCompile(`(?i)<(\s*/\s*untrusted-content)`)

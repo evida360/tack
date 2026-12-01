@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/evida360/tack/llm"
 )
@@ -20,6 +21,9 @@ const maxErrorBody = 1 << 16
 
 // maxDrain bounds how much of a finished stream's remainder is read before the body is closed.
 const maxDrain = 1 << 16
+
+// drainTimeout is how long the remainder of a finished stream may take to read.
+const drainTimeout = 100 * time.Millisecond
 
 // Stream performs one streaming chat completion at BaseURL + "/chat/completions". Failures are
 // *llm.Error values; retries are the caller's business.
@@ -53,7 +57,10 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onEvent func(llm
 	out, err := p.readStream(ctx, resp.Body, req.Model, llm.BindingHash(req.System, req.Tools), onEvent)
 	if err == nil {
 		// The parser stops at [DONE]; reading what is left lets the connection go back to the pool.
+		// A timer closes the body, so a server that keeps it open cannot hold the call back.
+		timer := time.AfterFunc(drainTimeout, func() { _ = resp.Body.Close() })
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrain))
+		timer.Stop()
 	}
 	return out, err
 }

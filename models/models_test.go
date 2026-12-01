@@ -43,8 +43,8 @@ func TestEmbeddedProfilesValid(t *testing.T) {
 	if err := dec.Decode(&seeds); err != nil {
 		t.Fatalf("profiles.json does not decode strictly: %v", err)
 	}
-	if len(seeds) != 9 {
-		t.Fatalf("profiles.json has %d seeds, want 9", len(seeds))
+	if len(seeds) != 11 {
+		t.Fatalf("profiles.json has %d seeds, want 11", len(seeds))
 	}
 	for _, p := range seeds {
 		if p.ID == "" || p.Wire == "" || p.Match == "" {
@@ -95,7 +95,12 @@ func TestLookup_SeedResults(t *testing.T) {
 	}{
 		{"anthropicmsg", "claude-opus-5-5", "anthropicmsg/claude-opus-5-5"},
 		{"anthropicmsg", "claude-opus-4-8", "anthropicmsg/claude"},
-		{"openaichat", "anthropic/claude-sonnet-5.5", "openaichat/openrouter-claude"},
+		{"openaichat", "anthropic/claude-sonnet-5.5", "openaichat/openrouter-claude-5"},
+		{"openaichat", "anthropic/claude-sonnet-5-5", "openaichat/openrouter-claude-5"},
+		{"anthropicmsg", "anthropic/claude-sonnet-5.5", "anthropicmsg/openrouter-claude-5"},
+		{"anthropicmsg", "anthropic/claude-sonnet-5-5", "anthropicmsg/openrouter-claude-5"},
+		{"openaichat", "anthropic/claude-opus-4-8", "openaichat/openrouter-claude"},
+		{"anthropicmsg", "anthropic/claude-opus-4-8", "anthropicmsg/openrouter-claude"},
 		{"openaichat", "google/gemini-3.8-flash", "openaichat/openrouter-gemini-flash"},
 		{"openaichat", "qwen3.8-27b", "selfhosted/qwen"},
 		{"anthropicmsg", "qwen3.8-27b", "selfhosted/qwen"},
@@ -108,6 +113,59 @@ func TestLookup_SeedResults(t *testing.T) {
 				t.Fatalf("Lookup(%q, %q).ID = %q, want %q", tc.wire, tc.model, got.ID, tc.wantID)
 			}
 		})
+	}
+}
+
+func TestLookup_OpenRouterClaude5Effort(t *testing.T) {
+	// M-P27: OpenRouter's /api/v1/messages takes output_config.effort for Claude 5.x (live, 2026-12-01)
+	r := mustDefault(t)
+	p := r.Lookup("anthropicmsg", "anthropic/claude-sonnet-5.5")
+	if p.Caps.EffortStyle != llm.EffortAnthropic || len(p.Caps.Efforts) != 6 || p.EffortMap["minimal"] != "low" {
+		t.Fatalf("anthropicmsg profile = style %q efforts %v map %v, want anthropic, six levels and minimal->low",
+			p.Caps.EffortStyle, p.Caps.Efforts, p.EffortMap)
+	}
+	if p.Caps.ContextWindow != 1_000_000 || p.Caps.MaxOutputTokens != 128_000 {
+		t.Fatalf("window %d, max output %d", p.Caps.ContextWindow, p.Caps.MaxOutputTokens)
+	}
+	if o := r.Lookup("openaichat", "anthropic/claude-sonnet-5.5"); o.Caps.EffortStyle != llm.EffortReasoningObject {
+		t.Fatalf("openaichat style = %q, want reasoning_object", o.Caps.EffortStyle)
+	}
+}
+
+func TestLookup_OpenRouterClaude5Families(t *testing.T) {
+	// M-C22 (MAIN-N17): every Claude 5.x family on OpenRouter has a 1M window and 128K output
+	// (OpenRouter /api/v1/models, 2026-12-01) on both wires; Claude 4.x keeps the 200K/64K fallback.
+	r := mustDefault(t)
+	for family, ids := range map[string][]string{
+		"sonnet": {"anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5"},
+		"opus":   {"anthropic/claude-opus-5.5", "anthropic/claude-opus-5"},
+		"haiku":  {"anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5:batch"},
+		"fable":  {"anthropic/claude-fable-5.2", "anthropic/claude-fable-5.1", "anthropic/claude-fable-5"},
+	} {
+		for _, id := range ids {
+			for wire, style := range map[string]llm.EffortStyle{"anthropicmsg": llm.EffortAnthropic, "openaichat": llm.EffortReasoningObject} {
+				p := r.Lookup(wire, id)
+				if p.ID != wire+"/openrouter-claude-5" || p.Caps.ContextWindow != 1_000_000 || p.Caps.MaxOutputTokens != 128_000 || p.Caps.EffortStyle != style {
+					t.Errorf("%s: Lookup(%s, %s) = %s (window %d, output %d, effort %q), want %s/openrouter-claude-5 with 1M, 128K, %q",
+						family, wire, id, p.ID, p.Caps.ContextWindow, p.Caps.MaxOutputTokens, p.Caps.EffortStyle, wire, style)
+				}
+			}
+		}
+	}
+	for _, id := range []string{"anthropic/claude-opus-4.8", "anthropic/claude-sonnet-4.5", "anthropic/claude-haiku-4.5"} {
+		for _, wire := range []string{"anthropicmsg", "openaichat"} {
+			if p := r.Lookup(wire, id); p.ID != wire+"/openrouter-claude" || p.Caps.ContextWindow != 200_000 || p.Caps.MaxOutputTokens != 64_000 {
+				t.Errorf("Lookup(%s, %s) = %s (window %d, output %d), want the 200K/64K fallback", wire, id, p.ID, p.Caps.ContextWindow, p.Caps.MaxOutputTokens)
+			}
+		}
+	}
+}
+
+func TestLookup_SelfHostedQwenKeepsRefCycles(t *testing.T) {
+	// M-C21 (MAIN-N16): llama.cpp accepts $defs cycles (live, 2026-12-01); only a root "#" is
+	// rejected, and the llamacpp dialect rewrites that, so the schema is not relaxed
+	if p := mustDefault(t).Lookup("openaichat", "qwen3.8-27b"); p.Caps.NoSchemaRefCycles {
+		t.Fatalf("selfhosted/qwen NoSchemaRefCycles = true, want false")
 	}
 }
 

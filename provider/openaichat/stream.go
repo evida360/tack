@@ -3,7 +3,6 @@ package openaichat
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/evida360/tack/internal/ids"
@@ -57,6 +56,7 @@ type chunkUsage struct {
 
 type toolAcc struct {
 	id, name string
+	index    int // the Index of its events: its start position plus 1
 	args     strings.Builder
 }
 
@@ -65,7 +65,8 @@ type assembler struct {
 	provider, model string
 	requestID       string
 	reasoning, text strings.Builder
-	tools           map[int]*toolAcc
+	tools           []*toolAcc       // in start order
+	open            map[int]*toolAcc // the call each wire index currently continues
 	finish          string
 	usage           *chunkUsage
 	binding         string // llm.BindingHash of the request; set by Stream, stamped on stored blocks
@@ -74,11 +75,11 @@ type assembler struct {
 }
 
 func newAssembler(provider, model string) *assembler {
-	return &assembler{provider: provider, model: model, tools: map[int]*toolAcc{}}
+	return &assembler{provider: provider, model: model, open: map[int]*toolAcc{}}
 }
 
 // add decodes one chunk and emits its events. Text and reasoning deltas have Index 0; the
-// events of tool call n have Index n+1.
+// events of the n-th tool call started (from 0) have Index n+1.
 func (a *assembler) add(raw []byte, onEvent func(llm.StreamEvent)) error {
 	var c chunk
 	if err := json.Unmarshal(raw, &c); err != nil {
@@ -128,25 +129,28 @@ func (a *assembler) add(raw []byte, onEvent func(llm.StreamEvent)) error {
 	return nil
 }
 
+// addToolCall adds one tool-call fragment. A fragment continues the call open at its index, unless
+// it carries a new non-empty id: some servers send every call at index 0 (MAIN-N6).
 func (a *assembler) addToolCall(tc chunkToolCall, onEvent func(llm.StreamEvent)) {
-	acc, started := a.tools[tc.Index]
-	if !started {
-		acc = &toolAcc{id: tc.ID, name: tc.Function.Name}
+	acc, started := a.open[tc.Index]
+	if !started || (tc.ID != "" && tc.ID != acc.id) {
+		acc = &toolAcc{id: tc.ID, name: tc.Function.Name, index: len(a.tools) + 1}
 		if acc.id == "" {
 			acc.id = "call_" + ids.Random()[:16]
 		}
-		a.tools[tc.Index] = acc
-		onEvent(llm.StreamEvent{Kind: llm.StreamToolUseStart, Index: tc.Index + 1, ToolUseID: acc.id, ToolName: acc.name})
+		a.tools = append(a.tools, acc)
+		a.open[tc.Index] = acc
+		onEvent(llm.StreamEvent{Kind: llm.StreamToolUseStart, Index: acc.index, ToolUseID: acc.id, ToolName: acc.name})
 	} else if acc.name == "" {
 		acc.name = tc.Function.Name
 	}
 	if frag := tc.Function.Arguments; frag != "" {
 		acc.args.WriteString(frag)
-		onEvent(llm.StreamEvent{Kind: llm.StreamToolInputDelta, Index: tc.Index + 1, ToolUseID: acc.id, Text: frag})
+		onEvent(llm.StreamEvent{Kind: llm.StreamToolInputDelta, Index: acc.index, ToolUseID: acc.id, Text: frag})
 	}
 }
 
-// response returns the assembled message: reasoning first, then text, then tool uses by index.
+// response returns the assembled message: reasoning first, then text, then tool uses in start order.
 // Tool input is the argument text as streamed ("{}" when empty); the loop validates it (EC-INT-03).
 func (a *assembler) response() (llm.Response, error) {
 	var blocks []llm.Block
@@ -158,13 +162,7 @@ func (a *assembler) response() (llm.Response, error) {
 	if a.text.Len() > 0 {
 		blocks = append(blocks, llm.TextBlock(a.text.String()))
 	}
-	order := make([]int, 0, len(a.tools))
-	for i := range a.tools {
-		order = append(order, i)
-	}
-	slices.Sort(order)
-	for _, i := range order {
-		acc := a.tools[i]
+	for _, acc := range a.tools {
 		input := acc.args.String()
 		if input == "" {
 			input = "{}"
@@ -201,8 +199,14 @@ func (a *assembler) response() (llm.Response, error) {
 }
 
 // mapUsage converts wire usage; a missing usage object gives zero tokens with Calls 1 (EC-INT-04).
-// When cached + written exceeds the prompt, the cached count includes the written tokens (Gemini
-// through OpenRouter), so the read share is cached − written (A-R03).
+// When cached + written exceeds the prompt, the two overlap (Gemini through OpenRouter reports the
+// tokens it wrote as cached too), and the overlap counts as reads: input = prompt − max(cached,
+// written), read = min(cached, prompt − input), write = the rest, so the parts still sum to
+// prompt_tokens (A-R32, M-P32). Evidence: the cassette openrouter-gemini/usage_cache has a call
+// with cached 7002 and written 7002 of 7007 prompt tokens that costs $0.00082, against $0.00053 for
+// the call with cached 7002 and written 0; the difference is OpenRouter's write charge on 7002
+// tokens. So the overlap is read from the cache and also billed for writing it; usage.cost holds
+// both, and the token split counts it as reads so the cache-read share sees the hit.
 func mapUsage(u *chunkUsage) llm.Usage {
 	out := llm.Usage{Calls: 1}
 	if u == nil {
@@ -210,7 +214,9 @@ func mapUsage(u *chunkUsage) llm.Usage {
 	}
 	cached, written := u.PromptDetails.CachedTokens, u.PromptDetails.CacheWriteTokens
 	if cached+written > u.PromptTokens {
-		cached = max(0, cached-written)
+		input := max(0, u.PromptTokens-max(cached, written))
+		cached = min(cached, u.PromptTokens-input)
+		written = u.PromptTokens - input - cached
 	}
 	out.InputTokens = max(0, u.PromptTokens-cached-written)
 	out.CacheReadTokens = cached

@@ -69,8 +69,14 @@ func TestEval_ScriptedSuite(t *testing.T) {
 func TestEval_CostCap(t *testing.T) {
 	// E08-S05 AC-3 (EC-OPS-02): the cap is reached after the first finished case, so only the two cases
 	// that were already running are done.
-	suite := writeSuiteFile(t, 4, "0.0006")
-	code, stdout, stderr := evalRun(t, nil, "--suite", suite, "--models", "scripted", "--reps", "1", "--max-usd", "0.0001", "--out", t.TempDir())
+	// It is a live run (M-P28: scripted runs ignore the cap), against a fake server that reports a cost.
+	const key = "eval-test-key"
+	cost := 0.0006
+	f := newFakeLLM(t, "ok", key, &cost)
+	suite := writeSuiteFile(t, 4, "0")
+	env := map[string]string{"TACK_LIVE": "1", doctorKeyEnv: key}
+	code, stdout, stderr := evalRun(t, env, "--suite", suite, "--models", "test/test-model", "--reps", "1", "--max-usd", "0.0001",
+		"--config", writeDoctorConfig(t, f.srv.URL), "--out", t.TempDir())
 	if code != 0 {
 		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
 	}
@@ -80,11 +86,29 @@ func TestEval_CostCap(t *testing.T) {
 	}
 }
 
-func TestEval_UnknownCost(t *testing.T) {
-	// M-P03 (SURFACE-3): an unknown cost prints "?", and with a cap it stops scheduling
+func TestEval_ScriptedIgnoresCostCap(t *testing.T) {
+	// M-P28: a scripted run, also of a named real model without TACK_LIVE=1, runs every case
 	suite := writeSuiteFile(t, 4, "null")
 	out := t.TempDir()
-	code, stdout, stderr := evalRun(t, nil, "--suite", suite, "--models", "scripted", "--reps", "1", "--max-usd", "5", "--out", out)
+	code, stdout, stderr := evalRun(t, nil, "--suite", suite, "--models", "openrouter/google/gemini-3.8-flash", "--reps", "1", "--max-usd", "0.001", "--out", out)
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
+	}
+	assertAbsent(t, stdout, "CP-SCR05-4")
+	if count(stdout, "CP-SCR05-2") != 4 {
+		t.Fatalf("want all 4 cases run:\n%s", stdout)
+	}
+}
+
+func TestEval_UnknownCost(t *testing.T) {
+	// M-P03 (SURFACE-3): an unknown cost prints "?", and with a cap it stops scheduling
+	const key = "eval-test-key"
+	f := newFakeLLM(t, "ok", key, nil) // a live run whose server reports no cost
+	suite := writeSuiteFile(t, 4, "null")
+	out := t.TempDir()
+	env := map[string]string{"TACK_LIVE": "1", doctorKeyEnv: key}
+	code, stdout, stderr := evalRun(t, env, "--suite", suite, "--models", "test/test-model", "--reps", "1", "--max-usd", "5",
+		"--config", writeDoctorConfig(t, f.srv.URL), "--out", out)
 	if code != 0 {
 		t.Fatalf("exit %d stderr %q\n%s", code, stderr, stdout)
 	}

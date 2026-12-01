@@ -59,6 +59,18 @@ func TestBudget_Tokens(t *testing.T) {
 	}
 }
 
+func TestBudget_TokensExactlyAtLimitIsAllowed(t *testing.T) {
+	// M-P25 (MAIN-N10): MaxTokens is a ceiling; reaching it exactly does not stop the run
+	var buf bytes.Buffer
+	cfg, p := budgetConfig(t, &buf, workSteps(4, llm.Usage{InputTokens: 10, OutputTokens: 5, Calls: 1})...)
+	cfg.Budget = core.Budget{MaxTokens: 30}
+	_, _, err := runOnce(t, cfg, userInput())
+	wantFailure(t, err, core.FailBudgetExhausted, "the run reached its budget")
+	if got := len(p.Requests()); got != 3 {
+		t.Fatalf("model calls = %d, want 3 (30 tokens after two calls is within the budget)", got)
+	}
+}
+
 func TestBudget_CostKnown(t *testing.T) {
 	// E04-S06 AC-2
 	var buf bytes.Buffer

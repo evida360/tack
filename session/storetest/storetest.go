@@ -21,7 +21,7 @@ import (
 )
 
 // Run runs the shared cases as subtests: CreateLoad, Errors, Append, Conflict, Segments,
-// Concurrent, RoundTrip and ExactBytes.
+// Concurrent, RoundTrip, Aliasing, LaterEntryWrongSeq, AppendMissingSession, DeleteThenCreate, Lister and ExactBytes.
 func Run(t *testing.T, newStore func(t *testing.T) session.Store) {
 	t.Run("CreateLoad", func(t *testing.T) {
 		// E06-S01 AC-1
@@ -189,6 +189,83 @@ func Run(t *testing.T, newStore func(t *testing.T) session.Store) {
 		}
 		if diff := cmp.Diff(meta, snap.Meta); diff != "" {
 			t.Errorf("meta mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("Aliasing", func(t *testing.T) {
+		// TOOLS-STATE-9: a caller that edits what it passed or got back cannot change the store
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		e := entry(1, 0)
+		if err := st.Append(ctx, "s1", 1, []session.Entry{e}); err != nil {
+			t.Fatalf("Append = %v, want nil", err)
+		}
+		e.Message.Blocks[0].Text = "edited after Append"
+		got := mustLoad(t, st, "s1")
+		if text := got.Entries[0].Message.Text(); text != "hello" {
+			t.Errorf("stored text = %q after the caller edited its entry, want hello", text)
+		}
+		got.Entries[0].Message.Blocks[0].Text = "edited after Load"
+		if text := mustLoad(t, st, "s1").Entries[0].Message.Text(); text != "hello" {
+			t.Errorf("stored text = %q after the caller edited a snapshot, want hello", text)
+		}
+	})
+
+	t.Run("LaterEntryWrongSeq", func(t *testing.T) {
+		// TOOLS-STATE-9: Seq must run without a gap inside one Append, and nothing is stored on error
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		if err := st.Append(ctx, "s1", 1, []session.Entry{entry(1, 0), entry(3, 0)}); !errors.Is(err, session.ErrInvalid) {
+			t.Errorf("Append(seq 1, 3) = %v, want ErrInvalid", err)
+		}
+		if snap := mustLoad(t, st, "s1"); len(snap.Entries) != 0 || snap.NextSeq != 1 {
+			t.Errorf("Load = %d entries, next %d, want 0 and 1 after a rejected Append", len(snap.Entries), snap.NextSeq)
+		}
+	})
+
+	t.Run("AppendMissingSession", func(t *testing.T) {
+		// TOOLS-STATE-9
+		st := newStore(t)
+		if err := st.Append(t.Context(), "nope", 1, []session.Entry{entry(1, 0)}); !errors.Is(err, session.ErrNotFound) {
+			t.Errorf("Append to a missing session = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("DeleteThenCreate", func(t *testing.T) {
+		// TOOLS-STATE-9: a deleted id starts again from an empty session
+		st, ctx := newStore(t), t.Context()
+		create(t, st, "s1")
+		if err := st.Append(ctx, "s1", 1, []session.Entry{entry(1, 0)}); err != nil {
+			t.Fatalf("Append = %v, want nil", err)
+		}
+		if err := st.Delete(ctx, "s1"); err != nil {
+			t.Fatalf("Delete = %v, want nil", err)
+		}
+		create(t, st, "s1")
+		if snap := mustLoad(t, st, "s1"); len(snap.Entries) != 0 || snap.NextSeq != 1 || snap.Segment != 0 {
+			t.Errorf("Load = %d entries, next %d, segment %d, want an empty session", len(snap.Entries), snap.NextSeq, snap.Segment)
+		}
+	})
+
+	t.Run("Lister", func(t *testing.T) {
+		// TOOLS-STATE-9: stores that implement session.Lister list newest first within the limit
+		st, ctx := newStore(t), t.Context()
+		lister, ok := st.(session.Lister)
+		if !ok {
+			t.Skip("the store does not implement session.Lister")
+		}
+		for i, id := range []string{"old", "new", "mid"} {
+			at := stamp().Add(time.Duration([]int{0, 2, 1}[i]) * time.Hour)
+			if err := st.Create(ctx, session.Meta{ID: id, CreatedAt: at}); err != nil {
+				t.Fatalf("Create(%s) = %v", id, err)
+			}
+		}
+		got, err := lister.List(ctx, 2)
+		if err != nil || len(got) != 2 || got[0].ID != "new" || got[1].ID != "mid" {
+			t.Errorf("List(2) = %v, %v; want new then mid", got, err)
+		}
+		if none, err := lister.List(ctx, 0); err != nil || len(none) != 0 {
+			t.Errorf("List(0) = %v, %v; want none", none, err)
 		}
 	})
 

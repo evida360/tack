@@ -1,6 +1,7 @@
 package openaichat
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
@@ -95,6 +96,37 @@ func TestAssemble_ParallelTools(t *testing.T) {
 	}
 }
 
+func TestAssemble_ToolCallsReuseAnIndex(t *testing.T) {
+	// MAIN-N6: some servers (Gemini through OpenRouter) send every parallel call at index 0; a
+	// new non-empty id at a started index opens a new call.
+	call := func(id, name, args string) string {
+		return sseChunk(`{"tool_calls":[{"index":0,"id":"`+id+`","type":"function","function":{"name":"`+name+`","arguments":`+args+`}}]}`, "null")
+	}
+	more := sseChunk(`{"tool_calls":[{"index":0,"function":{"arguments":"\"}"}}]}`, "null")
+	events, resp := assemble(t, call("c0", "get_weather", `"{\"city\":\"Tabriz"`)+more+
+		call("c1", "get_time", `"{\"zone\":\"Tehran"`)+more+sseChunk(`{}`, `"tool_calls"`))
+	want := []llm.ToolUse{
+		{ID: "c0", Name: "get_weather", Input: json.RawMessage(`{"city":"Tabriz"}`)},
+		{ID: "c1", Name: "get_time", Input: json.RawMessage(`{"zone":"Tehran"}`)},
+	}
+	if diff := cmp.Diff(want, resp.Message.ToolUses()); diff != "" {
+		t.Errorf("tool uses (-want +got):\n%s", diff)
+	}
+	var starts []llm.StreamEvent
+	for _, ev := range events {
+		if ev.Kind == llm.StreamToolUseStart {
+			starts = append(starts, ev)
+		}
+	}
+	wantStarts := []llm.StreamEvent{
+		{Kind: llm.StreamToolUseStart, Index: 1, ToolUseID: "c0", ToolName: "get_weather"},
+		{Kind: llm.StreamToolUseStart, Index: 2, ToolUseID: "c1", ToolName: "get_time"},
+	}
+	if diff := cmp.Diff(wantStarts, starts); diff != "" {
+		t.Errorf("tool_use_start events (-want +got):\n%s", diff)
+	}
+}
+
 func TestAssemble_Usage(t *testing.T) {
 	// E02-S02 AC-5
 	full := sseChunk(`{"content":"a"}`, `"stop"`) +
@@ -106,14 +138,23 @@ func TestAssemble_Usage(t *testing.T) {
 	if diff := cmp.Diff(want, resp.Usage); diff != "" {
 		t.Errorf("usage (-want +got):\n%s", diff)
 	}
-	// A-R03 (PROVIDERS-3): Gemini through OpenRouter reports the written tokens inside the cached
-	// ones, so cached + written exceeds the prompt; the total still equals prompt_tokens.
+	// A-R03 (PROVIDERS-3), M-P32: Gemini through OpenRouter reports the written tokens inside the
+	// cached ones, so cached + written exceeds the prompt; the overlap counts as reads (it is billed
+	// as reads), and the total still equals prompt_tokens.
 	_, resp = assemble(t, sseChunk(`{"content":"a"}`, `"stop"`)+
 		`data: {"choices":[],"usage":{"prompt_tokens":7007,"completion_tokens":20,`+
 		`"prompt_tokens_details":{"cached_tokens":7002,"cache_write_tokens":7002}}}`+"\n\n")
-	want = llm.Usage{InputTokens: 5, CacheWriteTokens: 7002, OutputTokens: 20, Calls: 1}
+	want = llm.Usage{InputTokens: 5, CacheReadTokens: 7002, OutputTokens: 20, Calls: 1}
 	if diff := cmp.Diff(want, resp.Usage); diff != "" || resp.Usage.TotalInputTokens() != 7007 {
 		t.Errorf("overlapping cache usage: total %d, want 7007; (-want +got):\n%s", resp.Usage.TotalInputTokens(), diff)
+	}
+	// A partial overlap: 4000 read, and the 3002 written tokens beyond them.
+	_, resp = assemble(t, sseChunk(`{"content":"a"}`, `"stop"`)+
+		`data: {"choices":[],"usage":{"prompt_tokens":7007,"completion_tokens":20,`+
+		`"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7002}}}`+"\n\n")
+	want = llm.Usage{InputTokens: 5, CacheReadTokens: 4000, CacheWriteTokens: 3002, OutputTokens: 20, Calls: 1}
+	if diff := cmp.Diff(want, resp.Usage); diff != "" || resp.Usage.TotalInputTokens() != 7007 {
+		t.Errorf("partial overlap: total %d, want 7007; (-want +got):\n%s", resp.Usage.TotalInputTokens(), diff)
 	}
 	_, resp = assemble(t, sseChunk(`{"content":"a"}`, `"stop"`))
 	if diff := cmp.Diff(llm.Usage{Calls: 1}, resp.Usage); diff != "" {

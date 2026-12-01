@@ -26,6 +26,8 @@ type Schema struct {
 	raw      json.RawMessage
 	resolved *jsonschema.Resolved
 
+	nullRoot *jsonschema.Schema // a second parse, walked to find optional properties
+
 	once     sync.Once
 	objShape *objectShape // built on the first failed validation
 }
@@ -46,7 +48,11 @@ func Compile(raw json.RawMessage) (*Schema, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidSchema, err)
 	}
-	return &Schema{raw: bytes.Clone(raw), resolved: resolved}, nil
+	var walk jsonschema.Schema
+	if err := json.Unmarshal(raw, &walk); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidSchema, err)
+	}
+	return &Schema{raw: bytes.Clone(raw), resolved: resolved, nullRoot: &walk}, nil
 }
 
 // Raw returns the schema bytes given to Compile.
@@ -74,6 +80,106 @@ func (s *Schema) Validate(instance json.RawMessage) error {
 
 const rootChain = "validating root: "
 
+// maxNullDepth bounds the walk of dropNull through $ref chains.
+const maxNullDepth = 64
+
+// Normalize returns instance without every null-valued property that is optional and whose schema
+// cannot accept null, at any depth and through "#" and "#/$defs" references: encoding/json reads
+// such a null as "not given", and models often send it for an optional field. Callers validate and
+// run the result, so the bytes that were checked are the bytes that are used.
+//
+// A null stays when the property is required, or when its schema could accept it: it has no type,
+// lists null among its types, or uses anyOf, oneOf, allOf, enum, const or not (so {} and true keep
+// theirs). When the bytes hold no "null", or nothing is removed, instance itself is returned, without
+// a copy. Otherwise the result is encoded deterministically: sorted keys, no HTML escaping, numbers
+// as written. Bytes that are not valid JSON are returned unchanged.
+func (s *Schema) Normalize(instance json.RawMessage) json.RawMessage {
+	if !bytes.Contains(instance, []byte("null")) {
+		return instance
+	}
+	dec := json.NewDecoder(bytes.NewReader(instance))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil || dec.More() {
+		return instance
+	}
+	if !s.dropNull(s.nullRoot, v, 0) {
+		return instance
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return instance
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
+}
+
+// resolveRef follows "#" and "#/$defs/NAME" references of sc; it returns sc when it has none.
+func (s *Schema) resolveRef(sc *jsonschema.Schema) *jsonschema.Schema {
+	for range maxNullDepth {
+		switch {
+		case sc == nil:
+			return nil
+		case sc.Ref == "#":
+			sc = s.nullRoot
+		default:
+			name, ok := strings.CutPrefix(sc.Ref, "#/$defs/")
+			if !ok {
+				return sc
+			}
+			sc = s.nullRoot.Defs[name]
+		}
+	}
+	return nil
+}
+
+// dropNull removes the null optionals of v (a decoding of an instance of sc) and reports whether it
+// removed any.
+func (s *Schema) dropNull(sc *jsonschema.Schema, v any, depth int) bool {
+	if depth > maxNullDepth {
+		return false
+	}
+	sc = s.resolveRef(sc)
+	if sc == nil {
+		return false
+	}
+	changed := false
+	switch x := v.(type) {
+	case map[string]any:
+		for name, prop := range sc.Properties {
+			pv, present := x[name]
+			if !present {
+				continue
+			}
+			if pv == nil && !slices.Contains(sc.Required, name) && s.rejectsNull(prop) {
+				delete(x, name)
+				changed = true
+				continue
+			}
+			changed = s.dropNull(prop, pv, depth+1) || changed
+		}
+	case []any:
+		for _, item := range x {
+			changed = s.dropNull(sc.Items, item, depth+1) || changed
+		}
+	}
+	return changed
+}
+
+// rejectsNull reports whether the schema surely refuses null: it names its types and none is null,
+// and it has no keyword through which null could still be accepted.
+func (s *Schema) rejectsNull(sc *jsonschema.Schema) bool {
+	sc = s.resolveRef(sc)
+	if sc == nil || len(sc.AnyOf) > 0 || len(sc.OneOf) > 0 || len(sc.AllOf) > 0 || sc.Enum != nil || sc.Const != nil || sc.Not != nil {
+		return false
+	}
+	if sc.Type == "" && len(sc.Types) == 0 {
+		return false
+	}
+	return sc.Type != "null" && !slices.Contains(sc.Types, "null")
+}
+
 // chainRe matches the chain the library puts before a property's own problem.
 var chainRe = regexp.MustCompile(`^validating root: (validating /properties/[^:]*: )?`)
 
@@ -83,6 +189,7 @@ type objectShape struct {
 	names    map[string]bool
 	closed   bool // additionalProperties is false
 	props    map[string]*jsonschema.Resolved
+	nested   map[string]*objectShape // properties that are themselves plain object schemas
 }
 
 // shape returns the objectShape of the schema, or nil when it is not a plain object schema (any
@@ -108,7 +215,7 @@ func buildShape(raw json.RawMessage) *objectShape {
 	if json.Unmarshal(root["type"], &typ) != nil || typ != "object" {
 		return nil
 	}
-	sh := &objectShape{names: map[string]bool{}, props: map[string]*jsonschema.Resolved{}}
+	sh := &objectShape{names: map[string]bool{}, props: map[string]*jsonschema.Resolved{}, nested: map[string]*objectShape{}}
 	if r, ok := root["required"]; ok && json.Unmarshal(r, &sh.required) != nil {
 		return nil
 	}
@@ -146,6 +253,9 @@ func buildShape(raw json.RawMessage) *objectShape {
 		}
 		sh.names[name] = true
 		sh.props[name] = res
+		if n := buildShape(sub); n != nil {
+			sh.nested[name] = n
+		}
 	}
 	return sh
 }
@@ -158,6 +268,13 @@ func (s *Schema) explain(v any) string {
 	if sh == nil || !ok {
 		return ""
 	}
+	return strings.Join(sh.problems(m), "; ")
+}
+
+// problems lists every problem of m: missing required properties, unknown properties, then each
+// property in sorted order. A property that is itself a plain object schema is listed the same way,
+// each problem prefixed with the property's name.
+func (sh *objectShape) problems(m map[string]any) []string {
 	var problems, missing, unknown []string
 	for _, name := range sh.required {
 		if _, there := m[name]; !there {
@@ -183,12 +300,22 @@ func (s *Schema) explain(v any) string {
 		if !ok {
 			continue
 		}
-		if err := res.Validate(map[string]any{name: m[name]}); err != nil {
-			problems = append(problems, fmt.Sprintf("property %q: %s", name,
-				strings.ReplaceAll(chainRe.ReplaceAllString(err.Error(), ""), "\n", "; ")))
+		err := res.Validate(map[string]any{name: m[name]})
+		if err == nil {
+			continue
 		}
+		if inner, ok := m[name].(map[string]any); ok && sh.nested[name] != nil {
+			if list := sh.nested[name].problems(inner); len(list) > 0 {
+				for _, p := range list {
+					problems = append(problems, fmt.Sprintf("property %q: %s", name, p))
+				}
+				continue
+			}
+		}
+		problems = append(problems, fmt.Sprintf("property %q: %s", name,
+			strings.ReplaceAll(chainRe.ReplaceAllString(err.Error(), ""), "\n", "; ")))
 	}
-	return strings.Join(problems, "; ")
+	return problems
 }
 
 // Infer returns the JSON Schema of T, marshalled.
@@ -200,9 +327,62 @@ func Infer[T any]() (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("schema: infer %s: %w", name, err)
 	}
+	dropOptionalNull(s, false)
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return nil, fmt.Errorf("schema: infer %s: %w", name, err)
 	}
-	return raw, nil
+	return spellOutTrue(raw), nil
+}
+
+// spellOutTrue rewrites every JSON true value of raw as {}: the library writes an empty schema as
+// true, which not every provider accepts. Inferred schemas hold no other boolean true. Strings are
+// copied untouched, so a description that contains "true" stays as it is.
+func spellOutTrue(raw []byte) []byte {
+	out := make([]byte, 0, len(raw))
+	inString := false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		switch {
+		case inString:
+			out = append(out, c)
+			if c == '\\' && i+1 < len(raw) {
+				i++
+				out = append(out, raw[i])
+			} else if c == '"' {
+				inString = false
+			}
+		case c == '"':
+			inString = true
+			out = append(out, c)
+		case bytes.HasPrefix(raw[i:], []byte("true")):
+			out = append(out, '{', '}')
+			i += len("true") - 1
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// dropOptionalNull removes "null" from the types of optional properties: a field the model may
+// leave out needs no null, and a type list costs tokens and trips some providers. A required
+// pointer keeps its null (the key must be present, and may be null). isOptional is the state of s.
+func dropOptionalNull(s *jsonschema.Schema, isOptional bool) {
+	if s == nil {
+		return
+	}
+	if isOptional && len(s.Types) == 2 {
+		for i, ty := range s.Types {
+			if ty == "null" {
+				s.Type, s.Types = s.Types[1-i], nil
+				break
+			}
+		}
+	}
+	for name, p := range s.Properties {
+		dropOptionalNull(p, !slices.Contains(s.Required, name))
+	}
+	dropOptionalNull(s.Items, isOptional)
+	dropOptionalNull(s.AdditionalProperties, false)
 }

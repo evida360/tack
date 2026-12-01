@@ -22,7 +22,7 @@ const delimiter = "---"
 // the fields map is empty and body is raw. YAML errors keep the library's line
 // numbers, which count from the first line after the opening delimiter.
 func Parse(raw []byte) (fields map[string]any, body []byte, err error) {
-	rest, ok := afterOpening(raw)
+	rest, ok := afterOpening(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))) // an editor's UTF-8 BOM
 	if !ok {
 		return map[string]any{}, raw, nil
 	}

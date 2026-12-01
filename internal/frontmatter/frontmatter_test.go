@@ -29,6 +29,19 @@ func TestParse_Basic(t *testing.T) {
 	}
 }
 
+func TestParse_BOM(t *testing.T) {
+	// M-P25 (MAIN-N11): a UTF-8 byte order mark before the front matter is accepted
+	fields, body, err := frontmatter.Parse([]byte("\xef\xbb\xbf---\r\nname: a\r\n---\r\nbody\r\n"))
+	if err != nil || fields["name"] != "a" || string(body) != "body\r\n" {
+		t.Fatalf("Parse = %v, %q, %v; want the name field and the body", fields, body, err)
+	}
+	// Without front matter the raw bytes, BOM included, are the body.
+	raw := []byte("\xef\xbb\xbfjust text")
+	if _, body, err := frontmatter.Parse(raw); err != nil || string(body) != string(raw) {
+		t.Fatalf("Parse(no front matter) body = %q, %v; want the raw text", body, err)
+	}
+}
+
 func TestParse_CRLFAndNone(t *testing.T) {
 	// E07-S01 AC-2
 	fields, body, err := frontmatter.Parse([]byte("---\r\nname: a\r\ndescription: b\r\n---\r\n# Body\r\n"))

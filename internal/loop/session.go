@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/evida360/tack/compact"
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/llm"
 	"github.com/evida360/tack/session"
@@ -101,6 +102,7 @@ func (r *run) loadSession() *core.Failure {
 	r.sess = &sessionState{snap: snap, nextSeq: snap.NextSeq, segment: snap.Segment}
 	r.sessionID, r.em.sessionID = id, id
 	r.history = snap.Messages()
+	r.seedCalibration(snap)
 	start, ok := snap.SegmentStart()
 	switch {
 	case !ok:
@@ -111,6 +113,29 @@ func (r *run) loadSession() *core.Failure {
 		return r.compactNow(session.ReasonSystemChanged)
 	}
 	return nil
+}
+
+// seedCalibration anchors the first compaction check of a resumed run to the input tokens of the
+// segment's last stored call on this model (ENGINE-7): lastInputTokens is what that call reported
+// and lastEstimate the estimate of the request that produced it, the messages before its answer.
+func (r *run) seedCalibration(snap session.Snapshot) {
+	n := 0 // messages before the entry
+	at, tokens := -1, 0
+	for _, e := range snap.Entries {
+		if e.Kind != session.KindMessage || e.Message == nil {
+			continue
+		}
+		if e.Message.Role == llm.RoleAssistant && e.Usage != nil && e.Model == r.model && e.Usage.TotalInputTokens() > 0 {
+			at, tokens = n, e.Usage.TotalInputTokens()
+		}
+		n++
+	}
+	if at < 0 {
+		return
+	}
+	binding := llm.BindingHash(r.cfg.System, r.specs)
+	req := llm.Request{System: r.cfg.System, Tools: r.specs, Messages: llm.ReplayFilter(r.history[:at], r.provider.Name(), r.model, binding)}
+	r.lastInputTokens, r.lastEstimate = tokens, compact.Estimate(req)
 }
 
 // persistRunStart appends the run_start entry (§12.5.1 step 9).
@@ -201,6 +226,8 @@ func (r *run) storeFailure(err error) *core.Failure {
 	switch {
 	case errors.Is(err, session.ErrConflict):
 		return &core.Failure{Code: core.FailSessionBusy, Message: MsgSessionBusy, Err: err}
+	case errors.Is(err, session.ErrNotFound): // an unknown SessionID is the caller's (MAIN-N7)
+		return &core.Failure{Code: core.FailInvalidRequest, Message: MsgInvalidRequest, Err: err}
 	case r.ctx.Err() != nil:
 		return r.contextFailure()
 	}

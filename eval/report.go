@@ -20,7 +20,9 @@ type ModelReport struct {
 	CostKnown      bool    `json:"costKnown"`      // every rep reported a cost; false means CostUSD is a lower bound
 	MedianTurns    float64 `json:"medianTurns"`    // over all reps
 	P95LatencyMs   float64 `json:"p95LatencyMs"`   // nearest rank over all reps
-	CacheReadShare float64 `json:"cacheReadShare"` // cache-read tokens / all input tokens
+	CacheReadShare float64 `json:"cacheReadShare"` // M-4.1: cache-read tokens / all input tokens over the reps of two or more turns
+	// FirstRepCacheReadShare is the same share over only the first rep of each case, which starts cold.
+	FirstRepCacheReadShare float64 `json:"firstRepCacheReadShare"`
 	// StructuredRuns counts the reps that asked for structured output; StructuredOutputSuccess is the
 	// share of them that ended with a submitted output.
 	StructuredRuns          int     `json:"structuredRuns"`
@@ -40,11 +42,16 @@ type Report struct {
 	Done       int           `json:"done"`
 	CapReached bool          `json:"capReached"`
 	Failed     []FailedCase  `json:"failed"`
+	// Scripted marks a run that used scripted providers; its costs and cache shares are not real.
+	Scripted bool `json:"scripted"`
+	// CasesRun is the number of cases that ran (the same as Done).
+	CasesRun int `json:"casesRun"`
 }
 
 // BuildReport computes the report of a run, models in order of first appearance.
 func BuildReport(res Result) Report {
-	rep := Report{Models: []ModelReport{}, Done: res.Done, CapReached: res.CapReached, Failed: []FailedCase{}}
+	rep := Report{Models: []ModelReport{}, Done: res.Done, CapReached: res.CapReached, Failed: []FailedCase{},
+		Scripted: res.Scripted, CasesRun: res.Done}
 	byModel := map[string][]CaseResult{}
 	var order []string
 	for _, c := range res.Cases {
@@ -59,18 +66,24 @@ func BuildReport(res Result) Report {
 	for _, name := range order {
 		m := ModelReport{Model: name, Cases: len(byModel[name]), CostKnown: true}
 		var turns, latencies []float64
-		var cacheRead, input, submitted int
+		var cacheRead, input, firstCache, firstInput, submitted int
 		for _, c := range byModel[name] {
 			if c.Passed {
 				m.Passed++
 			}
 			m.CostUSD += c.CostUSD
 			m.CostKnown = m.CostKnown && c.CostKnown
-			for _, r := range c.Reps {
+			for i, r := range c.Reps {
 				turns = append(turns, float64(r.Turns))
 				latencies = append(latencies, float64(r.Latency.Milliseconds()))
-				cacheRead += r.Usage.CacheReadTokens
-				input += r.Usage.TotalInputTokens()
+				if r.Turns >= 2 { // a one-turn rep cannot read a cache it wrote itself
+					cacheRead += r.Usage.CacheReadTokens
+					input += r.Usage.TotalInputTokens()
+					if i == 0 {
+						firstCache += r.Usage.CacheReadTokens
+						firstInput += r.Usage.TotalInputTokens()
+					}
+				}
 				if r.HasSchema {
 					m.StructuredRuns++
 					if r.Submitted {
@@ -83,6 +96,7 @@ func BuildReport(res Result) Report {
 		m.MedianTurns = median(turns)
 		m.P95LatencyMs = percentile95(latencies)
 		m.CacheReadShare = ratio(cacheRead, input)
+		m.FirstRepCacheReadShare = ratio(firstCache, firstInput)
 		m.StructuredOutputSuccess = ratio(submitted, m.StructuredRuns)
 		rep.Models = append(rep.Models, m)
 	}
@@ -125,6 +139,10 @@ func (r Report) JSON() ([]byte, error) {
 func (r Report) Markdown() string {
 	var b strings.Builder
 	b.WriteString("# Eval report\n\n")
+	if r.Scripted {
+		b.WriteString("This run used the scripted model; costs and cache shares are not real.\n\n")
+	}
+	fmt.Fprintf(&b, "%d cases run.\n\n", r.CasesRun)
 	if r.CapReached {
 		fmt.Fprintf(&b, "The cost cap was reached after %d cases.\n\n", r.Done)
 	}

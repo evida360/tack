@@ -23,37 +23,44 @@ const textSummary = "<summary-of-earlier-conversation>\n%s\n</summary-of-earlier
 // maxCompactions is how many compactions one run may make (§12.5.2).
 const maxCompactions = 2
 
-// maybeCompact compacts the segment when the next request is estimated above Threshold ×
-// ContextWindow, and fails with agent_context_overflow when it is still above the window
-// (§12.5.1 step 11c, §12.5.2); with compaction disabled only the window is checked. The estimate is
+// maybeCompact compacts the segment when the next request is estimated above min(Threshold ×
+// ContextWindow, ContextWindow − MaxTokens), and fails with agent_context_overflow when it still
+// leaves the window no room for MaxTokens of output (§12.5.1 step 11c, §12.5.2, MAIN-N2); with
+// compaction disabled only that room is checked. A MaxTokens at or above the window is ignored. The estimate is
 // anchored to the input tokens the last call reported (compact.Calibrated), and r.lastEstimate
 // keeps the plain estimate of the request about to be sent. A profile without a context window
 // checks nothing. In the first turn it first announces a compaction made while the session was
-// opened, which happened before started (§12.5.1).
-func (r *run) maybeCompact() *core.Failure {
+// opened, which happened before started (§12.5.1). It returns the request it checked, which the
+// turn sends, so the request is built once per turn (ENGINE-13).
+func (r *run) maybeCompact() (llm.Request, *core.Failure) {
 	if r.turns == 1 && r.compactions > 0 { // only openSession compacts before the first turn
 		if f := r.announceCompaction(session.ReasonSystemChanged); f != nil {
-			return f
+			return llm.Request{}, f
 		}
 	}
+	req := r.request()
 	window := r.profile.Caps.ContextWindow
 	if window <= 0 {
-		return nil
+		return req, nil
 	}
-	req := r.request()
+	// The input must leave the window room for the answer (MAIN-N2).
+	room := window - req.MaxTokens
+	if room <= 0 {
+		room = window
+	}
 	est := compact.Calibrated(req, r.lastInputTokens, r.lastEstimate)
-	if !r.cfg.Compaction.Disabled && float64(est) > r.cfg.Compaction.Threshold*float64(window) {
+	if !r.cfg.Compaction.Disabled && float64(est) > min(r.cfg.Compaction.Threshold*float64(window), float64(room)) {
 		if f := r.compactNow("threshold"); f != nil {
-			return f
+			return llm.Request{}, f
 		}
 		req = r.request()
 		est = compact.Calibrated(req, r.lastInputTokens, r.lastEstimate)
 	}
 	r.lastEstimate = compact.Estimate(req)
-	if est > window {
-		return contextOverflow()
+	if est > room {
+		return llm.Request{}, contextOverflow()
 	}
-	return nil
+	return req, nil
 }
 
 // compactNow summarises the current segment and continues in a new one (§12.5.2). A PreCompact
@@ -79,8 +86,12 @@ func (r *run) compactNow(reason string) *core.Failure {
 	profile := r.e.profiles.Lookup(llm.KindOf(r.provider), model)
 	req := compact.SummaryRequest(model, compact.RenderTranscript(r.history), summaryMaxTokens(profile, r.cfg.Compaction.MaxSummaryTokens))
 	req.Metadata, req.Effort = r.req.Metadata, lowestEffort(profile.Caps.Efforts)
-	if window := profile.Caps.ContextWindow; window > 0 && compact.Estimate(req) > window {
-		return contextOverflow()
+	if window := profile.Caps.ContextWindow; window > 0 {
+		est := compact.Estimate(req)
+		if est > window {
+			return contextOverflow()
+		}
+		req.MaxTokens = summaryLimit(req.MaxTokens, window, est, r.cfg.Compaction.MaxSummaryTokens)
 	}
 	summary, f := r.summarize(req, profile)
 	if f != nil {
@@ -183,6 +194,20 @@ func summaryMaxTokens(profile models.Profile, maxSummary int) int {
 		n = min(n, max(maxSummary, c.MaxOutputTokens))
 	}
 	return n
+}
+
+// summaryMargin is the room, in tokens, the summary call keeps free in its window for the error
+// of the estimate (MAIN-N2).
+const summaryMargin = 1024
+
+// summaryLimit returns the summary call's output limit n cut to what the window leaves after the
+// estimated transcript and summaryMargin, and never below maxSummary (MAIN-N2). A profile without
+// a window keeps n.
+func summaryLimit(n, window, est, maxSummary int) int {
+	if window <= 0 {
+		return n
+	}
+	return max(maxSummary, min(n, window-est-summaryMargin))
 }
 
 // announceCompaction emits compacted{reason}, then runs the PostCompact hook (§12.5.2 step 5).

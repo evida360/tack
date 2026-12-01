@@ -92,6 +92,68 @@ func TestNew_Invalid(t *testing.T) {
 	}
 }
 
+type nullableArgs struct {
+	City   string   `json:"city"`
+	Unit   *string  `json:"unit,omitempty"`
+	Tags   []string `json:"tags,omitempty"`
+	Note   string   `json:"note,omitempty"`
+	Nested *struct {
+		Opt *int `json:"opt,omitempty"`
+	} `json:"nested,omitempty"`
+}
+
+func TestNew_NullForOptionalFields(t *testing.T) {
+	// M-P30 (MAIN-N15): a typed tool takes null for optional fields, and its handler sees what an
+	// omitted field gives; a required field given null is rejected
+	var got nullableArgs
+	tl, err := tool.New("weather", "d", func(_ context.Context, in nullableArgs, _ tool.Call) (tool.Result, error) {
+		got = in
+		return tool.Result{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := tool.NewSet(tl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withNulls := json.RawMessage(`{"city":"x","unit":null,"tags":null,"note":null,"nested":{"opt":null}}`)
+	if err := set.Validate("weather", set.Normalize("weather", withNulls)); err != nil {
+		t.Fatalf("Validate(nulls) = %v, want nil", err)
+	}
+	if _, err := tl.Call(t.Context(), tool.Call{Input: withNulls}); err != nil {
+		t.Fatal(err)
+	}
+	if got.City != "x" || got.Unit != nil || got.Tags != nil || got.Note != "" || got.Nested == nil || got.Nested.Opt != nil {
+		t.Fatalf("handler got %+v, want the zero values of omitted fields", got)
+	}
+	if err := set.Validate("weather", set.Normalize("weather", json.RawMessage(`{"city":null}`))); err == nil {
+		t.Fatal("Validate(required city = null) = nil, want an error")
+	}
+}
+
+func TestSet_Normalize(t *testing.T) {
+	// M-P31: a raw tool's optional non-nullable property loses its null; an unknown name is unchanged
+	tl, err := tool.NewRaw(tool.Spec{
+		Name: "raw", Description: "d",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"a":{"type":"string"}}}`),
+	}, func(context.Context, tool.Call) (tool.Result, error) { return tool.Result{}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := tool.NewSet(tl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(set.Normalize("raw", json.RawMessage(`{"a":null}`))); got != `{}` {
+		t.Errorf("Normalize(raw) = %s, want {}", got)
+	}
+	in := json.RawMessage(`{"a":null}`)
+	if got := set.Normalize("nope", in); &got[0] != &in[0] {
+		t.Errorf("Normalize(unknown) = %s, want the input itself", got)
+	}
+}
+
 func TestNew_DecodeErrorIsInvalidInput(t *testing.T) {
 	// M-P12 (TOOLS-STATE-3, A-R06): a decode error carries the ErrInvalidInput sentinel
 	tl, err := tool.New("get_weather", "d",

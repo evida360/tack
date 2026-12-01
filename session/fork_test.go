@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -55,9 +56,15 @@ func TestFork_Copies(t *testing.T) {
 	if snap.Segment != 0 || snap.NextSeq != 5 || snap.Meta.ID != "f1" {
 		t.Errorf("fork = id %q segment %d next %d, want f1 0 5", snap.Meta.ID, snap.Segment, snap.NextSeq)
 	}
+	if !snap.Meta.CreatedAt.After(t0) || snap.Meta.CreatedAt.Location() != time.UTC || snap.Meta.Labels["workspace"] != "w1" {
+		t.Errorf("fork meta = %+v, want a new UTC CreatedAt after the source's and the source's labels", snap.Meta)
+	}
 	orig, err := st.Load(t.Context(), "src")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !orig.Meta.CreatedAt.Equal(t0) {
+		t.Errorf("source CreatedAt = %v, want it unchanged", orig.Meta.CreatedAt)
 	}
 	if len(orig.Entries) != 6 || orig.NextSeq != 7 {
 		t.Errorf("source changed: %d entries, next %d, want 6 and 7", len(orig.Entries), orig.NextSeq)

@@ -164,6 +164,23 @@ func TestCostCap_UnknownCostStopsScheduling(t *testing.T) {
 	}
 }
 
+func TestCostCap_ScriptedRunsIgnoreIt(t *testing.T) {
+	// M-P28: a scripted target has no real cost, so a cap neither trips on it nor on its unknown cost
+	var scs []eval.Scenario
+	for _, id := range []string{"a", "b", "c", "d"} {
+		scs = append(scs, eval.Scenario{
+			ID: id, Input: "q", Scripted: []eval.ScriptedStep{{Text: "ok"}},
+			Expect: eval.Expect{FinalContains: []string{"ok"}},
+		})
+	}
+	tg := scriptedTarget()
+	tg.Scripted = true
+	res := run(t, scs, tg, eval.Config{Reps: 1, MaxUSD: 0.001, Concurrency: 1})
+	if res.CapReached || res.UnknownCost || res.Done != 4 || !res.Scripted {
+		t.Fatalf("done %d cap %v unknown %v scripted %v, want all 4 cases and no cap", res.Done, res.CapReached, res.UnknownCost, res.Scripted)
+	}
+}
+
 func TestGrader(t *testing.T) {
 	// E08-S05 AC-2 (what a rep must satisfy)
 	weather := eval.ToolDef{Name: "get_weather", Description: "d", ConcurrencySafe: true, Responses: map[string]string{"*": "sunny"}}

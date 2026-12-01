@@ -124,7 +124,7 @@ func evalTargets(models string, live bool, configPath string, env func(string) s
 	for _, name := range names {
 		if !live || name == scriptedModel {
 			scripted = true
-			targets = append(targets, eval.Target{Name: name, Model: scriptedModel, Provider: func(s eval.Scenario) (llm.Provider, error) {
+			targets = append(targets, eval.Target{Name: name, Model: scriptedModel, Scripted: true, Provider: func(s eval.Scenario) (llm.Provider, error) {
 				p, err := s.ScriptedProvider()
 				return p, err
 			}})

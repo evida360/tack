@@ -43,7 +43,7 @@ func TestReportFields(t *testing.T) {
 	}
 	want := []eval.ModelReport{
 		{Model: "m1", Cases: 2, Passed: 1, PassRate: 0.5, CostUSD: 0.10, MedianTurns: 2.5, P95LatencyMs: 400,
-			CacheReadShare: 0.5, StructuredRuns: 2, StructuredOutputSuccess: 0.5},
+			CacheReadShare: 400.0 / 700, StructuredRuns: 2, StructuredOutputSuccess: 0.5},
 		{Model: "m2", Cases: 1, Passed: 1, PassRate: 1, CostUSD: 0, MedianTurns: 5, P95LatencyMs: 50,
 			CacheReadShare: 0, StructuredRuns: 0, StructuredOutputSuccess: 0},
 	}
@@ -78,7 +78,7 @@ func TestReportFields(t *testing.T) {
 	}
 	md := r.Markdown()
 	for _, line := range []string{
-		"| m1 | 50.0% | 0.1000 | 2.5 | 400 | 50.0% | 50.0% |",
+		"| m1 | 50.0% | 0.1000 | 2.5 | 400 | 57.1% | 50.0% |",
 		"| m2 | 100.0% | 0.0000 | 5.0 | 50 | 0.0% | n/a |",
 		"- B (m1): rep 1: no output",
 	} {
@@ -94,6 +94,35 @@ func TestReportFields(t *testing.T) {
 	for _, f := range []string{"report.json", "report.md"} {
 		if b, err := os.ReadFile(filepath.Join(dir, f)); err != nil || len(b) == 0 {
 			t.Errorf("%s: %v", f, err)
+		}
+	}
+}
+
+func TestReport_MultiTurnCacheShareAndMarkers(t *testing.T) {
+	// M-P20 (SURFACE-9, SURFACE-8): M-4.1 over multi-turn reps, the first rep apart, and run markers
+	res := fakeRun()
+	res.Scripted = true
+	r := eval.BuildReport(res)
+	m := r.Models[0]
+	if !near(m.CacheReadShare, 400.0/700) || !near(m.FirstRepCacheReadShare, 100.0/300) {
+		t.Errorf("m1 shares = %v and first-rep %v, want 400/700 and 100/300", m.CacheReadShare, m.FirstRepCacheReadShare)
+	}
+	if r.Models[1].CacheReadShare != 0 || r.Models[1].FirstRepCacheReadShare != 0 {
+		t.Errorf("m2 shares = %+v, want 0", r.Models[1])
+	}
+	if !r.Scripted || r.CasesRun != 3 {
+		t.Errorf("markers: scripted %v, casesRun %d, want true and 3", r.Scripted, r.CasesRun)
+	}
+	js, _ := r.JSON()
+	for _, want := range []string{`"scripted": true`, `"casesRun": 3`, `"firstRepCacheReadShare"`} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("report.json lacks %s:\n%s", want, js)
+		}
+	}
+	md := r.Markdown()
+	for _, want := range []string{"scripted model", "3 cases run"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md lacks %q:\n%s", want, md)
 		}
 	}
 }

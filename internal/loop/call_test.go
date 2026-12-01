@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/evida360/tack/core"
 	"github.com/evida360/tack/llm"
+	"github.com/evida360/tack/models"
+	"github.com/evida360/tack/schema"
 	"github.com/evida360/tack/tacktest"
 	"github.com/evida360/tack/tool"
 )
@@ -143,6 +146,85 @@ func TestRetry_DeadlineTooClose(t *testing.T) {
 	wantFailure(t, err, core.FailAborted, MsgAborted)
 	if len(p.Requests()) != 1 {
 		t.Errorf("requests = %d, want 1 (no attempt after the interrupted wait)", len(p.Requests()))
+	}
+}
+
+func TestRetry_LongWaitTakesFallbackFirst(t *testing.T) {
+	// MAIN-N3: a wait above MaxDelay (Retry-After of an hour) or past the run's deadline takes the
+	// OnUnavailable fallback at once instead of waiting or failing.
+	for _, tc := range []struct {
+		name   string
+		err    *llm.Error
+		budget *core.Budget
+	}{
+		{"retry-after of an hour", &llm.Error{Code: llm.ErrRateLimited, RetryAfter: time.Hour}, nil},
+		{"backoff past the deadline", &llm.Error{Code: llm.ErrOverloaded, RetryAfter: 20 * time.Second}, &core.Budget{MaxDuration: 10 * time.Second}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p1 := tacktest.NewScriptedProvider(failStep(tc.err), tacktest.TextStep("unused")).WithName("p1")
+			p2 := tacktest.NewScriptedProvider(tacktest.TextStep("ok")).WithName("p2")
+			cfg := config(p1)
+			cfg.Fallbacks = []core.Fallback{{Provider: p2, Model: "m2", OnUnavailable: true}}
+			req := userText("go")
+			req.Budget = tc.budget
+			out, events, slept, err := retryRun(t, cfg, req)
+			if err != nil || out.Text != "ok" || out.Model != "m2" {
+				t.Fatalf("Run() = {Text %q, Model %q}, %v; want ok from m2", out.Text, out.Model, err)
+			}
+			if diff := cmp.Diff([]retryEvent{{1, 0, "fallback"}}, retries(events)); diff != "" || len(slept) != 0 || len(p1.Requests()) != 1 {
+				t.Errorf("waits %v, requests to p1 %d; retry events (-want +got):\n%s", slept, len(p1.Requests()), diff)
+			}
+		})
+	}
+	// Without a fallback the wait is the server's.
+	p := tacktest.NewScriptedProvider(failStep(&llm.Error{Code: llm.ErrRateLimited, RetryAfter: time.Hour}), tacktest.TextStep("ok"))
+	if _, _, slept, err := retryRun(t, config(p), userText("go")); err != nil || !slices.Equal(slept, []time.Duration{time.Hour}) {
+		t.Errorf("no fallback: waits %v, %v; want [1h] and the answer", slept, err)
+	}
+}
+
+func TestFallback_RebuildsSpecs(t *testing.T) {
+	// ENGINE-4: a fallback whose profile rejects recursive $ref gets the relaxed schema, and the
+	// run's binding follows the specs it now sends.
+	tree, err := os.ReadFile("../../schema/testdata/tree.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaxed, err := schema.RelaxRefCycles(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	treeTool, err := tool.NewRaw(tool.Spec{Name: "tree", Description: "A tree.", InputSchema: tree},
+		func(context.Context, tool.Call) (tool.Result, error) { return tool.TextResult("ok"), nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := models.NewRegistry(
+		models.Profile{ID: "test/m", Wire: "*", Match: "m", Caps: llm.Capabilities{DefaultMaxTokens: 100}},
+		models.Profile{ID: "test/m2", Wire: "*", Match: "m2", Caps: llm.Capabilities{DefaultMaxTokens: 100, NoSchemaRefCycles: true}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := tacktest.TextStep("ok")
+	answer.Response.Message.Blocks = append([]llm.Block{{Kind: llm.KindReasoning, Reasoning: &llm.Reasoning{Provider: "p2", Model: "m2", Text: "plan"}}},
+		answer.Response.Message.Blocks...)
+	p1 := tacktest.NewScriptedProvider(failStep(&llm.Error{Code: llm.ErrOverloaded, RetryAfter: time.Hour})).WithName("p1")
+	p2 := tacktest.NewScriptedProvider(answer).WithName("p2")
+	cfg := config(p1)
+	cfg.Profiles, cfg.System, cfg.Tools = reg, "sys", []tool.Tool{treeTool}
+	cfg.Fallbacks = []core.Fallback{{Provider: p2, Model: "m2", OnUnavailable: true}}
+	out, _, _, err := retryRun(t, cfg, userText("go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := p1.Requests()[0].Tools[0].InputSchema, p2.Requests()[0].Tools[0].InputSchema
+	if !bytes.Equal(first, tree) || !bytes.Equal(second, relaxed) {
+		t.Errorf("schemas sent: p1 %s, p2 %s; want the original, then the relaxed one", first, second)
+	}
+	want := llm.BindingHash("sys", p2.Requests()[0].Tools)
+	if b := out.Messages[len(out.Messages)-1].Blocks[0]; b.Reasoning == nil || b.Reasoning.Binding != want {
+		t.Errorf("answer's reasoning block %+v, want it bound to the fallback's specs", b)
 	}
 }
 

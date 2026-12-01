@@ -21,13 +21,14 @@ func (r *run) turn() (done bool, f *core.Failure) {
 	if f := r.checkBudget(); f != nil {
 		return false, f
 	}
-	if f := r.maybeCompact(); f != nil {
+	req, f := r.maybeCompact()
+	if f != nil {
 		return false, f
 	}
 	if f := r.gate(hook.Input{Event: hook.PreModelCall}); f != nil {
 		return false, f
 	}
-	resp, f := r.callModel(r.request())
+	resp, f := r.callModel(req)
 	if f != nil {
 		return false, f
 	}

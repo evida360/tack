@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"os"
@@ -67,6 +68,15 @@ func runChat(args []string, stdin io.Reader, stdout, stderr io.Writer, load envL
 			return configExit(stderr, &configError{Detail: err.Error()})
 		}
 		store = fsStore
+		if *resume != "" {
+			_, err := store.Load(context.Background(), *resume)
+			if errors.Is(err, session.ErrNotFound) {
+				return configExit(stderr, &configError{Detail: "session " + *resume + " not found"})
+			}
+			if err != nil {
+				return configExit(stderr, &configError{Detail: err.Error()})
+			}
+		}
 	}
 	ae, err := load(*configPath)
 	if err != nil {

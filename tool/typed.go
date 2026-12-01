@@ -13,6 +13,24 @@ import (
 // type. The loop answers it with the invalid-input text (CP-SCR10-2), not "failed unexpectedly".
 var ErrInvalidInput = errors.New("tool: invalid input")
 
+// InputError is the error of a typed tool whose input does not decode into its In type. Err is the
+// decoder's error; the loop shows its message to the model.
+type InputError struct {
+	Tool string
+	Err  error
+}
+
+// Error names the tool and the decoder's message.
+func (e *InputError) Error() string {
+	return fmt.Sprintf("%s: tool %s: decode input: %s", ErrInvalidInput, e.Tool, e.Err)
+}
+
+// Unwrap returns the decoder's error.
+func (e *InputError) Unwrap() error { return e.Err }
+
+// Is reports whether target is ErrInvalidInput.
+func (e *InputError) Is(target error) bool { return target == ErrInvalidInput }
+
 type options struct {
 	annotations Annotations
 	strict      bool
@@ -59,7 +77,7 @@ func New[In any](name, description string,
 	return NewRaw(spec, func(ctx context.Context, call Call) (Result, error) {
 		var v In
 		if err := json.Unmarshal(call.Input, &v); err != nil {
-			return Result{}, fmt.Errorf("%w: tool %s: decode input: %w", ErrInvalidInput, name, err)
+			return Result{}, &InputError{Tool: name, Err: err}
 		}
 		return fn(ctx, v, call)
 	})

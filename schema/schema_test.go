@@ -125,6 +125,49 @@ func TestCompile_Invalid(t *testing.T) {
 	}
 }
 
+func TestValidate_NestedDeterministic(t *testing.T) {
+	// M-P23 (MAIN-N12): a nested object lists all its problems, in the same fixed order
+	s := mustCompile(t, `{"type":"object","properties":{"n":{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"integer"}},"required":["a","b","c"],"additionalProperties":false}},"required":["n"]}`)
+	want := `property "n": required: missing properties: ["c"]; property "n": unexpected additional properties ["y" "z"]; ` +
+		`property "n": property "a": type: 1 has type "integer", want "string"; property "n": property "b": type: s has type "string", want "integer"`
+	for i := range 100 {
+		err := s.Validate(json.RawMessage(`{"n":{"z":1,"y":2,"b":"s","a":1}}`))
+		var ve *schema.ValidationError
+		if !errors.As(err, &ve) || ve.Problems != want {
+			t.Fatalf("call %d:\n got: %v\nwant: %s", i, err, want)
+		}
+	}
+}
+
+func TestInfer_CompactAndProviderFriendly(t *testing.T) {
+	// M-P22 (TOOLS-STATE-10): no "null" in optional fields' types, and {} instead of true
+	type nested struct {
+		Z string `json:"z"`
+	}
+	type in struct {
+		P     *string        `json:"p,omitempty"`
+		Q     *int           `json:"q"`
+		S     []string       `json:"s,omitempty"`
+		A     any            `json:"a,omitempty"`
+		M     map[string]any `json:"m,omitempty"`
+		N     *nested        `json:"n,omitempty"`
+		Items []any          `json:"items,omitempty"`
+		Note  string         `json:"note,omitempty" jsonschema:"keep :true in text"`
+	}
+	raw, err := schema.Infer[in]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"object","properties":{"p":{"type":"string"},"q":{"type":["null","integer"]},` +
+		`"s":{"type":"array","items":{"type":"string"}},"a":{},"m":{"type":"object","additionalProperties":{}},` +
+		`"n":{"type":"object","properties":{"z":{"type":"string"}},"required":["z"],"additionalProperties":false},` +
+		`"items":{"type":"array","items":{}},"note":{"type":"string","description":"keep :true in text"}},` +
+		`"required":["q"],"additionalProperties":false}`
+	if string(raw) != want {
+		t.Fatalf("schema =\n%s\nwant\n%s", raw, want)
+	}
+}
+
 func TestInfer_TimeIsDateTime(t *testing.T) {
 	// M-P12 (A-R06): time.Time is a string with format date-time
 	type withTime struct {

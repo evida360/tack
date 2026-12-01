@@ -35,7 +35,9 @@ type Target struct {
 	Effort llm.Effort
 	// IdleTimeout is the model idle timeout of the target; 0 means the core default.
 	IdleTimeout time.Duration
-	Provider    func(Scenario) (llm.Provider, error)
+	// Scripted marks a target that replays scripted answers; the report says so.
+	Scripted bool
+	Provider func(Scenario) (llm.Provider, error)
 }
 
 // RepResult is one repetition of a case.
@@ -70,6 +72,8 @@ type Result struct {
 	// UnknownCost is true when a cap was set and scheduling stopped because a finished case had an
 	// unknown cost, so the cap could not be enforced.
 	UnknownCost bool
+	// Scripted is true when any target used a scripted provider.
+	Scripted bool
 }
 
 // Run evaluates every scenario on every target on cfg.Concurrency workers. Before each case is scheduled
@@ -82,16 +86,20 @@ func Run(ctx context.Context, scenarios []Scenario, targets []Target, cfg Config
 		cfg.Now = clock.Real
 	}
 	var jobs []func() CaseResult
+	var isScripted []bool // per job: a scripted case has no real cost, so the cap ignores it
+	scripted := false
 	for _, tg := range targets {
 		if tg.Provider == nil {
 			return Result{}, errors.New("eval: target " + tg.Name + " has no provider")
 		}
 		for _, sc := range scenarios {
 			jobs = append(jobs, func() CaseResult { return runCase(ctx, sc, tg, cfg) })
+			isScripted = append(isScripted, tg.Scripted)
 		}
+		scripted = scripted || tg.Scripted
 	}
 	var (
-		res     Result
+		res     = Result{Scripted: scripted}
 		results = make([]CaseResult, len(jobs))
 		mu      sync.Mutex
 		spent   float64
@@ -124,8 +132,10 @@ func Run(ctx context.Context, scenarios []Scenario, targets []Target, cfg Config
 			c := job()
 			mu.Lock()
 			results[i] = c
-			spent += c.CostUSD
-			unknown = unknown || !c.CostKnown
+			if !isScripted[i] {
+				spent += c.CostUSD
+				unknown = unknown || !c.CostKnown
+			}
 			mu.Unlock()
 		}()
 	}

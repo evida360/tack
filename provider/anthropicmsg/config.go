@@ -83,6 +83,7 @@ func clientOptions(cfg Config) []option.RequestOption {
 		option.WithoutOpenTelemetry(),
 		option.WithHTTPClient(cfg.HTTPClient),
 		option.WithMaxRetries(0),
+		option.WithMiddleware(successBody), // PROVIDERS-7
 	}
 	switch {
 	case cfg.APIKey != "":

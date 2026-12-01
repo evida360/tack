@@ -36,7 +36,7 @@ func TestRunHook_ErrorAndPanic(t *testing.T) {
 	}{
 		{"error", func(context.Context, hook.Input) (hook.Output, error) {
 			return hook.Output{Decision: hook.Block, Reason: "no"}, errors.New("hook failed")
-		}, map[string]any{"level": "WARN", "msg": "tack.hook.error", "run_id": "run-11", "error": "hook failed"}},
+		}, map[string]any{"level": "WARN", "msg": "tack.hook.error", "run_id": "run-11", "reason": "error"}},
 		{"panic", func(context.Context, hook.Input) (hook.Output, error) { panic("hook") },
 			map[string]any{"level": "WARN", "msg": "tack.hook.error", "run_id": "run-11", "reason": "panic"}},
 	}
