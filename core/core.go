@@ -132,6 +132,10 @@ type CompactionConfig struct {
 	Threshold        float64 `json:"threshold,omitempty"`        // fraction of the context window; default 0.8
 	Model            string  `json:"model,omitempty"`            // summarizer model; "" uses the run's model
 	MaxSummaryTokens int     `json:"maxSummaryTokens,omitempty"` // default 4000
+	// TokenCap caps the compaction point in tokens, so a large window does not carry its whole size
+	// in every call: compaction starts above min(Threshold × window, window − MaxTokens, TokenCap).
+	// 0 means DefaultCompactionTokenCap; a negative value means no cap (the window only).
+	TokenCap int `json:"tokenCap,omitempty"`
 }
 
 // Defaults applied by Config.WithDefaults.
@@ -149,6 +153,7 @@ const (
 	DefaultRetryMaxDelay       = 30 * time.Second
 	DefaultCompactionThreshold = 0.8
 	DefaultMaxSummaryTokens    = 4000
+	DefaultCompactionTokenCap  = 200_000
 )
 
 // Config is fixed for the life of an Agent. Every field except Provider and Model has a default.
@@ -227,6 +232,9 @@ func (c Config) WithDefaults() Config {
 	}
 	if c.Compaction.MaxSummaryTokens == 0 {
 		c.Compaction.MaxSummaryTokens = DefaultMaxSummaryTokens
+	}
+	if c.Compaction.TokenCap == 0 {
+		c.Compaction.TokenCap = DefaultCompactionTokenCap
 	}
 	if c.PermissionMode == "" {
 		c.PermissionMode = permission.ModeDefault

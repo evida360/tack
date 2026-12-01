@@ -12,14 +12,21 @@
 // and "kind*" for zero or more. Kinds a pattern does not name are left out before matching, so
 // reasoning or text before a tool call still conforms.
 //
+// A case that sends a second request built on the first (usage_cache, reasoning_replay) also
+// checks that the second request body repeats the first one's system prompt, tools and messages
+// byte for byte, since a provider's prefix cache misses on any change (PROVIDERS-10).
+//
 // error_auth looks for the credentials the provider sent (the headers a cassette redacts, with the
 // Authorization scheme removed) in the error text, so a factory should use a distinctive fake key.
 package providertest
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -90,6 +97,10 @@ func runCase(t *testing.T, c tcase, newProvider Factory, opts Options) (string, 
 		k.out, k.e = send(t.Context(), p, req), nil
 		k.verify(c)
 	}
+	if c.setup != nil && len(k.failures) == 0 {
+		k.name = c.name
+		k.replayedPrefix()
+	}
 	if _, err := rt.result(); err != nil {
 		return "", []string{c.name + ": " + err.Error()}
 	}
@@ -113,11 +124,12 @@ func send(ctx context.Context, p llm.Provider, req llm.Request) outcome {
 // replayer is the transport of a case's client. It opens the cassette on the first request and
 // keeps the credentials the provider sent and the first failure.
 type replayer struct {
-	path string
-	mu   sync.Mutex
-	c    *cassette.Cassette
-	keys []string
-	err  error
+	path   string
+	mu     sync.Mutex
+	c      *cassette.Cassette
+	keys   []string
+	bodies [][]byte // the request bodies sent, in order
+	err    error
 }
 
 // RoundTrip implements http.RoundTripper.
@@ -133,6 +145,15 @@ func (r *replayer) RoundTrip(req *http.Request) (*http.Response, error) {
 				r.keys = append(r.keys, v)
 			}
 		}
+	}
+	if req.Body != nil {
+		body, err := io.ReadAll(req.Body)
+		_ = req.Body.Close()
+		if err != nil {
+			return nil, r.keep(err)
+		}
+		r.bodies = append(r.bodies, body)
+		req.Body = io.NopCloser(bytes.NewReader(body))
 	}
 	if r.c == nil {
 		c, err := cassette.New(r.path, cassette.ModeReplay, nil, nil)
@@ -161,6 +182,46 @@ func (r *replayer) result() ([]string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.keys, r.err
+}
+
+// sent returns the request bodies sent so far.
+func (r *replayer) sent() [][]byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.bodies)
+}
+
+// replayedPrefix wants the last request body to repeat the first one's system, tools and messages
+// byte for byte (PROVIDERS-10). Bodies that are not JSON objects, as a fake provider may send, and
+// cases with fewer than two requests are not checked.
+func (k *checker) replayedPrefix() {
+	bodies := k.rt.sent()
+	if len(bodies) < 2 {
+		return
+	}
+	var first, last map[string]json.RawMessage
+	if json.Unmarshal(bodies[0], &first) != nil || json.Unmarshal(bodies[len(bodies)-1], &last) != nil {
+		return
+	}
+	for _, field := range []string{"system", "tools"} {
+		if want, ok := first[field]; ok && !k.want(bytes.Equal(want, last[field]),
+			"replayed history: %s = %s, want the first request's %s", field, last[field], want) {
+			return
+		}
+	}
+	var before, after []json.RawMessage
+	if json.Unmarshal(first["messages"], &before) != nil || json.Unmarshal(last["messages"], &after) != nil {
+		k.want(false, "replayed history: messages is not a JSON array")
+		return
+	}
+	if !k.want(len(after) >= len(before), "replayed history: %d messages, want at least the first request's %d", len(after), len(before)) {
+		return
+	}
+	for i, want := range before {
+		if !k.want(bytes.Equal(want, after[i]), "replayed history: messages[%d] = %s, want the first request's %s", i, after[i], want) {
+			return
+		}
+	}
 }
 
 // checker collects the mismatches of one case.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
+	"fmt"
 	"testing"
 
 	"github.com/evida360/tack/tacktest"
@@ -24,8 +24,12 @@ func TestTools_DecodeErrorIsTyped(t *testing.T) {
 	}
 	_, err = tl.Call(t.Context(), tool.Call{Input: json.RawMessage(`{"n":"x"}`)})
 	var ie *tool.InputError
-	if !errors.As(err, &ie) || !errors.Is(err, tool.ErrInvalidInput) || !strings.HasPrefix(ie.Err.Error(), "json: cannot unmarshal string") {
-		t.Fatalf("err = %v, want *tool.InputError wrapping the decoder's error and ErrInvalidInput", err)
+	if !errors.As(err, &ie) || !errors.Is(err, tool.ErrInvalidInput) {
+		t.Fatalf("err = %v, want *tool.InputError wrapping ErrInvalidInput", err)
+	}
+	var ute *json.UnmarshalTypeError // the decoder's error is checked by its type, not by its wording
+	if !errors.As(ie.Err, &ute) || ute.Field != "n" {
+		t.Fatalf("InputError.Err = %v, want a *json.UnmarshalTypeError for field n", ie.Err)
 	}
 }
 
@@ -43,10 +47,14 @@ func TestTools_DecodeErrorIsInvalidInput(t *testing.T) {
 	}
 	cfg := config(nil)
 	cfg.Tools = []tool.Tool{tl}
+	var decoded in
+	decodeErr := json.Unmarshal([]byte(`{"n":"x"}`), &decoded) // the decoder's own message, whatever its wording
+	if decodeErr == nil {
+		t.Fatal("the test input decodes")
+	}
 	p, out, _ := toolRun(t, cfg, tacktest.Use("c1", "typed", `{"n":"x"}`))
 	got := resultTexts(t, p)
-	if len(got) != 1 || !strings.HasPrefix(got[0], "Error: the input does not match the tool's schema: ") ||
-		!strings.Contains(got[0], "cannot unmarshal string") || strings.Contains(got[0], "failed unexpectedly") {
+	if len(got) != 1 || got[0] != fmt.Sprintf(TextInvalidInput, decodeErr.Error()) {
 		t.Fatalf("result = %q, want CP-SCR10-2 with the decoder's message", got)
 	}
 	if out.Text != "done" {

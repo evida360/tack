@@ -1,6 +1,7 @@
 package compact
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/evida360/tack/llm"
@@ -63,6 +64,16 @@ func SummaryRequest(model string, transcript string, maxTokens int) llm.Request 
 		Messages:  []llm.Message{llm.UserMessage(llm.TextBlock(transcript))},
 		MaxTokens: maxTokens,
 	}
+}
+
+// PrefixSummaryRequest returns the summary call built on turn, the request the conversation would
+// send next (ENGINE-9): the same system prompt, tools, messages and cache marks, so a provider's
+// prefix cache serves them, then one user message with CP-SCR10-15, and maxTokens output tokens.
+func PrefixSummaryRequest(turn llm.Request, maxTokens int) llm.Request {
+	req := turn
+	req.Messages = slices.Concat(turn.Messages, []llm.Message{llm.UserMessage(llm.TextBlock(summarizerPrompt))})
+	req.MaxTokens = maxTokens
+	return req
 }
 
 // cut returns the first max characters of s.

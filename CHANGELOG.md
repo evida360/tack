@@ -38,6 +38,12 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
   - `chat --resume` checks the id first;
   - eval stops a case at its first failing rep (`--all-reps` runs them all), shows unknown costs as `?`, and reports the multi-turn cache share.
 
+### Changed after the review (owner follow-ups, A-R56…A-R62)
+- **Compaction:** starts at 200,000 tokens at the latest (`CompactionConfig.TokenCap`; set it higher, or negative for "window only"). Its summary call reuses the conversation's cached prefix.
+- **Cost cap:** `MaxCostUSD` is enforced on the known cost even when some calls report none.
+- **CLI:** `tack.json` providers may set an optional OpenRouter `routing` object. There is no default; the choice is the user's.
+- **Gate and CI:** the coverage floor is 85%, a Go 1.27 test that compared library error text is fixed, and C.12 checks that replayed request bytes are unchanged.
+
 ### Measured (review, 2026-12-01)
 - Building tool specs takes 0.13 ms per run instead of 11.7 ms.
 - A file-store append on a long session takes 0.20 ms instead of 30.7 ms.

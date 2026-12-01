@@ -303,9 +303,11 @@ func TestCompaction_SummaryOutputFitsTheWindow(t *testing.T) {
 }
 
 func TestCompaction_SummaryEffortAndRoom(t *testing.T) {
-	// A-R04: on a reasoning profile the summary call uses the lowest effort the profile accepts and
-	// the profile's default output limit, which leaves room for thinking; on a window this small the
-	// limit is what the window leaves (MAIN-N2), still above MaxSummaryTokens.
+	// A-R04: on a reasoning profile the summary call uses the profile's default output limit, which
+	// leaves room for thinking; on a window this small the limit is what the window leaves (MAIN-N2),
+	// still above MaxSummaryTokens. This summary fits as a prefix call, which keeps the run's effort
+	// so the cached messages stay valid (ENGINE-9); the transcript call's lowest effort is checked in
+	// TestCompaction_SummaryToolUseFallsBack.
 	reg, err := models.NewRegistry(models.Profile{ID: "test/m", Wire: "*", Match: "m", Caps: llm.Capabilities{
 		ContextWindow: 32_000, MaxOutputTokens: 20_000, DefaultMaxTokens: 16_000, Reasoning: llm.ReplayAnthropicBlocks,
 		EffortStyle: llm.EffortAnthropic, Efforts: []llm.Effort{llm.EffortHigh, llm.EffortLow, llm.EffortMedium},
@@ -321,8 +323,8 @@ func TestCompaction_SummaryEffortAndRoom(t *testing.T) {
 	if _, _, err := runOnce(t, cfg, req); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.Requests()[0]; got.Effort != llm.EffortLow || got.MaxTokens <= core.DefaultMaxSummaryTokens || got.MaxTokens > 16_000 {
-		t.Errorf("summary call effort %q, max tokens %d; want low and between 4000 and 16000", got.Effort, got.MaxTokens)
+	if got := p.Requests()[0]; got.Effort != llm.EffortHigh || got.MaxTokens <= core.DefaultMaxSummaryTokens || got.MaxTokens > 16_000 {
+		t.Errorf("summary call effort %q, max tokens %d; want the run's high and between 4000 and 16000", got.Effort, got.MaxTokens)
 	}
 }
 

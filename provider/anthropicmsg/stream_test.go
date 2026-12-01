@@ -390,7 +390,7 @@ func TestStream_InvalidRequest(t *testing.T) {
 		{"stored JSON", func(r *llm.Request) { r.Messages = append(r.Messages, llm.AssistantMessage(bad)) },
 			"llm anthropicmsg: invalid_request: anthropicmsg: message 1, block 0: reasoning is not valid JSON"},
 		{"extra not an object", func(r *llm.Request) { r.Extra = map[string]json.RawMessage{kind: json.RawMessage(`[1]`)} },
-			"llm anthropicmsg: invalid_request: anthropicmsg: Request.Extra must be a JSON object: json: cannot unmarshal array into Go value of type map[string]json.RawMessage"},
+			"llm anthropicmsg: invalid_request: anthropicmsg: Request.Extra must be a JSON object"}, // the encoding/json text after it differs between Go versions
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, api := serve(t, Config{})
@@ -398,7 +398,7 @@ func TestStream_InvalidRequest(t *testing.T) {
 			tc.edit(&req)
 			_, err := p.Stream(t.Context(), req, func(llm.StreamEvent) {})
 			var le *llm.Error
-			if !errors.As(err, &le) || le.Code != llm.ErrInvalidRequest || le.Partial || err.Error() != tc.want {
+			if !errors.As(err, &le) || le.Code != llm.ErrInvalidRequest || le.Partial || !strings.HasPrefix(err.Error(), tc.want) {
 				t.Errorf("Stream error = %v, want %q", err, tc.want)
 			}
 			if n := len(api.requests()); n != 0 {

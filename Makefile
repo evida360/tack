@@ -19,7 +19,7 @@ help:
 	  'fmt         fail if gofmt would change a file' \
 	  'lint        golangci-lint run ./...' \
 	  'test        race-enabled, shuffled tests of every package' \
-	  'cover       coverage floor of 60% on library packages' \
+	  'cover       coverage floor of 85% on library packages' \
 	  'tidy        fail if go.mod or go.sum are not tidy' \
 	  'vuln        govulncheck ./...' \
 	  'secrets     gitleaks over the git history' \
@@ -49,7 +49,7 @@ test:
 
 cover:
 	go test -count=1 -coverprofile=cover.out ./... > /dev/null
-	go run ./internal/tools/coverfloor -min 60 cover.out
+	go run ./internal/tools/coverfloor -min 85 cover.out
 
 tidy:
 	go mod tidy -diff

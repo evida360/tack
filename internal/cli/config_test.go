@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ func TestLoad_Example(t *testing.T) {
 		Wire: "openai-chat", BaseURL: "https://openrouter.ai/api/v1",
 		APIKeyEnv: "OPENROUTER_API_KEY", Dialect: "openrouter",
 	}
-	if s.Provider != "openrouter" || s.Entry != want {
+	if s.Provider != "openrouter" || !reflect.DeepEqual(s.Entry, want) {
 		t.Fatalf("provider = %q %+v, want openrouter %+v", s.Provider, s.Entry, want)
 	}
 	if s.Model != "google/gemini-3.8-flash" || s.Effort != llm.EffortLow || s.Key != "k" {

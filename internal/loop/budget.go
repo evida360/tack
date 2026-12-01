@@ -19,21 +19,24 @@ func failureMessages() map[string]string {
 }
 
 // checkBudget reports agent_budget_exhausted when the run's token or cost budget is used up
-// (§12.5.1 step 11b). Tool-call limits are enforced in settle (E04-S03). The cost limit applies
-// only while every call's cost is known; otherwise it is skipped and logged once per run.
+// (§12.5.1 step 11b). Tool-call limits are enforced in settle (E04-S03). The cost limit applies to
+// the known costs, a lower bound of the run's cost when some call's cost is unknown (ENGINE-10):
+// a call without a reported cost is priced from its profile where the profile has prices
+// (account), and one that still has no cost adds nothing; that is logged once per run, and
+// Usage.CostKnown stays false.
 func (r *run) checkBudget() *core.Failure {
 	exhausted := &core.Failure{Code: core.FailBudgetExhausted, Message: MsgBudget}
 	if max := r.budget.MaxTokens; max > 0 && r.usage.TotalInputTokens()+r.usage.OutputTokens > max {
 		return exhausted
 	}
 	max := r.budget.MaxCostUSD
-	switch {
-	case max <= 0:
-	case r.usage.CostKnown:
-		if r.usage.CostUSD >= max {
-			return exhausted
-		}
-	case r.usage.Calls > 0 && !r.costUnknownLogged:
+	if max <= 0 {
+		return nil
+	}
+	if r.usage.CostUSD >= max {
+		return exhausted
+	}
+	if !r.usage.CostKnown && r.usage.Calls > 0 && !r.costUnknownLogged {
 		r.costUnknownLogged = true
 		r.cfg.Logger.Info("tack.budget.cost_unknown", "run_id", r.id)
 	}

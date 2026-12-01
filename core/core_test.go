@@ -85,7 +85,7 @@ func TestWithDefaults(t *testing.T) {
 		SubmitToolName:     "submit_result",
 		OutputRetries:      2,
 		Retry:              core.RetryPolicy{MaxAttempts: 3, BaseDelay: time.Second, MaxDelay: 30 * time.Second},
-		Compaction:         core.CompactionConfig{Threshold: 0.8, MaxSummaryTokens: 4000},
+		Compaction:         core.CompactionConfig{Threshold: 0.8, MaxSummaryTokens: 4000, TokenCap: 200_000},
 		PermissionMode:     permission.ModeDefault,
 		Metrics:            observe.Nop{},
 	}

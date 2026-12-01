@@ -165,8 +165,9 @@ func TestNew_DecodeErrorIsInvalidInput(t *testing.T) {
 	if !errors.Is(err, tool.ErrInvalidInput) {
 		t.Fatalf("Call error = %v, want it to wrap tool.ErrInvalidInput", err)
 	}
-	if !strings.Contains(err.Error(), "cannot unmarshal number") {
-		t.Fatalf("Call error = %v, want the decoder's message", err)
+	var ute *json.UnmarshalTypeError // checked by type, not by the decoder's wording
+	if !errors.As(err, &ute) || ute.Field != "city" {
+		t.Fatalf("Call error = %v, want a *json.UnmarshalTypeError for field city", err)
 	}
 }
 

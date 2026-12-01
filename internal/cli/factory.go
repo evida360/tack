@@ -35,6 +35,7 @@ func openAIConfig(s settings) openaichat.Config {
 		BaseURL: s.Entry.BaseURL,
 		APIKey:  s.Key,
 		Dialect: openaichat.Dialect(s.Entry.Dialect),
+		Routing: s.Entry.Routing,
 	}
 }
 

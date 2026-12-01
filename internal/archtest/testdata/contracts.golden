@@ -61,6 +61,8 @@ type CompactionConfig struct {
 	Threshold        float64 `json:"threshold,omitempty"`
 	Model            string  `json:"model,omitempty"`
 	MaxSummaryTokens int     `json:"maxSummaryTokens,omitempty"`
+
+	TokenCap int `json:"tokenCap,omitempty"`
 }
 
 const (
@@ -77,6 +79,7 @@ const (
 	DefaultRetryMaxDelay       = 30 * time.Second
 	DefaultCompactionThreshold = 0.8
 	DefaultMaxSummaryTokens    = 4000
+	DefaultCompactionTokenCap  = 200_000
 )
 
 type Config struct {

@@ -58,12 +58,13 @@ type fileConfig struct {
 
 // providerEntry configures one provider. Keys are named by environment variable, never stored.
 type providerEntry struct {
-	Wire         string `json:"wire"`
-	BaseURL      string `json:"baseURL"`
-	APIKeyEnv    string `json:"apiKeyEnv"`
-	AuthTokenEnv string `json:"authTokenEnv"`
-	Dialect      string `json:"dialect"`
-	IdleTimeout  string `json:"idleTimeout"`
+	Wire         string          `json:"wire"`
+	BaseURL      string          `json:"baseURL"`
+	APIKeyEnv    string          `json:"apiKeyEnv"`
+	AuthTokenEnv string          `json:"authTokenEnv"`
+	Dialect      string          `json:"dialect"`
+	IdleTimeout  string          `json:"idleTimeout"`
+	Routing      json.RawMessage `json:"routing"` // OpenRouter "provider" preferences, sent unchanged; openai-chat only. Routing is the user's choice, there is no default: with Gemini explicit caching, OpenRouter's google-ai-studio endpoint measured about half the cost of unpinned routing (live, 2026-12-01)
 }
 
 type defaultEntry struct {
@@ -223,14 +224,26 @@ func validateProvider(e providerEntry) error {
 		default:
 			return fmt.Errorf("dialect %q is not one of generic, openrouter, vllm, llamacpp, ollama", e.Dialect)
 		}
+		if len(e.Routing) > 0 && !isJSONObject(e.Routing) {
+			return errors.New("routing must be a JSON object")
+		}
 	case wireAnthropic:
 		if e.Dialect != "" {
 			return errors.New("dialect is only valid for wire openai-chat")
+		}
+		if len(e.Routing) > 0 {
+			return errors.New("routing is only valid for wire openai-chat")
 		}
 	default:
 		return fmt.Errorf("wire %q is not openai-chat or anthropic-messages", e.Wire)
 	}
 	return nil
+}
+
+// isJSONObject reports whether raw is a JSON object (not null, an array or a scalar).
+func isJSONObject(raw json.RawMessage) bool {
+	var m map[string]json.RawMessage
+	return json.Unmarshal(raw, &m) == nil && m != nil
 }
 
 // initConfig writes the example configuration to dir/tack.json unless that file exists.
