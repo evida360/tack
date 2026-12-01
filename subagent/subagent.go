@@ -104,13 +104,24 @@ func NewTool(defs []Definition, spawn Spawner, opts ...Option) (tool.Tool, error
 	if err != nil {
 		return nil, fmt.Errorf("subagent: input schema: %w", err)
 	}
-	return tool.NewRaw(tool.Spec{
+	t, err := tool.NewRaw(tool.Spec{
 		Name:        toolName,
 		Description: fmt.Sprintf(textDescription, strings.Join(lines, "\n")),
 		InputSchema: schema,
 		Annotations: tool.Annotations{ConcurrencySafe: true, OpenWorld: !a.parentKnown || openWorld(defs, a.parent)},
 	}, a.call)
+	if err != nil {
+		return nil, err
+	}
+	return runStarter{t}, nil
 }
+
+// runStarter marks the agent tool as one that starts runs (tool.RunStarter), so the loop gives each
+// of its calls in a batch a fair share of the remaining budget (M3-F-3).
+type runStarter struct{ tool.Tool }
+
+// StartsRuns implements tool.RunStarter.
+func (runStarter) StartsRuns() bool { return true }
 
 // call runs one child. A failed child is an error result the model reads (CP-SCR10-33); its usage
 // still reaches the parent. The child inherits the call's context, so cancelling the parent cancels

@@ -186,6 +186,27 @@ func TestAgentTool_ParallelChildrenShareCost(t *testing.T) {
 	}
 }
 
+func TestAgentTool_ParallelChildrenShareKnownCost(t *testing.T) {
+	// M3-F-4, ENGINE-10: the parent's own call has no known cost, so its known cost ($0) is a lower
+	// bound; the $0.50 cap still applies to it, and four children started at once share it through
+	// the real loop: $0.125 each, $0.50 in total.
+	a, p, g := parallelParent(t, core.Budget{MaxCostUSD: 0.5}, 0, 4, parallelSteps(repeat("writer", 4),
+		llm.Usage{InputTokens: 1, Calls: 1},
+		llm.Usage{InputTokens: 1, CostUSD: 0.0625, CostKnown: true, Calls: 1}))
+	out, _ := a.Run(t.Context(), input("go"), nil)
+	if got := len(p.Requests()); got != 9 {
+		t.Errorf("model calls = %d, want 9 (the parent's and 2 of each child)", got)
+	}
+	if out.Usage.CostUSD > 0.5 || out.Usage.CostKnown {
+		t.Errorf("Usage = %+v, want at most $0.50 known and CostKnown false", out.Usage)
+	}
+	for _, b := range g.got["writer"] {
+		if b.MaxCostUSD != 0.125 {
+			t.Errorf("a child was granted $%v, want $0.125", b.MaxCostUSD)
+		}
+	}
+}
+
 func TestAgentTool_ParallelChildrenShareTokens(t *testing.T) {
 	// M3-F-1: the same for tokens: 120 are left, so each of four children gets 30 and none is refused.
 	steps := slices.Concat(parallelSteps(repeat("writer", 4), llm.Usage{InputTokens: 80, Calls: 1}, llm.Usage{})[:1],

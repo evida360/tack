@@ -74,7 +74,8 @@ func RemainingBudget(ctx context.Context) (b Budget, ok bool) {
 // most a fair share: what is unreserved divided by the reservations the batch still expects, so the
 // first of k calls cannot starve the others, and a call that wants less leaves the rest to them.
 // Tokens and cost are taken out of the pool until release, which gives back the part spent did not
-// use and may be called more than once (only the first call counts). ok is false, with nothing
+// use (no cost when spent's cost is not fully known) and may be called more than once (only the
+// first call counts). ok is false, with nothing
 // reserved, when a limit of the pool is used up. Without a pool in ctx, want is granted.
 func ReserveBudget(ctx context.Context, want Budget) (granted Budget, release func(spent llm.Usage), ok bool) {
 	noop := func(llm.Usage) {}
@@ -127,7 +128,9 @@ func ReserveBudget(ctx context.Context, want Budget) (granted Budget, release fu
 			if p.left.MaxTokens > 0 {
 				p.tokens += max(0, granted.MaxTokens-(spent.TotalInputTokens()+spent.OutputTokens))
 			}
-			if p.left.MaxCostUSD > 0 {
+			// A cost that is not fully known may be above its known part, so none of it is given
+			// back (M3-F-4).
+			if p.left.MaxCostUSD > 0 && (spent.Calls == 0 || spent.CostKnown) {
 				p.cost += max(0, granted.MaxCostUSD-spent.CostUSD)
 			}
 		})

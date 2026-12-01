@@ -171,21 +171,17 @@ func (r *run) authorize(c *call, t tool.Tool) (reason string, denied bool) {
 	return "", false
 }
 
-// agentToolName is the name of package subagent's tool, whose calls start child runs that share the
-// batch's remaining budget.
-const agentToolName = "agent"
-
 // execute runs batch on worker goroutines, at most MaxParallelTools at once, and waits for all of
 // them. When the run context ends it waits at most toolGrace() more and returns the failure.
 func (r *run) execute(batch []*call) *core.Failure {
 	sem := make(chan struct{}, max(1, r.cfg.MaxParallelTools))
 	finished := make(chan struct{}, len(batch))
-	// The calls of the batch share what is left of the budget (M2-B-1b); each subagent call reserves
-	// at most a fair share of it, so parallel children neither spend it twice nor starve each other
-	// (M3-F-1).
+	// The calls of the batch share what is left of the budget (M2-B-1b); each call of a tool that
+	// starts runs (tool.RunStarter, M3-F-3) reserves at most a fair share of it, so parallel children
+	// neither spend it twice nor starve each other (M3-F-1).
 	shares := 0
 	for _, c := range batch {
-		if c.use.Name == agentToolName {
+		if s, ok := c.t.(tool.RunStarter); ok && s.StartsRuns() {
 			shares++
 		}
 	}

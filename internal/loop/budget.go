@@ -45,8 +45,8 @@ func (r *run) checkBudget() *core.Failure {
 
 // remaining returns what is left of the run's budget, for the tools it calls (M2-B-1b): each set
 // limit less what the run has used, or -1 when nothing is left; PerTool holds the calls left, 0 when
-// none. While the run cannot price every call its cost limit is not enforced, so it is left unset
-// here: the tools' calls do not reserve cost then (M3-F-1), and a subagent keeps the configured cap.
+// none. The cost left is the limit less the known cost, which checkBudget enforces as a lower bound
+// even while some call's cost is unknown (ENGINE-10), so the tools' calls share it (M3-F-1).
 func (r *run) remaining() core.Budget {
 	left := func(limit, used int) int {
 		switch {
@@ -61,10 +61,7 @@ func (r *run) remaining() core.Budget {
 	b.MaxTurns = left(b.MaxTurns, r.turns)
 	b.MaxToolCalls = left(b.MaxToolCalls, r.toolCalls)
 	b.MaxTokens = left(b.MaxTokens, r.usage.TotalInputTokens()+r.usage.OutputTokens)
-	switch {
-	case b.MaxCostUSD > 0 && !r.usage.CostKnown && r.usage.Calls > 0:
-		b.MaxCostUSD = 0
-	case b.MaxCostUSD > 0:
+	if b.MaxCostUSD > 0 {
 		b.MaxCostUSD -= r.usage.CostUSD
 		if b.MaxCostUSD <= 0 {
 			b.MaxCostUSD = -1

@@ -46,8 +46,8 @@ func TestTools_RemainingBudgetInContext(t *testing.T) {
 }
 
 func TestTools_RemainingBudgetUsedUp(t *testing.T) {
-	// M2-B-1b: a limit with nothing left is -1, since zero means unset; a cost the run cannot price
-	// is not enforced, so it is left unset and not reserved (M3-F-1); unset limits stay unset.
+	// M2-B-1b: a limit with nothing left is -1, since zero means unset; while a cost is unknown the
+	// cost left is the limit less the known cost, $0 here (ENGINE-10, M3-F-4); unset limits stay unset.
 	var got core.Budget
 	probe := tacktest.FakeTool(t, "probe", tool.Annotations{}, func(ctx context.Context, _ tool.Call) (tool.Result, error) {
 		got, _ = core.RemainingBudget(ctx)
@@ -60,7 +60,7 @@ func TestTools_RemainingBudgetUsedUp(t *testing.T) {
 	cfg.Tools = append(cfg.Tools, probe)
 	cfg.Budget = core.Budget{MaxTokens: 100, MaxCostUSD: 2, MaxToolCalls: 1}
 	_, _, _ = runOnce(t, cfg, userInput())
-	want := core.Budget{MaxTurns: cfg.MaxTurns - 1, MaxToolCalls: -1, MaxTokens: -1}
+	want := core.Budget{MaxTurns: cfg.MaxTurns - 1, MaxToolCalls: -1, MaxTokens: -1, MaxCostUSD: 2}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("remaining budget (-want +got):\n%s", diff)
 	}
