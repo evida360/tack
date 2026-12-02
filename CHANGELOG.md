@@ -50,6 +50,7 @@ The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in 
 - **web_fetch:** a slow page keeps what was read, and `tack code` caps pages at 20,000 characters.
 - **Subagents** get at most the parent's remaining budget. Children started in parallel share it fairly and never overspend it together.
 - **MCP:** an unknown call outcome is reported as such.
+- **Linux sandbox:** a new CI job runs the sandbox for real under bwrap. Its tests found and fixed a mount-order bug that hid the private temp dir and workspaces under /tmp (A-R66).
 
 ### Measured
 - Live coding benchmark (2026-11-30, OpenRouter, worst of 3 reps, every rep sandboxed): Claude Sonnet 5.5 8/8 = 100%, Gemini 3.8 Flash 7/8 = 87.5% (M-3.3 target for Claude: ≥ 75%).

@@ -238,10 +238,18 @@ func TestBash_DirectoryCarriesInSeatbelt(t *testing.T) {
 
 func TestBash_DirectoryCarriesInBwrap(t *testing.T) {
 	// M3-V-6
+	// With TACK_TEST_BWRAP=1 (the sandbox-bwrap CI job) a missing or unusable bwrap fails the test.
+	must := os.Getenv("TACK_TEST_BWRAP") == "1"
 	if runtime.GOOS != "linux" {
+		if must {
+			t.Fatalf("TACK_TEST_BWRAP=1 but bwrap runs on linux only, not %s", runtime.GOOS)
+		}
 		t.Skip("bubblewrap runs on linux only")
 	}
 	if _, err := exec.LookPath("bwrap"); err != nil {
+		if must {
+			t.Fatalf("TACK_TEST_BWRAP=1 but bwrap is not available: %v", err)
+		}
 		t.Skip("bwrap is not available")
 	}
 	checkDirectoryCarriesInSandbox(t)
@@ -254,6 +262,9 @@ func checkDirectoryCarriesInSandbox(t *testing.T) {
 	b, root := newBashTool(t, func(o *Options) {
 		sb, err := sandbox.New(t.Context(), sandbox.Config{WriteDirs: []string{o.Workspace.Root()}, TempDir: t.TempDir()})
 		if errors.Is(err, sandbox.ErrUnavailable) {
+			if os.Getenv("TACK_TEST_BWRAP") == "1" && runtime.GOOS == "linux" {
+				t.Fatalf("TACK_TEST_BWRAP=1 but bwrap cannot run (missing, or no user namespaces): %v", err)
+			}
 			t.Skipf("sandbox unavailable: %v", err)
 		}
 		if err != nil {

@@ -244,7 +244,10 @@ func seatbeltQuote(s string) string {
 
 // bwrapArgs is the bubblewrap command line that runs argv in dir. The masks get an empty tmpfs
 // first, so the write directories can still be bound inside them, and with the network on the
-// resolver directory is bound back read-only; the private temp directory is bound as /tmp; then the
+// resolver directory is bound back read-only. The private temp directory is bound as /tmp before
+// the write directories, so a workspace under the host /tmp and the temp directory's own path
+// (TMPDIR for `tack code`) are mounted on top of it and stay visible; bwrap creates their empty
+// mount points inside the private temp directory, which is removed when the run ends. Then the
 // hidden directories get a tmpfs and the hidden files /dev/null, even inside a write directory.
 func bwrapArgs(cfg Config, l layout, argv []string, dir string) []string {
 	args := []string{bwrapName, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"}
@@ -254,11 +257,11 @@ func bwrapArgs(cfg Config, l layout, argv []string, dir string) []string {
 	if cfg.Network && l.resolve != "" {
 		args = append(args, "--ro-bind", l.resolve, l.resolve)
 	}
-	for _, d := range cfg.WriteDirs {
-		args = append(args, "--bind", d, d)
-	}
 	if cfg.TempDir != "" {
 		args = append(args, "--bind", cfg.TempDir, "/tmp")
+	}
+	for _, d := range cfg.WriteDirs {
+		args = append(args, "--bind", d, d)
 	}
 	for _, h := range l.hidden {
 		if h.dir {

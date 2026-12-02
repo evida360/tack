@@ -110,7 +110,7 @@ func TestRunAndTmp_BwrapGolden(t *testing.T) {
 	got := bwrapArgs(cfg, l, []string{"echo"}, "/w")
 	want := []string{"bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
 		"--tmpfs", "/run", "--ro-bind", "/run/systemd/resolve", "/run/systemd/resolve",
-		"--bind", "/w", "/w", "--bind", "/p/tmp", "/p/tmp", "--bind", "/p/tmp", "/tmp",
+		"--bind", "/p/tmp", "/tmp", "--bind", "/w", "/w", "--bind", "/p/tmp", "/p/tmp",
 		"--unshare-pid", "--die-with-parent", "--new-session", "--chdir", "/w", "--", "echo"}
 	if !slices.Equal(got, want) {
 		t.Errorf("bwrap args =\n%q\nwant\n%q", got, want)
@@ -119,6 +119,26 @@ func TestRunAndTmp_BwrapGolden(t *testing.T) {
 	cfg.Network = false
 	if got := strings.Join(bwrapArgs(cfg, l, []string{"echo"}, "/w"), " "); strings.Contains(got, "/run/systemd/resolve") {
 		t.Errorf("network off still binds the resolver: %s", got)
+	}
+}
+
+func TestBwrapArgs_WorkspaceUnderTmpStaysVisible(t *testing.T) {
+	// The private /tmp is bound before the write directories, so a workspace under the host /tmp,
+	// and the temp directory's own path (TMPDIR for `tack code`), are mounted on top of it and stay
+	// visible; bound after them, /tmp would hide both.
+	cfg := Config{WriteDirs: []string{"/tmp/ws", "/tmp/tack-sandbox-1"}, TempDir: "/tmp/tack-sandbox-1"}
+	args := bwrapArgs(cfg, layout{}, []string{"pwd"}, "/tmp/ws")
+	pos := func(src, dst string) int {
+		for i := 0; i+2 < len(args); i++ {
+			if args[i] == "--bind" && args[i+1] == src && args[i+2] == dst {
+				return i
+			}
+		}
+		return -1
+	}
+	tmp, ws, self := pos("/tmp/tack-sandbox-1", "/tmp"), pos("/tmp/ws", "/tmp/ws"), pos("/tmp/tack-sandbox-1", "/tmp/tack-sandbox-1")
+	if tmp < 0 || ws < 0 || self < 0 || tmp > ws || tmp > self {
+		t.Errorf("bind positions: /tmp %d, workspace %d, temp path %d; want /tmp first\n%q", tmp, ws, self, args)
 	}
 }
 

@@ -17,10 +17,14 @@ import (
 )
 
 // need returns a working sandbox, or skips with the reason. The log line is what CI greps (E15-S03 AC-9).
+// On linux with TACK_TEST_BWRAP=1 (the sandbox-bwrap CI job) an unavailable bwrap fails instead.
 func need(t *testing.T, cfg Config) *Sandbox {
 	t.Helper()
 	s, err := New(t.Context(), cfg)
 	if errors.Is(err, ErrUnavailable) {
+		if mustRunBwrap() && runtime.GOOS == "linux" {
+			t.Fatalf("TACK_TEST_BWRAP=1 but bwrap cannot run (missing, or no user namespaces): %v", err)
+		}
 		t.Skipf("sandbox tests skipped: %v", err)
 	}
 	if err != nil {
