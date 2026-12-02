@@ -1297,7 +1297,7 @@ tack satisfies it as follows:
 - The six events exist with the same meaning.
 - The failure codes are a superset.
 - `llm.Usage` has `CostUSD` and `CostKnown`.
-- `hook.PreModelCall` and `hook.PostModelCall` carry the guard, and a block with `Code: "agent_budget_exhausted"` fails the run.
+- `hook.PreModelCall` and `hook.PostModelCall` carry the guard, and a block with `Code: "agent_budget_exhausted"` fails the run. (amended A-55: the pair wraps every provider call, see §12.5.1 step 11; a `PostModelCall` block fails the run after the call's usage is counted, and `Output.Cause` becomes the run failure's `Err`.)
 - `Config.SubmitToolName = "submit"` plus `OutputRetries = 2`.
 - `RunRequest.History` and `Outcome.Messages` carry the transcript.
 - `tool.Result.Data` carries host-only data.
@@ -1317,6 +1317,7 @@ The host owns the deadline through `ctx`. tack satisfies it as follows:
 - Text arrives as `EventTextDelta`, with `Turn` as the block number.
 - Searching and searched map to `EventServerTool`.
 - Effort maps to `RunRequest.Effort`.
+- The system prompt maps to `RunRequest.System`, so one run can differ from `Config.System` (amended A-55, CCR-04).
 
 ### 12.3 Component diagram
 
@@ -1446,14 +1447,17 @@ Run(ctx, req, emit):
      b  if usage over Budget.MaxTokens or (CostKnown and over MaxCostUSD): failed agent_budget_exhausted
      c  if estimate(system, specs, messages) > Threshold × ContextWindow: compact(reason threshold);
         if still > ContextWindow: failed agent_context_overflow
-     d  hooks PreModelCall: Block → failed(code or agent_blocked)
+     d  hooks PreModelCall before every provider call: each attempt, retry, fallback, refusal redo and compaction summary call;
+        all calls of one turn carry the same Input.Turn (amended A-55). Block → failed(code or agent_blocked)
      e  request ← {Model, System, SystemCacheBreakpoint: profile.Cache=explicit,
                    Messages: llm.ReplayFilter(history, provider, model, binding) with CacheBreakpoint on the
                    last block of the last message, Tools: specs, ServerTools, MaxTokens: profile.DefaultMaxTokens,
                    Effort, Metadata: req.Metadata}
      f  response ← call(request) with timeouts, retries and fallbacks (§12.5.3); stream events → emit
      g  usage += response.Usage (cost from profile pricing when not reported); emit model_call
-     h  hooks PostModelCall: Block → failed(code or agent_blocked)
+     h  hooks PostModelCall after every provider call that returns, after its usage is counted (amended A-55): answered
+        (Model = cmp.Or(resp.Model, requested)); refused (usage counted); failed (ErrorCode set, zero usage); compaction summary call.
+        Block → failed(code or agent_blocked), with Output.Cause as the failure's Err
      i  switch response.StopReason:
           refusal   → fallback with OnRefusal (discard the refused message, redo this turn) else failed agent_refused
           pause_turn→ append the assistant message; continue (counts as a turn)
@@ -1500,6 +1504,7 @@ Request validation:
 3. **Summarize:** call the provider with `System = CP-SCR10-15`, `Messages = [user: rendered text]`, no tools and `MaxTokens = Compaction.MaxSummaryTokens`.
    - The model is `Compaction.Model`, or the run model when empty.
    - Usage counts toward the run's usage and budget. Errors map exactly as in §12.5.3.
+   - The summary call runs the model-call hooks of §12.5.1 steps 11d and 11h and emits `model_call` (amended A-55).
 4. **New segment:** `Segment+1` with entry `segment_start{System: cfg.System, ToolNames, Reason, Summary}`, followed by one user message containing CP-SCR10-14 with the summary.
    - If compaction happened in the middle of a run, the rest of the run continues in the new segment.
    - Without a Store, `Outcome.Compacted = true` and `Outcome.Messages` is the new segment's full message list.
@@ -1516,6 +1521,7 @@ Request validation:
 - **When:** the error is `Retryable()` (nothing was streamed in this attempt) and attempts used < `Retry.MaxAttempts`.
 - **What:** emit `retry{Attempt, Delay, Reason: <error code>}`, sleep `Delay` (interruptible by `runCtx`), then retry.
 - **Delay:** full jitter, `Delay = rand[0, min(MaxDelay, BaseDelay × 2^(attempt−1))]`, then `max(Delay, RetryAfter)`. The random source is injectable for tests.
+- **Retry-After cap (amended A-55, CCR-04):** when `RetryAfter` is above `Retry.MaxRetryAfter` (0 means no cap), the wait is not taken. The fallback rule below applies; without an `OnUnavailable` fallback the call fails at once with the provider error's own code (`agent_rate_limited` for a 429, `agent_unavailable` for a 5xx or overload), and its `Err` wraps the provider error (decided A-55).
 
 **Fallback.**
 - Retries are exhausted on `rate_limited`, `overloaded`, `server`, `network` or `timeout`.
@@ -1530,7 +1536,7 @@ Request validation:
 | `rate_limited` | `agent_rate_limited` |
 | `overloaded`, `server`, `network` | `agent_unavailable` |
 | `timeout` | `agent_timeout` |
-| `context_too_long` | compact once and retry the turn; otherwise `agent_context_overflow` |
+| `context_too_long` | compact once and retry the turn (amended A-55: not when `Compaction.Disabled` is set or a `PreCompact` hook blocks; that case fails `agent_context_overflow` with no resend); otherwise `agent_context_overflow` |
 | `invalid_request`, `not_found` | `agent_invalid_request` |
 | `content_filtered` | `agent_refused` |
 | `canceled` | `agent_aborted` |
@@ -1538,6 +1544,8 @@ Request validation:
 
 - If `runCtx` reached its deadline while the parent `ctx` is still alive, the failure is `agent_timeout`.
 - If the parent `ctx` was cancelled, the failure is `agent_aborted`.
+
+**Model-call hooks (amended A-55).** Every provider call, including each retry, fallback, refusal redo and compaction summary call, runs the `PreModelCall` hook before it and the `PostModelCall` hook after it (§12.5.1 step 11d and 11h). A failed call sets `Input.ErrorCode` and carries zero usage.
 
 **Partial output.** A stream that fails after events were emitted is not retried. The run fails with `agent_unavailable` (or `agent_timeout` for the idle watchdog).
 
@@ -2130,6 +2138,7 @@ Story-level edge-case lists reference these IDs. "Covered by" names the stories 
 | 18 | E27 Non-UTF-8 pages in web_fetch | Decode pages that declare another charset | E12-S01 | 1 | S | PROGRESS note "HTML is read as UTF-8 only" (A-52) |
 | 19 | E28 Parallel tool calls on the Anthropic wire | `ParallelToolCalls: false` reaches Claude | E03-S02 | 1 | S | PROGRESS note "`ParallelToolCalls` is not mapped" (A-53) |
 | 20 | E29 web_fetch extractor | The `WithExtractor` option E12-S01 names but did not build | E12-S01 | 1 | S | Unbuilt part of E12-S01 (A-54) |
+| 21 | E30 Host integration gaps | Retry cap, model-call hooks on every call, per-run system prompt and submit description, schema and error-text fixes (A-55) | E04, E06, E02, E03, E05, E08, CCR-04, CCR-05 | 8 | M | Gaps recorded by evida-core CORE-24 (A-55) |
 
 ### 16.2 Milestones (sprints)
 
@@ -5949,6 +5958,169 @@ Owned paths: `tools/web/fetch.go`, `tools/web/fetch_test.go`.
 **Tests** — `fetch_test.go::TestFetch_Extractor`, `TestFetch_ExtractorNoPrompt`, `TestFetch_ExtractorSchema`, `TestFetch_ExtractorError`.
 **Story DoD** — Default DoD. Owner rule: targeted tests and the light gate on the Mac; full suite on the helper VM by the coordinator.
 
+## E30 — Host integration gaps (A-55)
+**Goal** — Close the gaps that evida-core recorded in its CORE-24 decision ("tack gaps") when its agents moved onto tack: a cap on Retry-After waits, model-call hooks on every provider call, a per-run system prompt and submit description, schema and error-text fixes, and examples that use the new fields. Decided by the coordinator for v0.4.0 (A-55, 2026-12-02). Contract changes come first: CCR-04 (`RetryPolicy.MaxRetryAfter`, `Config.SubmitToolDescription`, `Config.MaxToolResultChars` comment, `RunRequest.System`) and CCR-05 (`hook.Input.ErrorCode`, `hook.Output.Cause`, the PostModelCall doc fix).
+**Persona** — P2 (a host embedding tack, for example with a spend ledger) for every story.
+**Retry-After decision (A-55).** A Retry-After hint above `Retry.MaxRetryAfter` (0 means no cap), with no `OnUnavailable` fallback, fails at once with the provider error's own code: `agent_rate_limited` for a 429, `agent_unavailable` for a 5xx or overload. The failure's `Err` wraps the provider error. With a fallback, the fallback is taken.
+**Status** — Ready to build after CCR-04 and CCR-05 are applied. Not yet READY in PROGRESS until the coordinator says so.
+**Order** — CCR-04 and CCR-05 → S01 → S02 → S08; S03 after CCR-04, in parallel with S01 and S02; S04 and S05 in parallel; S06 and S07 in parallel. S07's `updates` display waits for V-23.
+**Owner rule** — On the Mac: targeted tests and the light gate. The coordinator runs the full race suite on the helper VM.
+
+### E30-S01 — Context-too-long honours Compaction.Disabled and a PreCompact block; Retry-After cap
+**Story** — As **P2 (host developer)**, I want a context-too-long answer and a long Retry-After hint to end the run at once when I have turned compaction off or blocked it, and when the wait is above my cap, so that the run never resends or sleeps past my limits.
+**Context** — CCR-04 (`RetryPolicy.MaxRetryAfter`), CCR-05; E04-S04, E06-S05, A-R14; §12.5.2, §12.5.3; C.8, C.13.
+- A `context_too_long` answer with `Compaction.Disabled` set fails `agent_context_overflow` with no summary and no resend.
+- A `PreCompact` block fails `agent_context_overflow` with no second call.
+- A Retry-After hint above `Retry.MaxRetryAfter` (0 means no cap) follows the Retry-After decision in the epic header.
+Depends on: CCR-04, CCR-05 applied. Builder: strong.
+Owned paths: `internal/loop/call.go`, `internal/loop/compact.go`, `internal/loop/call_test.go`, `internal/loop/compact_test.go`, new `internal/loop/overflow_test.go`.
+Context pack: §12.5.2, §12.5.3, E04-S04, E06-S05, A-R14, Appendix C.8, C.13, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: model-call hooks (E30-S02).
+**Acceptance Criteria**
+- AC-1 `Compaction.Disabled: true` and the first call answers `ErrContextTooLong` → the run ends `agent_context_overflow`; the provider is called once; no `PreCompact` and no summary call.
+- AC-2 Compaction on and a `PreCompact` hook blocks → `agent_context_overflow`; no second call.
+- AC-3 Compaction on and not blocked: unchanged (`TestContextTooLong_CompactsOnce` passes).
+- AC-4 `MaxRetryAfter` 60 s, a 429 with Retry-After 120 s, no fallback → no sleep, no `retry` event, `agent_rate_limited`; `Err` wraps the provider error.
+- AC-5 A 30 s hint under the same cap is still waited.
+- AC-6 `MaxRetryAfter` 0 keeps A-R14 behaviour. Above the cap with an `OnUnavailable` fallback present, the fallback is taken.
+**Edge cases** — A wait equal to the cap is waited. EC-TIME-02 is unchanged.
+**Tests** — `call_test.go::TestRetry_MaxRetryAfterFails`, `TestRetry_MaxRetryAfterWaitsBelowCap`, `TestRetry_MaxRetryAfterFallback`; `overflow_test.go::TestContextTooLong_DisabledFails`, `TestContextTooLong_PreCompactBlockFails`. Existing `TestContextTooLong_CompactsOnce` unchanged.
+**Story DoD** — Default DoD.
+
+### E30-S02 — Model-call hooks wrap every provider call
+**Story** — As **P2 (host developer)**, I want the model-call hooks to run before and after every provider call, including retries, fallbacks, refusal redos and summary calls, so that my spend ledger sees every call the run makes.
+**Context** — §12.2.4, §12.5.1 step 11, §12.5.3; E04-S06; C.4; DR-27.
+- `PreModelCall` runs before every provider call: each attempt, retry, fallback, refusal redo and summary call. Every attempt in one turn reports the same `Input.Turn`.
+- `PostModelCall` runs after every provider call that returns: answered (`Model = cmp.Or(resp.Model, requested)`), refused (the refused call's usage), failed (`ErrorCode` set, zero usage, `Model = requested`, including a partial stream), and the summary call.
+- A `PostModelCall` block fails the run whatever the outcome, and `Output.Cause` becomes the failure's `Err`.
+Depends on: E30-S01, CCR-05. Builder: strong.
+Owned paths: `internal/loop/turn.go`, `internal/loop/call.go`, `internal/loop/compact.go`, `internal/loop/hooks.go`, `internal/loop/budget.go`, `internal/loop/turn_test.go`, `internal/loop/hooks_test.go`, `internal/loop/budget_test.go`, new `internal/loop/modelhooks_test.go`.
+Context pack: §12.2.4, §12.5.1 step 11, §12.5.3, E04-S06, Appendix C.4, DR-27, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: the Retry-After cap (E30-S01); the summary call's error mapping (unchanged).
+**Acceptance Criteria**
+- AC-1 `pre_model_call` runs before every call: the first, each retry, each fallback, each refusal redo and the summary call. A `Block` fails the run with the hook's code and no further call is made.
+- AC-2 `post_model_call` runs after every call:
+  - answered: usage counted; `Model = cmp.Or(resp.Model, requested)`;
+  - refused: the refused call's usage, before the fallback or `agent_refused`;
+  - failed, including a partial stream: `ErrorCode` set, usage zero, `Model = requested`;
+  - summary call: runs;
+  - not when the run context is cancelled.
+- AC-3 A `post_model_call` block fails the run whatever the outcome.
+- AC-4 `Output.Cause` becomes the failure's `Err` (`errors.Is` holds); `Message` is unchanged.
+- AC-5 The summary call emits `model_call` with its usage; the run total is unchanged.
+- AC-6 Every attempt in one turn reports the same `Input.Turn`.
+**Edge cases** — A cancelled run context emits no `post_model_call`.
+**Tests** — `modelhooks_test.go::TestModelHooks_EveryAttempt`, `TestModelHooks_RefusedCall`, `TestModelHooks_FailedCall`, `TestModelHooks_AnsweringModel`, `TestModelHooks_SummaryCall`, `TestBlock_Cause`.
+**Story DoD** — Default DoD.
+
+### E30-S03 — Per-run system prompt, submit description, negative MaxToolResultChars
+**Story** — As **P2 (host developer)**, I want to set the system prompt and the submit tool's description per run, and to turn off tool-result truncation, so that one agent can serve runs that differ.
+**Context** — CCR-04 (`RunRequest.System`, `Config.SubmitToolDescription`, `Config.MaxToolResultChars`); CP-SCR10-11, CP-SCR10-6; §12.5.1 step 5; E04-S04, E06-S03; C.8.
+- `RunRequest.System` overrides `Config.System` for one run. With `Store`, a changed prompt follows the system_changed rule of §12.5.1 step 5.
+- `Config.SubmitToolDescription` replaces CP-SCR10-11 when set; "" keeps CP-SCR10-11.
+- A negative `Config.MaxToolResultChars` means no truncation; 0 keeps the 50,000 default.
+Depends on: CCR-04 applied. Builder: medium. Runs in parallel with S01 and S02.
+Owned paths: `internal/loop/run.go`, `internal/loop/submit.go`, new `internal/loop/runoptions_test.go`.
+Context pack: §12.5.1, E04-S04, E06-S03, Appendix C.8, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: any other `Validate` rule; the CCR-04 field declarations and the `Validate` body (both in CCR-04).
+**Validate (folded into CCR-04).** The `Validate` body in `core/core.go` no longer refuses a negative `MaxToolResultChars`. That change is part of CCR-04, not this story. The loop already skips truncation for any value at or below 0 (`if max := r.cfg.MaxToolResultChars; max > 0`), so no loop change is needed.
+**Acceptance Criteria**
+- AC-1 `Config.System` "A", `RunRequest.System` "B" → the request's System is "B", and the reasoning binding hash uses "B". The next run without `System` sends "A".
+- AC-2 With `Store`, a differing `System` compacts with reason `system_changed`, as a changed `Config.System` does.
+- AC-3 `SubmitToolDescription` "X" appears in the submit spec; "" keeps CP-SCR10-11.
+- AC-4 `MaxToolResultChars` -1 → `Validate` passes; a 200,000-character result reaches the model whole, with no CP-SCR10-6 note. 0 still means 50,000.
+**Edge cases** — none beyond the ACs.
+**Tests** — `runoptions_test.go::TestRunRequest_SystemOverride`, `TestRunRequest_SystemChangedSegment`, `TestSubmit_Description`, `TestToolResult_NoTruncation`.
+**Story DoD** — Default DoD.
+
+### E30-S04 — Schema: relax reference cycles in objects with a loop
+**Story** — As **P2 (host developer)**, I want the JSON schema sent to a provider to drop only the constraints that reach a reference loop, so that providers that reject loops still accept my tool and output schemas.
+**Context** — E05-S01 (AC-5, AC-6), E05-S03, A-R27.
+- `schema.RelaxRefCycles` drops from `required` a root property whose `$ref` reaches a looping `$defs` entry, and any property whose `$ref` reaches a loop even when its container is outside the cycle.
+- It drops `minItems` from an array whose items reach a looping definition.
+- Non-looping references keep `required` and `minItems`; a schema without `$defs` is unchanged byte for byte.
+Depends on: none. Builder: medium. Runs in parallel with S05.
+Owned paths: `schema/relax.go`, new `schema/relax_test.go`, `schema/testdata/tree.relaxed.golden.json` (existing; updated only if its output changes), new `schema/testdata/objectset.json` (synthetic). The drafting brief named `tests/testdata`; the repository keeps schema fixtures in `schema/testdata`, so the coordinator confirms the path.
+Context pack: E05-S01 (AC-5, AC-6), E05-S03, A-R27, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: validation messages (E30-S05).
+**Acceptance Criteria**
+- AC-1 A root property referencing a looping `$defs` entry is dropped from root `required`.
+- AC-2 A property whose `$ref` reaches a loop is dropped from `required`, even if its container is outside the cycle.
+- AC-3 An array whose items reach a looping definition loses `minItems`; other arrays keep it.
+- AC-4 Non-looping references keep `required` and `minItems`; a schema without `$defs` is byte-for-byte unchanged. `TestRelaxKeepsValidation` passes.
+- AC-5 The output for `objectset.json` equals its golden.
+**Tests** — `relax_test.go::TestRelaxRefCycles_RootRequired`, `TestRelaxRefCycles_ReachesLoop`, `TestRelaxRefCycles_MinItems`, `TestRelaxRefCycles_ObjectSetGolden`.
+**Story DoD** — Default DoD.
+
+### E30-S05 — Validation problems name the array index and the path
+**Story** — As **P2 (host developer)**, I want a validation problem in an array item to say which item and which property failed, so that I can tell a model where its output went wrong.
+**Context** — E05-S01, E04-S04; `schema/schema.go`. The text format is recorded in §12 under A-55; it is not a CP string.
+- Format: `property "metrics": item 3: required: missing properties: ["apiName"]`, and for a bad value inside the item: `property "metrics": item 3: property "apiName": <problem>`.
+- `items` as `{"$ref":"#/$defs/Metric"}` is resolved locally, following local `$defs`, with a depth cap of 64.
+- Nested arrays and non-object items: the library text, prefixed with the path.
+- `allOf`, `oneOf` and `patternProperties` nodes fall back to the library text for that node, keeping the path prefix.
+Depends on: none. Builder: strong. Runs in parallel with S04.
+Owned paths: `schema/schema.go`, new `schema/path_test.go`.
+Context pack: E05-S01, E04-S04, §12 A-55 (message format), AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: relaxation of schemas (E30-S04).
+**Acceptance Criteria**
+- AC-1 An inline `metrics` array whose item 3 lacks `apiName` gives the first example above; a bad value inside gives the second.
+- AC-2 The same with `items` `{"$ref":"#/$defs/Metric"}`: the local `#/$defs` is resolved, depth cap 64.
+- AC-3 Nested arrays and non-object items: the library text, prefixed with the path.
+- AC-4 An `allOf`, `oneOf` or `patternProperties` node falls back to the library text for that node, keeping the path.
+- AC-5 Existing `TestValidate_*` outputs are unchanged.
+**Tests** — `path_test.go::TestValidate_ArrayItemIndex`, `TestValidate_ArrayItemRef`, `TestValidate_NestedArrays`, `TestValidate_FallbackKeepsPath`.
+**Story DoD** — Default DoD.
+
+### E30-S06 — openaichat: routing by model, reasoning label, wrapped error text
+**Story** — As **P2 (host developer)**, I want per-model OpenRouter routing, reasoning labelled with the model I asked for, and OpenRouter's real error reason, so that I can route each model and see why a call failed.
+**Context** — E02-S03, E02-S04, A-R10; DR-27, DR-28; EC-SEC-01. `Config.Routing` (json.RawMessage) already exists in `provider/openaichat/config.go`.
+- `Config.RoutingByModel map[string]json.RawMessage`: a model in the map sends that object as the provider field; otherwise `Routing` is sent; with neither, no provider field. OpenRouter dialect only. `New` refuses a non-object value.
+- Reasoning is labelled with the requested model; `Response.Model` stays the reported model.
+- An OpenRouter wrapped error (`{"error":{"message":"Provider returned error","metadata":{"raw":...}}}`) gives `Message` = `Provider returned error: <inner>`. The inner text is `raw`'s `error.message` when it is JSON, otherwise `raw` itself. It is redacted and at most 500 runes; `Err` stays nil.
+Depends on: none. Builder: medium.
+Owned paths: `provider/openaichat/config.go`, `provider/openaichat/dialects.go`, `provider/openaichat/stream.go`, `provider/openaichat/errors.go`, new `provider/openaichat/routing_test.go`, new `provider/openaichat/upstream_test.go`.
+Context pack: E02-S03, E02-S04, A-R10, DR-27, DR-28, EC-SEC-01, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: the per-model wire choice (parked, gap 7b).
+**Acceptance Criteria**
+- AC-1 `RoutingByModel` as above, in all three cases; `New` refuses a non-object.
+- AC-2 Chunks say `X-001` for request `X`: reasoning is labelled `X` and replays; `Response.Model` stays `X-001`.
+- AC-3 The wrapped error gives the `Message` above; `Err` nil; redacted; at most 500 runes.
+**Tests** — `routing_test.go::TestRoutingByModel`, `TestReasoningLabelUsesRequestModel`; `upstream_test.go::TestUpstreamErrorText`.
+**Story DoD** — Default DoD.
+
+### E30-S07 — anthropicmsg: wrapped error text, routing, thinking display
+**Story** — As **P2 (host developer)**, I want the same error reason and per-model routing on the Anthropic-compatible wire, so that a Claude model on OpenRouter behaves like the OpenAI-compatible one.
+**Context** — E03-S02, E03-S03; DR-28; V-23 and V-24; the SDK's `option.WithJSONSet` (Appendix D.2, verified with `go doc` at build).
+- The wrapped-error reading of E30-S06 AC-3, with classification on the combined text: "The block is bound to a different conversation" and a wrapped "prompt is too long" → `ErrContextTooLong`.
+- `Routing` and `RoutingByModel` are sent as top-level provider fields, set before `Request.Extra`, so keys in `Extra` win.
+- `ThinkingDisplay` `updates` is accepted and sent only if V-23 confirms it and the owner lifts it from the parking lot; otherwise it is dropped.
+Depends on: V-23, V-24 (V-24 recorded as a cassette before its tests are written). Builder: medium. Runs in parallel with S06.
+Owned paths: `provider/anthropicmsg/errors.go`, `provider/anthropicmsg/config.go`, `provider/anthropicmsg/request.go`, `provider/anthropicmsg/stream.go`, new `provider/anthropicmsg/upstream_test.go`, new `provider/anthropicmsg/routing_test.go`.
+Context pack: E03-S02, E03-S03, Appendix D.2, DR-28, V-23, V-24, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: the `updates` display if V-23 fails (parked).
+**Acceptance Criteria**
+- AC-1 Wrapped errors read and classified as in E30-S06 AC-3, on the combined text, as above.
+- AC-2 `Routing` and `RoutingByModel` go out as top-level provider fields, set before `Request.Extra`, so `Extra` keys win.
+- AC-3 `updates` is sent only if V-23 passes and the owner lifts it; otherwise dropped.
+**Tests** — `upstream_test.go::TestUpstreamErrorText`; `routing_test.go::TestRoutingTopLevel`; `routing_test.go::TestThinkingDisplayUpdates`.
+**Story DoD** — Default DoD.
+
+### E30-S08 — Examples use Cause and Input.Model / ErrorCode
+**Story** — As **P2 (host developer)**, I want the runner-seam and callback-seam examples to show the cause of a blocked run and the model and error code of each call, so that I can copy them into my host.
+**Context** — §12.2.4; E08 (examples are compiled and tested inside tack); CCR-05; E30-S02.
+- The runner-seam example's guard returns a block with `Cause`; the caller can match it with `errors.Is`.
+- The callback-seam example's ledger records `Input.Model` and `Input.ErrorCode`.
+Depends on: E30-S02. Builder: medium.
+Owned paths: `examples/runner-seam/main.go`, `examples/callback-seam/main.go`, and their `_test.go` files.
+Context pack: §12.2.4, E08, CCR-05, E30-S02, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: the examples' other behaviour.
+**Acceptance Criteria**
+- AC-1 A guard block with `Cause` → `errors.Is(err, cause)` holds in the test.
+- AC-2 The ledger records `Input.Model` and `Input.ErrorCode`.
+**Tests** — `TestRunnerSeam_BlockCause`, `TestCallbackSeam_LedgerModel`.
+**Story DoD** — Default DoD.
+
 ---
 
 ## 18. Session Protocol
@@ -6230,6 +6402,7 @@ When reality disagrees with this blueprint, the blueprint changes explicitly:
 | A-R67 | 2026-12-02 | E09-S02, E15-S04 (review MUT-1; follows A-R33, M3-C2-3 and M3-C2-4) | Bash deny patterns and WritePaths read wrappers and shells as they run. env and sudo take every word with "=" before the command as an assignment, whatever its name, and env's lone "-" is -i. Wrapper short options cluster as with getopt; the option lists gain the options that require an argument (sudo -R, -c, -a and their long forms, doas -a, env -a/--argv0, stdbuf's long forms, xargs --process-slot-var, time -o/-f) and lose those whose argument is optional (xargs --replace, --max-lines, --eof; nsenter -r, -w). The script of sh, bash, zsh or dash -c is the first operand after all options: -o, -O, +o, +O, --rcfile, --init-file and --emulate take the next word, the known long flags take none, and any other long option is Unproven. A non-literal word that an option takes as its argument makes the verdict Unproven, unless the command read with that word as one still matches a deny pattern (Deny). WritePaths reads -c scripts as deep as the deny check and adds "?" in the same uncertain cases | The nightly mutation run showed 77% test efficacy in permission; the new tests found that `env 0X=1 rm x`, `env - rm x`, `bash --norc -c 'rm x'`, `bash -o pipefail -c 'rm x'`, `bash -c -x 'rm x'`, `sudo -nu root rm x` and other forms were Ask (Allow under an allow rule or in bypass mode) under a deny `Bash(rm *)`, and review found that an unquoted expansion as an option argument could move the real command | Coordinator (review) |
 | A-R68 | 2026-12-02 | E15-S04, E09-S02 (review MUT-1; follows A-R67 and M3-C2-4) | WritePaths reads eval scripts (one leading "--" dropped, the literal words joined, as deep as -c scripts) and find: its start paths (default "."; "?" with -files0-from), -delete (the start paths), the commands of -exec, -execdir, -ok and -okdir (a target holding "{}", and under -execdir or -okdir any relative target, becomes the start paths) and the files of -fprint, -fprint0, -fls and -fprintf. find's action words are read at every position, so a test's argument (`-name -exec`) cannot hide a later action, and -exec ends at "+" only right after "{}"; the deny check reads find the same way. cp, mv, install and ln honour -t DIR, and long options may be abbreviated as GNU allows (from --t for --target-directory, from --i for sed's and perl's --in-place). A writer run by xargs adds "?". A non-literal eval or shell script gives "?", and so does a non-literal word anywhere in find's arguments, which also makes the deny check Unproven. A cd or pushd anywhere, also through eval, a -c script or the command and builtin wrappers, or a non-literal command word, turns every relative target into "?". Under xargs, the deny check is Unproven and WritePaths adds "?" when stdin can supply the command or an action: a further wrapper or xargs with nothing left to run, a shell with no operand, find, or a replace string (-I, -i, --replace) in the command word, a -c script or an eval word. Nested commands (find actions, -c and eval scripts) are counted; past 1024 the verdict is Unproven and WritePaths gives "?". When a command is both unproven and writes outside, the checker gives the Unproven reason | After A-R67, WritePaths did not see the writes of `eval 'tee /etc/x'`, `find /etc -delete` or `ls \| xargs rm`, so they did not ask. The work and an independent review found more deny bypasses: `find / $ACT` (ACT=-delete), `find . -name -exec -o -exec rm x \;`, `find . -exec env -u + rm x \;`, `eval -- rm x`, `echo rm x \| xargs env`, `echo "-c 'rm x'" \| xargs bash`, `echo -delete \| xargs find /`, `echo rm \| xargs -I{} env {} x` and `printf 'rm x' \| xargs xargs` were Ask, or Allow under an allow rule. Reading every find action made nested `find -exec find` chains slow, hence the bound | Coordinator (review) |
 | A-R69 | 2026-12-02 | E09-S02, E15-S04 (review WRAP-1, WRAP-2; follows A-R33, A-R67 and A-R68; see DR-26) | The deny check and WritePaths see through programs that run another command, each read with an exact option table in which an unknown option is Unproven: strace, ltrace, valgrind, unshare, setpriv, prlimit, systemd-run, firejail, bwrap, proot, fakeroot, pkexec, chrt (after its priority), flock (after its file; -c is a script), perf stat/record/trace, gdb --args, and caffeinate, arch and sandbox-exec on macOS. Script runners are read as -c scripts: su and runuser -c (with the -s program as the shell), sg, script (-c, or the BSD command after the file), watch (joined unless -x), ssh (the words after the destination, RemoteCommand, and the local ProxyCommand, LocalCommand and KnownHostsCommand, with -o read as ssh reads it), strace -o "|cmd", trap scripts, and parallel (its template, fed like xargs, Unproven unless it ends in a simple command). ksh, mksh and ash are read like sh; csh, tcsh and fish scripts only when they are plain words. Unproven, with "?" in WritePaths: a shell that reads stdin (no -c and no script file, -s, -i, or a script path under /dev/ or /proc/), source or . of such a path or of a non-literal word, sudo -s/-i/--shell/--login and doas -s with nothing to run, a runner that starts a shell with nothing to run, ssh -F other than /dev/null and -o values that load code or cannot be parsed, alias with a value, hash -p, enable -f, mapfile or readarray -C, at and batch, crontab other than -l, and any word or loop variable that names PS4, BASH_ALIASES, BASH_CMDS, BASH_ENV or PROMPT_COMMAND. WritePaths also lists the programs' own output files (strace and ltrace -o, valgrind's log and tool output files, perf -o or perf.data, script's files, flock's file). Login shells, working-directory options and systemd-run services turn relative targets into "?"; root, bind and private-filesystem options (chroot, unshare -R, bwrap binds, proot -r and -b, firejail --bind, --private and --tmpfs) turn every target into "?"; a wrapper chain deeper than 16 adds "?" | A deny `Bash(rm *)` did not see through programs outside the wrapper list: `flock /tmp/l rm x`, `watch rm x`, `strace -f rm x`, `su -c 'rm x'`, `ssh localhost rm x`, `parallel rm ::: x`, `echo 'rm x' \| bash` and `sudo -s` were Ask, or Allow under an allow rule or in bypass mode. Three rounds of independent review found more through ssh -o forms, csh quoting, su -s, strace -o, parallel templates, aliases, stdin paths such as /dev//stdin, and variables that run code (PS4, BASH_ALIASES) | Coordinator (review) |
+| A-55 | 2026-12-02 | E30, CCR-04, CCR-05 (evida-core CORE-24) | New epic E30 (8 stories, S01–S08). CCR-04: `RetryPolicy.MaxRetryAfter`, `Config.SubmitToolDescription`, `Config.MaxToolResultChars` negative = no truncation, `RunRequest.System`. CCR-05: `hook.Input.ErrorCode`, `hook.Output.Cause`, and the PostModelCall block fails the run (doc fix). §12.2.4, §12.5.1 step 11d and 11h, §12.5.2 step 3, §12.5.3 amended | Host gaps for v0.4.0: a retry cap, model-call hooks that miss retries, fallbacks, refusal redos and summary calls, per-run system prompt, schema and error-text gaps | Owner (v0.4.0 scope, 2026-12-02); text pending the owner's commit approval |
 
 ### 18.7 Anti-drift rules
 
@@ -6297,6 +6470,8 @@ Each item was true on 2026-11-28 but may change. The first story that depends on
 | V-20 | mvdan sh v3.13.x `syntax` API used by `bashrule` (Appendix D.7) | E09-S02 | `go doc mvdan.cc/sh/v3/syntax` |
 | V-21 | `sandbox-exec` present on macOS; bubblewrap usable on the CI runner image (AppArmor user namespaces) | E15-S03 | the probe in `sandbox.New`; the CI log line |
 | V-22 | The final Seatbelt profile passes E15-S03 AC-1…AC-4 on the owner's Mac | E15-S03 | the tests |
+| V-23 | `thinking.display: "updates"` is accepted on OpenRouter `/api/v1/messages` and on Anthropic without the beta header | E30-S07 | One live call on each (≤ $0.01) with the owner's key. Until it passes, `updates` stays parked |
+| V-24 | The error shape OpenRouter's Messages API returns for an upstream 400 (text in `metadata.raw`) | E30-S07 | One live request that triggers an upstream 400; record it as a cassette (`TACK_RECORD=1`, owner keys) |
 
 ### 18.10 Recovery
 
@@ -8081,6 +8256,8 @@ type Output struct {
 	Decision Decision
 	Reason   string
 	Code     string // failure code for blocked runs, e.g. "agent_budget_exhausted"
+	// Cause, with Block, is kept as the run failure's Err (CCR-05; used from E30-S02). Nil means no cause.
+	Cause error
 	// UpdatedInput replaces the tool input (PreToolUse only); it must still match the tool's schema.
 	UpdatedInput json.RawMessage
 	// AdditionalContext is appended (never inserted) as an operator reminder before the next model call.
@@ -8256,8 +8433,6 @@ func (p Pricing) Cost(u llm.Usage) float64 {
 type Profile struct {
 	ID string `json:"id"` // unique, e.g. "anthropicmsg/claude-opus-5-5"
 	// Wire is the provider kind this profile applies to ("anthropicmsg", "openaichat") or "*".
-	// Cause, with Block, is kept as the run failure's Err (CCR-05; used from E30-S02). Nil means no cause.
-	Cause error
 	Wire      string                `json:"wire"`
 	Match     string                `json:"match"` // exact model id or a path.Match pattern such as "anthropic/claude-*"
 	Caps      llm.Capabilities      `json:"capabilities"`
@@ -8591,6 +8766,9 @@ type RetryPolicy struct {
 	MaxAttempts int           `json:"maxAttempts"` // including the first attempt
 	BaseDelay   time.Duration `json:"baseDelay"`
 	MaxDelay    time.Duration `json:"maxDelay"`
+	// MaxRetryAfter caps a server's Retry-After wait (CCR-04). 0 means no cap. Not enforced until
+	// E30-S01 (A-55).
+	MaxRetryAfter time.Duration `json:"maxRetryAfter,omitempty"`
 }
 
 // Fallback is a provider/model to try when the primary fails for the enabled reasons.
@@ -8775,9 +8953,6 @@ const (
 	EventStarted        EventType = "started"
 	EventTextDelta      EventType = "text_delta"
 	EventReasoningDelta EventType = "reasoning_delta"
-	// MaxRetryAfter caps a server's Retry-After wait (CCR-04). 0 means no cap. Not enforced until
-	// E30-S01 (A-55).
-	MaxRetryAfter time.Duration `json:"maxRetryAfter,omitempty"`
 	EventToolCallStart  EventType = "tool_call_start"
 	EventToolInputDelta EventType = "tool_input_delta"
 	EventToolCall       EventType = "tool_call"

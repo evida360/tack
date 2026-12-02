@@ -263,3 +263,24 @@
 **Consequences** A host that needs a hard guarantee keeps the sandbox on, which is the default. Deny rules add a prompt or a denial on top of it.
 **Compliance** The permission tests and the nightly mutation job. PROGRESS lists the known limits.
 **Reversibility** Cheap. More forms can be read later behind the same verdicts.
+
+## DR-27 — Model-call hooks wrap every provider call
+**Status** Proposed — 2026-12-02 (coordinator draft; owner approval pending) · **Drivers** evida-core CORE-24 gaps (A-55)
+**Context** The hooks `pre_model_call` and `post_model_call` ran once per turn around the answered call. Retries, fallbacks, refusal redos and compaction summary calls were not guarded, and a refused call got no `post_model_call`. A spend ledger that reads these hooks therefore missed calls.
+**Decision**
+- `PreModelCall` runs before every provider call: each attempt, retry, fallback, refusal redo and summary call. All calls of one turn carry the same `Input.Turn`.
+- `PostModelCall` runs after every provider call that returns: answered, refused (usage counted), failed (`Input.ErrorCode` set, zero usage) and summary call.
+- A `PostModelCall` block fails the run after the call's usage is counted, with `Output.Cause` as the failure's `Err`.
+**Alternatives considered** Keep the hooks once per turn and add usage to events only (rejected: hosts cannot block retries, fallbacks or refusal redos).
+**Consequences** This changes what hosts see: a ledger gets more rows, and a host that counts calls per `Turn` must expect several calls for one turn.
+**Compliance** E30-S02 tests; §12.5.1 step 11d and 11h.
+**Reversibility** Additive fields; the behaviour change is documented in CHANGELOG.
+
+## DR-28 — Upstream error text in llm.Error.Message
+**Status** Proposed — 2026-12-02 (coordinator draft; owner approval pending) · **Drivers** evida-core CORE-24 gaps (A-55); EC-SEC-01
+**Context** OpenRouter wraps an upstream 400 as "Provider returned error", and the reason is only in `metadata.raw`. Hosts cannot see the reason, so they cannot tell a context or binding error from others.
+**Decision** `openaichat` (E30-S06) and `anthropicmsg` (E30-S07) read the inner message of a wrapped error into `llm.Error.Message`. Only the inner message is read, it is redacted as EC-SEC-01 requires, and it is at most 500 runes.
+**Alternatives considered** Keep the raw response body (rejected: EC-SEC-01 leakage). Drop the inner text (rejected: hides actionable errors).
+**Consequences** Upstream error text can reach host logs and users. The redaction in EC-SEC-01 is the only guard.
+**Compliance** E30-S06 and E30-S07 tests; EC-SEC-01.
+**Reversibility** Reversible: the inner-text read can be removed without changing the error codes.
