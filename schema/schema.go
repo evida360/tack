@@ -190,7 +190,24 @@ type objectShape struct {
 	closed   bool // additionalProperties is false
 	props    map[string]*jsonschema.Resolved
 	nested   map[string]*objectShape // properties that are themselves plain object schemas
+	arrays   map[string]*arrayShape  // properties that are array schemas, listed item by item
 }
+
+// arrayShape is an array schema whose items are checked one by one, so a problem names its item.
+type arrayShape struct {
+	self *jsonschema.Resolved // the array schema without items: its own keywords, such as maxItems
+	item *jsonschema.Resolved // the items schema on its own, with the document's $defs; nil: unusable
+	obj  *objectShape         // the items' plain object schema, if they are one
+	arr  *arrayShape          // the items' array schema, if they are one
+}
+
+// maxListedItems is how many failing array items one Validate lists, at any depth; the rest are
+// left out, so a nested array cannot multiply the text.
+const maxListedItems = 10
+
+// maxRefDepth is how many "#/$defs" references an items schema may chain before the library's own
+// text answers instead.
+const maxRefDepth = 64
 
 // shape returns the objectShape of the schema, or nil when it is not a plain object schema (any
 // other keyword, such as allOf or patternProperties, makes the library's own text the answer).
@@ -199,7 +216,33 @@ func (s *Schema) shape() *objectShape {
 	return s.objShape
 }
 
+// shapeBuilder builds the shapes of one document. Items reached through a "#/$defs" entry are
+// built once per entry, so a recursive schema gives a finite, cyclic shape.
+type shapeBuilder struct {
+	attach map[string]json.RawMessage // the document's "$defs" and "definitions", for subschemas compiled on their own
+	defs   map[string]json.RawMessage // the document's "$defs" entries
+	arrs   map[string]*arrayShape     // by the $defs entry of their items and the array's own keywords
+}
+
 func buildShape(raw json.RawMessage) *objectShape {
+	var root map[string]json.RawMessage
+	if json.Unmarshal(raw, &root) != nil {
+		return nil
+	}
+	b := &shapeBuilder{attach: map[string]json.RawMessage{}, arrs: map[string]*arrayShape{}}
+	for _, k := range []string{"$defs", "definitions"} {
+		if d, ok := root[k]; ok {
+			b.attach[k] = d
+		}
+	}
+	if d, ok := root["$defs"]; ok && json.Unmarshal(d, &b.defs) != nil {
+		return nil
+	}
+	return b.object(raw)
+}
+
+// object returns the objectShape of raw, or nil when raw is not a plain object schema.
+func (b *shapeBuilder) object(raw json.RawMessage) *objectShape {
 	var root map[string]json.RawMessage
 	if json.Unmarshal(raw, &root) != nil {
 		return nil
@@ -215,7 +258,8 @@ func buildShape(raw json.RawMessage) *objectShape {
 	if json.Unmarshal(root["type"], &typ) != nil || typ != "object" {
 		return nil
 	}
-	sh := &objectShape{names: map[string]bool{}, props: map[string]*jsonschema.Resolved{}, nested: map[string]*objectShape{}}
+	sh := &objectShape{names: map[string]bool{}, props: map[string]*jsonschema.Resolved{},
+		nested: map[string]*objectShape{}, arrays: map[string]*arrayShape{}}
 	if r, ok := root["required"]; ok && json.Unmarshal(r, &sh.required) != nil {
 		return nil
 	}
@@ -233,31 +277,160 @@ func buildShape(raw json.RawMessage) *objectShape {
 		return nil
 	}
 	for name, sub := range props {
-		one := map[string]any{"type": "object", "properties": map[string]json.RawMessage{name: sub}}
-		for _, k := range []string{"$defs", "definitions"} {
-			if d, ok := root[k]; ok {
-				one[k] = d
-			}
-		}
-		b, err := json.Marshal(one)
-		if err != nil {
-			return nil
-		}
-		var sc jsonschema.Schema
-		if json.Unmarshal(b, &sc) != nil {
-			return nil
-		}
-		res, err := sc.Resolve(nil)
+		res, err := b.compile(map[string]json.RawMessage{"type": json.RawMessage(`"object"`),
+			"properties": mustMarshal(map[string]json.RawMessage{name: sub})})
 		if err != nil {
 			return nil
 		}
 		sh.names[name] = true
 		sh.props[name] = res
-		if n := buildShape(sub); n != nil {
+		if n := b.object(sub); n != nil {
 			sh.nested[name] = n
+		}
+		if a := b.array(sub); a != nil {
+			sh.arrays[name] = a
 		}
 	}
 	return sh
+}
+
+// mustMarshal encodes a map of raw values taken from a parsed document, which cannot fail.
+func mustMarshal(m map[string]json.RawMessage) json.RawMessage {
+	b, _ := json.Marshal(m)
+	return b
+}
+
+// compile resolves node on its own, with the document's $defs attached.
+func (b *shapeBuilder) compile(node map[string]json.RawMessage) (*jsonschema.Resolved, error) {
+	one := maps.Clone(node)
+	for k, v := range b.attach {
+		if _, own := one[k]; !own {
+			one[k] = v
+		}
+	}
+	var sc jsonschema.Schema
+	if err := json.Unmarshal(mustMarshal(one), &sc); err != nil {
+		return nil, err
+	}
+	return sc.Resolve(nil)
+}
+
+// deref follows raw through "#/$defs" references that stand alone, at most maxRefDepth of them. It
+// returns the schema reached, the name of the last entry followed ("" for none), and false when the
+// chain is too long or leaves the document's $defs.
+func (b *shapeBuilder) deref(raw json.RawMessage) (json.RawMessage, string, bool) {
+	name := ""
+	for range maxRefDepth + 1 {
+		var node map[string]json.RawMessage
+		var ref string
+		if json.Unmarshal(raw, &node) != nil || len(node) != 1 || json.Unmarshal(node["$ref"], &ref) != nil {
+			return raw, name, true
+		}
+		def, ok := strings.CutPrefix(ref, "#/$defs/")
+		next, found := b.defs[def]
+		if !ok || !found {
+			return nil, "", false
+		}
+		raw, name = next, def
+	}
+	return nil, "", false
+}
+
+// array returns the arrayShape of raw, or nil when raw is not an array schema with items and no
+// keyword besides minItems, maxItems, title and description.
+func (b *shapeBuilder) array(raw json.RawMessage) *arrayShape {
+	var node map[string]json.RawMessage
+	if json.Unmarshal(raw, &node) != nil {
+		return nil
+	}
+	for k := range node {
+		switch k {
+		case "type", "items", "minItems", "maxItems", "title", "description":
+		default:
+			return nil
+		}
+	}
+	var typ string
+	if json.Unmarshal(node["type"], &typ) != nil || typ != "array" || node["items"] == nil {
+		return nil
+	}
+	items, name, ok := b.deref(node["items"])
+	if !ok {
+		return nil
+	}
+	own := maps.Clone(node)
+	delete(own, "items")
+	key := name + "\x00" + string(mustMarshal(own))
+	if name != "" {
+		if a, seen := b.arrs[key]; seen {
+			return a
+		}
+	}
+	self, err := b.compile(own)
+	if err != nil {
+		return nil
+	}
+	var itemNode map[string]json.RawMessage
+	if json.Unmarshal(items, &itemNode) != nil {
+		return nil
+	}
+	res, err := b.compile(itemNode)
+	if err != nil {
+		return nil
+	}
+	a := &arrayShape{self: self, item: res}
+	if name != "" { // before the items' own shapes, which may lead back here
+		b.arrs[key] = a
+	}
+	a.arr, a.obj = b.array(items), b.object(items)
+	return a
+}
+
+// problems lists the problems of the items of xs that do not match, each prefixed with its index:
+// those of a plain object or array item, otherwise the library's text for the item. It stops when
+// *left, the items still to be listed in this Validate, reaches 0. When an item fails, the
+// library's text for the array's own keywords follows (A-55).
+func (a *arrayShape) problems(xs []any, left *int) []string {
+	if a.item == nil {
+		return nil
+	}
+	var out []string
+	for i, x := range xs {
+		err := a.item.Validate(x)
+		if err == nil {
+			continue
+		}
+		if *left <= 0 {
+			break
+		}
+		*left--
+		var list []string
+		switch v := x.(type) {
+		case map[string]any:
+			if a.obj != nil {
+				list = a.obj.problems(v, left)
+			}
+		case []any:
+			if a.arr != nil {
+				list = a.arr.problems(v, left)
+			}
+		}
+		if len(list) == 0 {
+			list = []string{libraryText(err)}
+		}
+		for _, p := range list {
+			out = append(out, fmt.Sprintf("item %d: %s", i, p))
+		}
+	}
+	if err := a.self.Validate(xs); err != nil && len(out) > 0 {
+		out = append(out, libraryText(err))
+	}
+	return out
+}
+
+// libraryText is the library's text for err without the "validating root: " chain, on one line.
+func libraryText(err error) string {
+	return strings.ReplaceAll(strings.TrimPrefix(err.Error(), rootChain), "\n", "; ")
 }
 
 // explain lists all problems of an object instance against a plain object schema, or returns ""
@@ -268,13 +441,14 @@ func (s *Schema) explain(v any) string {
 	if sh == nil || !ok {
 		return ""
 	}
-	return strings.Join(sh.problems(m), "; ")
+	left := maxListedItems
+	return strings.Join(sh.problems(m, &left), "; ")
 }
 
 // problems lists every problem of m: missing required properties, unknown properties, then each
 // property in sorted order. A property that is itself a plain object schema is listed the same way,
-// each problem prefixed with the property's name.
-func (sh *objectShape) problems(m map[string]any) []string {
+// and an array property item by item (A-55), each problem prefixed with the property's name.
+func (sh *objectShape) problems(m map[string]any, left *int) []string {
 	var problems, missing, unknown []string
 	for _, name := range sh.required {
 		if _, there := m[name]; !there {
@@ -304,13 +478,22 @@ func (sh *objectShape) problems(m map[string]any) []string {
 		if err == nil {
 			continue
 		}
-		if inner, ok := m[name].(map[string]any); ok && sh.nested[name] != nil {
-			if list := sh.nested[name].problems(inner); len(list) > 0 {
-				for _, p := range list {
-					problems = append(problems, fmt.Sprintf("property %q: %s", name, p))
-				}
-				continue
+		var list []string
+		switch inner := m[name].(type) {
+		case map[string]any:
+			if sh.nested[name] != nil {
+				list = sh.nested[name].problems(inner, left)
 			}
+		case []any:
+			if sh.arrays[name] != nil {
+				list = sh.arrays[name].problems(inner, left)
+			}
+		}
+		if len(list) > 0 {
+			for _, p := range list {
+				problems = append(problems, fmt.Sprintf("property %q: %s", name, p))
+			}
+			continue
 		}
 		problems = append(problems, fmt.Sprintf("property %q: %s", name,
 			strings.ReplaceAll(chainRe.ReplaceAllString(err.Error(), ""), "\n", "; ")))
