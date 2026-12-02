@@ -47,10 +47,22 @@ type Request struct {
 	Effort  llm.Effort
 }
 
+// ModelCall is one ledger row: a model call as the post_model_call hook reports it.
+type ModelCall struct {
+	Turn      int           // model-call number, 1-based; every attempt of one turn shares it; 0 for the session-open summary call
+	Model     string        // the model that answered, or the requested one when the call failed
+	ErrorCode llm.ErrorCode // "" for an answered call
+	Usage     llm.Usage
+}
+
 // Hooks are the host's callbacks. Nil hooks are skipped.
 type Hooks struct {
-	// Block is called at the start of each model call (n is 1-based); false ends the run.
+	// Block is called once per turn before its first model call (n is 1-based); false ends the run.
+	// Retries and fallbacks do not reach it again. A threshold compaction's summary call is the first
+	// call of its turn, so Block(n) fires on it; only the session-open summary (turn 0) is skipped.
 	Block func(n int) bool
+	// Ledger receives every model call that reached the provider, answered or failed, retries included.
+	Ledger func(c ModelCall)
 	// Text receives each text delta with the number of the model call it belongs to.
 	Text func(block int, delta string)
 	// Call executes a tool call; stop=true ends the turn after this batch without another model call.
@@ -81,13 +93,7 @@ func RunTurn(ctx context.Context, p llm.Provider, model string, req Request, hoo
 		tools = append(tools, t)
 	}
 
-	block := hook.RunnerFunc(func(_ context.Context, in hook.Input) (hook.Output, error) {
-		if in.Event == hook.PreModelCall && hooks.Block != nil && !hooks.Block(in.Turn) {
-			return hook.Output{Decision: hook.Block, Reason: "blocked by the host", Code: string(core.FailMaxTurns)}, nil
-		}
-		return hook.Output{}, nil
-	})
-	agent, err := tack.New(tack.Config{Provider: p, Model: model, System: req.System, Effort: req.Effort, Tools: tools, Hooks: block})
+	agent, err := tack.New(tack.Config{Provider: p, Model: model, System: req.System, Effort: req.Effort, Tools: tools, Hooks: modelHooks(hooks)})
 	if err != nil {
 		return err
 	}
@@ -106,6 +112,31 @@ func RunTurn(ctx context.Context, p llm.Provider, model string, req Request, hoo
 		}
 	})
 	return err
+}
+
+// modelHooks adapts the host's Block and Ledger callbacks. pre_model_call runs before every provider
+// call: each retry repeats the turn's number, and the summary call of a compaction that runs while the
+// session opens carries turn 0. Block is asked once per turn, so it fires only when the number rises
+// above the last one it saw; a threshold compaction's summary call is the first call of its turn.
+func modelHooks(hooks Hooks) hook.Runner {
+	lastTurn := 0
+	return hook.RunnerFunc(func(_ context.Context, in hook.Input) (hook.Output, error) {
+		switch in.Event {
+		case hook.PreModelCall:
+			if in.Turn > lastTurn {
+				lastTurn = in.Turn
+				if hooks.Block != nil && !hooks.Block(in.Turn) {
+					return hook.Output{Decision: hook.Block, Reason: "blocked by the host", Code: string(core.FailMaxTurns)}, nil
+				}
+			}
+		case hook.PostModelCall:
+			if hooks.Ledger != nil {
+				hooks.Ledger(ModelCall{Turn: in.Turn, Model: in.Model, ErrorCode: in.ErrorCode, Usage: in.Usage})
+			}
+		default:
+		}
+		return hook.Output{}, nil
+	})
 }
 
 func main() {

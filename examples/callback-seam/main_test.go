@@ -9,6 +9,8 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/evida360/tack/core"
+	"github.com/evida360/tack/hook"
+	"github.com/evida360/tack/llm"
 	"github.com/evida360/tack/tacktest"
 )
 
@@ -93,6 +95,48 @@ func TestCallbackSeam(t *testing.T) {
 		}
 		if got := p.Requests()[0].Tools[0].InputSchema; string(got) != string(schema) {
 			t.Fatalf("schema = %s", got)
+		}
+	})
+}
+
+func TestCallbackSeam_LedgerModel(t *testing.T) {
+	// E30-S08 AC-2
+	t.Run("an answered call records the answering model and no error code", func(t *testing.T) {
+		step := tacktest.TextStep("ok")
+		step.Response.Model = "scripted-model-001"
+		p := tacktest.NewScriptedProvider(step)
+		var ledger []ModelCall
+		err := RunTurn(context.Background(), p, "scripted-model", Request{Input: "go"},
+			Hooks{Ledger: func(c ModelCall) { ledger = append(ledger, c) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ledger) != 1 || ledger[0].Model != "scripted-model-001" || ledger[0].ErrorCode != "" || ledger[0].Turn != 1 {
+			t.Fatalf("ledger = %+v, want one answered call of scripted-model-001 on turn 1", ledger)
+		}
+	})
+
+	t.Run("a failed call records the requested model and its error code", func(t *testing.T) {
+		p := tacktest.NewScriptedProvider(tacktest.ErrorStep(llm.ErrAuth))
+		var ledger []ModelCall
+		err := RunTurn(context.Background(), p, "scripted-model", Request{Input: "go"},
+			Hooks{Ledger: func(c ModelCall) { ledger = append(ledger, c) }})
+		if err == nil || len(ledger) != 1 || ledger[0].Model != "scripted-model" || ledger[0].ErrorCode != llm.ErrAuth {
+			t.Fatalf("err %v ledger %+v, want one failed call with code %q", err, ledger, llm.ErrAuth)
+		}
+	})
+
+	t.Run("Block sees each turn once and never turn 0", func(t *testing.T) {
+		var seen []int
+		r := modelHooks(Hooks{Block: func(n int) bool { seen = append(seen, n); return true }})
+		for _, turn := range []int{0, 1, 1, 2} {
+			out, err := r.Run(context.Background(), hook.Input{Event: hook.PreModelCall, Turn: turn})
+			if err != nil || out.Decision == hook.Block {
+				t.Fatalf("turn %d: out %+v err %v", turn, out, err)
+			}
+		}
+		if len(seen) != 2 || seen[0] != 1 || seen[1] != 2 {
+			t.Fatalf("Block saw %v, want [1 2]", seen)
 		}
 	})
 }

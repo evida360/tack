@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -128,4 +129,21 @@ func TestRunnerSeam(t *testing.T) {
 			t.Fatalf("code %q err %v requests %d, want agent_budget_exhausted and no model call", out.FailureCode, err, len(p.Requests()))
 		}
 	})
+}
+
+func TestRunnerSeam_BlockCause(t *testing.T) {
+	// E30-S08 AC-1
+	cause := errors.New("daily spend limit reached")
+	r, err := NewRunner(tacktest.NewScriptedProvider(tacktest.TextStep("x")), "scripted-model",
+		Guard{Before: func(context.Context) error { return cause }}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.Run(context.Background(), Task{Input: "go"}, func(Event) {})
+	if !errors.Is(err, cause) {
+		t.Fatalf("err = %v, want it to wrap the guard's cause", err)
+	}
+	if out.FailureCode != "agent_budget_exhausted" {
+		t.Fatalf("code = %q, want agent_budget_exhausted", out.FailureCode)
+	}
 }

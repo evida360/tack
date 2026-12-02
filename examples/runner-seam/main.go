@@ -84,7 +84,7 @@ func NewRunner(p llm.Provider, model string, g Guard, maxTurns int) (*Runner, er
 			if g.Before != nil {
 				if err := g.Before(ctx); err != nil {
 					//nolint:nilerr // a refusal by the guard is a Block decision for the loop, not a hook failure [E08-S04]
-					return hook.Output{Decision: hook.Block, Reason: err.Error(), Code: string(core.FailBudgetExhausted)}, nil
+					return hook.Output{Decision: hook.Block, Reason: err.Error(), Code: string(core.FailBudgetExhausted), Cause: err}, nil
 				}
 			}
 		case hook.PostModelCall:
