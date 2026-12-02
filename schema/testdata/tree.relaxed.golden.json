@@ -3,7 +3,6 @@
   "properties": {
     "root": {"$ref": "#/$defs/Node"}
   },
-  "required": ["root"],
   "$defs": {
     "Node": {
       "type": "object",

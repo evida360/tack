@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "properties": {
+    "set": {"$ref": "#/$defs/ObjectSet"},
+    "catalog": {"$ref": "#/$defs/Catalog"},
+    "owner": {"$ref": "#/$defs/Person"},
+    "tags": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "people": {"type": "array", "items": {"$ref": "#/$defs/Person"}, "minItems": 1}
+  },
+  "required": ["owner", "tags", "people"],
+  "additionalProperties": false,
+  "$defs": {
+    "ObjectSet": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "objects": {"type": "array", "items": {"$ref": "#/$defs/Object"}}
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "Object": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "children": {"$ref": "#/$defs/ObjectSet"},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Object"}},
+        "author": {"$ref": "#/$defs/Person"}
+      },
+      "required": ["id", "author"],
+      "additionalProperties": false
+    },
+    "Catalog": {
+      "type": "object",
+      "properties": {
+        "main": {"$ref": "#/$defs/ObjectSet"},
+        "curator": {"$ref": "#/$defs/Person"},
+        "sections": {"type": "array", "items": {"$ref": "#/$defs/ObjectSet"}}
+      },
+      "required": ["curator"],
+      "additionalProperties": false
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "aliases": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+      },
+      "required": ["name", "aliases"],
+      "additionalProperties": false
+    }
+  }
+}
