@@ -14,28 +14,30 @@ TACK is built for services that run many agent sessions at once, on networks tha
 - **Skills:** loaded from Markdown with front matter.
 - **Eval:** a scenario suite with worst-of-N grading, a cost cap and JSON and Markdown reports.
 - **CLI:** `tack doctor`, `run`, `chat`, `eval` and `models`, with Persian and English output.
-- **More, on branches `m2` and `m3`:** hooks and permissions, subagents, MCP, web tools, interaction tools, and the `tack code` coding agent with file and shell tools, a sandbox and checkpoints (see Status).
+- **More:** hooks and permissions, subagents, MCP, web tools, interaction tools, and the `tack code` coding agent with file and shell tools, a sandbox and checkpoints (see Status).
 
 ## Status
-| Branch | Milestone | What is there |
-|---|---|---|
-| `main` | M1 | The engine and providers (OpenRouter, Anthropic, OpenAI-compatible, llama.cpp, vLLM, Ollama), tools and schemas, sessions and compaction, skills, eval, and the CLI commands `doctor`, `run`, `chat`, `eval` and `models`. Reviewed. |
-| `m2` | M2, on top of `main` | Hooks (Claude-Code-compatible command hooks) and permissions, subagents, the MCP client, web tools (`web_fetch` behind an SSRF guard, `web_search`, provider-native search), and interaction tools (ask the user, plan mode, task list). |
-| `m3` | M3, on top of `m2` | The `tack code` coding agent: `Read`, `Write`, `Edit`, `Glob`, `Grep` and `Bash` tools, an OS sandbox, file checkpoints with `/rewind`, project instructions (`AGENTS.md`, `CLAUDE.md`), and the coding eval suite. |
+`main` holds the whole product (v0.3.0). Each release adds one milestone; the branches `m2` and `m3` are kept for history.
 
-No release tag exists yet. docs/PROGRESS.md has the current state, and CHANGELOG.md the details.
+| Release | Milestone | What it added |
+|---|---|---|
+| v0.1.0 | M1 | The engine and providers (OpenRouter, Anthropic, OpenAI-compatible, llama.cpp, vLLM, Ollama), tools and schemas, sessions and compaction, skills, eval, and the CLI commands `doctor`, `run`, `chat`, `eval` and `models`. |
+| v0.2.0 | M2 | Hooks (Claude-Code-compatible command hooks) and permissions, subagents, the MCP client, web tools (`web_fetch` behind an SSRF guard, `web_search`, provider-native search), and interaction tools (ask the user, plan mode, task list). |
+| v0.3.0 | M3 | The `tack code` coding agent: `Read`, `Write`, `Edit`, `Glob`, `Grep` and `Bash` tools, an OS sandbox, file checkpoints with `/rewind`, project instructions (`AGENTS.md`, `CLAUDE.md`), and the coding eval suite. |
+
+docs/PROGRESS.md has the current state, and CHANGELOG.md the details.
 
 ## Install
 As a library:
 
 ```sh
-go get github.com/evida360/tack
+go get github.com/evida360/tack@v0.3.0
 ```
 
 The command line tool (Go 1.26 or newer):
 
 ```sh
-go install github.com/evida360/tack/cmd/tack@latest
+go install github.com/evida360/tack/cmd/tack@v0.3.0   # or @latest
 # or, from a checkout:
 go build -o tack ./cmd/tack
 ```
@@ -133,7 +135,7 @@ tack run --output-schema schema.json --out result.json "Extract the person: Sara
 tack chat --session-dir ./sessions            # an interactive session; --resume <id> continues one
 tack models --remote --provider openrouter    # lists the models the provider offers
 TACK_LIVE=1 tack eval --models openrouter/google/gemini-3.8-flash --max-usd 5
-tack code                        # the coding agent (branch m3); see below
+tack code                        # the coding agent
 ```
 
 Flags (`tack <command> --help` prints them):
@@ -145,7 +147,7 @@ Flags (`tack <command> --help` prints them):
 | `chat` | `--config`, `--session-dir`, `--resume` |
 | `eval` | `--suite` (default `testdata/eval/v1`), `--models`, `--reps` (default 3), `--all-reps`, `--max-usd`, `--out` (default `eval-out`), `--config` |
 | `models` | `--provider`, `--remote` |
-| `code` (m3) | `--model`, `--provider`, `--mode`, `--add-dir`, `--resume`, `--continue`, `--no-sandbox`, `--print` |
+| `code` | `--model`, `--provider`, `--mode`, `--add-dir`, `--resume`, `--continue`, `--no-sandbox`, `--print` |
 
 Without `TACK_LIVE=1`, `tack eval` runs the scenarios on a scripted provider and says so.
 

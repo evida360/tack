@@ -1,10 +1,12 @@
 # Changelog
 
-## v0.3.0
+## Unreleased
 
-The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in code; the `v0.3.0` tag waits for the owner's live coding run and approval.
+## v0.3.0 — 2026-12-02
 
-### Added in M3 (branch `m3`, 2026-11-29)
+The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete.
+
+### Added in M3
 - `workspace`: a root plus extra directories, with every model-supplied path resolved and checked (symlinks, `..`, dangling links fail closed) (E14).
 - `tools/coding`: `Read`, `Write`, `Edit`, `Glob` and `Grep` with a shared read tracker, `.gitignore` handling, image reading and atomic writes (E14).
 - `tools/coding`: `Bash` with a persistent working directory and bounded output, background commands through `BashOutput` and `KillShell`, and `coding.NewPack` that builds the whole set (E15).
@@ -15,7 +17,7 @@ The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in 
 - `tack eval` coding scenarios: a fixture workspace copied fresh for every rep, the coding pack on the copy, a permission mode, plan approval, and expectations on commands, files and unchanged paths; `testdata/eval/coding` has 8 scenarios that run offline on scripted steps (E16).
 - `eval.Config.RunCommand` and `eval.Config.NewCodingTools`: the hooks through which a host runs command checks and provides the coding tools, since `eval` may not use `os/exec` (E16).
 
-### Changed and fixed after the M3 stories (branch `m3`, 2026-11-29/30)
+### Changed and fixed after the M3 stories (2026-11-29/30)
 - `tack code`: `/mode` leaves plan mode, Ctrl+C refuses a waiting prompt and cancels the run, and agent files with `model: sonnet|opus|haiku` run on the session's model (E17).
 - `Glob` and `Grep` honour the `.gitignore` files above the search path, and those of `--add-dir` directories (E17, E24).
 - `subagent`: the agent tool is OpenWorld unless the parent's tools are known, so a child's answer is treated as untrusted by default (E17).
@@ -30,7 +32,7 @@ The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in 
 - `mcpclient` reconnects when a write to a dead stdio server fails with EPIPE (E25).
 - The Anthropic provider maps `ParallelToolCalls: false` to `disable_parallel_tool_use` (E28).
 
-### Changed in M3 (post-implementation review, A-R39…A-R54)
+### Changed in the review (A-R39…A-R55, A-R63, A-R64, A-R66)
 - **Security of `tack code`:**
   - Instruction files can no longer import files from outside the project, secret-looking files, or `/proc`, `/sys` and `/dev`. A dotfiles repository's own `~/AGENTS.md` is no longer read as a project file; move it to `~/.config/tack/AGENTS.md`.
   - Repository settings need a one-time trust answer before their hooks, allow rules, mode and sandbox settings apply. Their deny and ask rules always apply, and bypass comes only from the user's own settings.
@@ -56,11 +58,30 @@ The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete in 
 - Live coding benchmark (2026-11-30, OpenRouter, worst of 3 reps, every rep sandboxed): Claude Sonnet 5.5 8/8 = 100%, Gemini 3.8 Flash 7/8 = 87.5% (M-3.3 target for Claude: ≥ 75%).
 
 ### Not yet done
-- One real coding task with `tack code` by the owner, then the `v0.3.0` tag.
+- One real coding task with `tack code`, run by the owner. (The Linux sandbox now runs for real under bwrap in CI, A-R66.)
 
-## Unreleased
+## v0.2.0 — 2026-12-02
 
-The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.1.0` tag waits for the owner.
+The M2 scope (hooks and permissions, subagents, MCP, web tools and interaction tools) is complete.
+
+### Added in M2
+- `hook`: a hook registry with tool-name matchers, failure isolation and timeouts; `hook/command`: Claude-Code-compatible command hooks (stdin JSON, exit 2 blocks, process-group kill) (E09).
+- `permission`: allow, ask and deny rules for paths, Bash, WebFetch domains, agents, skills and MCP servers; modes default, accept_edits, plan, dont_ask and bypass; `permission/bashrule` matches every simple command of a parsed shell line (E09).
+- The CLI reads permissions and hooks from `.claude/settings.json`, `.tack/settings.json`, `.tack/settings.local.json` and the user's settings file (E09).
+- `subagent`: the `agent` tool, definitions from Markdown files, concurrency and depth limits, and untrusted wrapping of child answers (E10).
+- `mcpclient`: MCP servers (stdio and streamable HTTP) as tack tools, `.mcp.json` loading with a restricted server environment, reconnect once, and an end-to-end run through the agent loop (E11).
+- `tools/web`: `web_fetch` behind an SSRF guard (DNS rebinding, redirects, NAT64), `web_search` with an Exa backend, and provider-native web search (E12).
+- `tools/interact`: `ask_user`, the `tasks` list and plan mode (E13).
+
+### Changed in the review (A-R33…A-R38)
+- Bash deny rules can no longer be bypassed through wrappers, command paths, `sh -c`/`eval` scripts, `find -exec` or ANSI-C quoting. With deny rules present, a command whose name is not a plain word is denied (m3 asks instead, where the mode can ask).
+- MCP: a server's `readOnlyHint` is ignored, so MCP tools are never read-only and plan mode denies them unless allowed. Results are wrapped as untrusted unless the server says `openWorldHint: false`. One bad server no longer removes the others' tools, and a call that may have run is never repeated after a reconnect.
+- Subagents: a definition can only lower the parent's limits, nested calls share a bounded pool, SubagentStart and SubagentStop fire, and children no longer get the interaction tools by default.
+- Plan mode and the task list are per session and bounded. `PlanMode.Enter`, `PlanMode.Active` and `TaskList.Tasks` take a session ID, and `NewTaskList`'s callback receives it.
+
+## v0.1.0 — 2026-12-02
+
+The M1 scope (BLUEPRINT §1: a library usable in services) is complete.
 
 ### Added
 - `tack.Agent`: the agent loop with parallel tool calls, retries with backoff, model fallbacks, budgets, structured output through a submit tool with corrective retries, hooks around model and tool calls, and an append-only transcript that keeps each provider's caching and reasoning exact (E04).
@@ -96,7 +117,7 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
   - `chat --resume` checks the id first;
   - eval stops a case at its first failing rep (`--all-reps` runs them all), shows unknown costs as `?`, and reports the multi-turn cache share.
 
-### Changed after the review (owner follow-ups, A-R56…A-R62)
+### Changed after the review (owner follow-ups, A-R56…A-R62, A-R65)
 - **Compaction:** starts at 200,000 tokens at the latest (`CompactionConfig.TokenCap`; set it higher, or negative for "window only"). Its summary call reuses the conversation's cached prefix.
 - **Cost cap:** `MaxCostUSD` is enforced on the known cost even when some calls report none.
 - **CLI:** `tack.json` providers may set an optional OpenRouter `routing` object. There is no default; the choice is the user's.
@@ -104,30 +125,14 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
 - **Eval:** final-answer and tool-call checks accept equivalent wording and inputs (normalised Persian and English text, plus lists of alternatives); the open poem case only needs an unrefused answer; reports keep each failed answer. Correct answers no longer count as failures: suite v1 passed 20/20 on Claude, 19/20 on Gemini and 20/20 on Qwen (A-R65).
 - **Development:** CI also runs on pushes to `m2` and `m3`; the nightly mutation tool is pinned to gremlins v0.6.0 (v0.7.0 needs Go 1.27); `make bench` runs the Go benchmarks; the README is rewritten with live and engine benchmarks.
 
-### Measured (review, 2026-12-01)
-- Building tool specs takes 0.13 ms per run instead of 11.7 ms.
-- A file-store append on a long session takes 0.20 ms instead of 30.7 ms.
-- Gemini 3.8 Flash with explicit cache marks costs about half as much when OpenRouter routing prefers `google-ai-studio` (live A/B, docs/review/main.md).
-### Added in M2 (branch `m2`, 2026-11-29)
-- `hook`: a hook registry with tool-name matchers, failure isolation and timeouts; `hook/command`: Claude-Code-compatible command hooks (stdin JSON, exit 2 blocks, process-group kill) (E09).
-- `permission`: allow, ask and deny rules for paths, Bash, WebFetch domains, agents, skills and MCP servers; modes default, accept_edits, plan, dont_ask and bypass; `permission/bashrule` matches every simple command of a parsed shell line (E09).
-- The CLI reads permissions and hooks from `.claude/settings.json`, `.tack/settings.json`, `.tack/settings.local.json` and the user's settings file (E09).
-- `subagent`: the `agent` tool, definitions from Markdown files, concurrency and depth limits, and untrusted wrapping of child answers (E10).
-- `mcpclient`: MCP servers (stdio and streamable HTTP) as tack tools, `.mcp.json` loading with a restricted server environment, reconnect once, and an end-to-end run through the agent loop (E11).
-- `tools/web`: `web_fetch` behind an SSRF guard (DNS rebinding, redirects, NAT64), `web_search` with an Exa backend, and provider-native web search (E12).
-- `tools/interact`: `ask_user`, the `tasks` list and plan mode (E13).
-
-### Changed in M2 (post-implementation review, A-R33…A-R38)
-- Bash deny rules can no longer be bypassed through wrappers, command paths, `sh -c`/`eval` scripts, `find -exec` or ANSI-C quoting. With deny rules present, a command whose name is not a plain word is denied (m3 asks instead, where the mode can ask).
-- MCP: a server's `readOnlyHint` is ignored, so MCP tools are never read-only and plan mode denies them unless allowed. Results are wrapped as untrusted unless the server says `openWorldHint: false`. One bad server no longer removes the others' tools, and a call that may have run is never repeated after a reconnect.
-- Subagents: a definition can only lower the parent's limits, nested calls share a bounded pool, SubagentStart and SubagentStop fire, and children no longer get the interaction tools by default.
-- Plan mode and the task list are per session and bounded. `PlanMode.Enter`, `PlanMode.Active` and `TaskList.Tasks` take a session ID, and `NewTaskList`'s callback receives it.
-
-### Measured (live, 2026-11-29)
-- `tack eval` suite v1, worst of 3: Claude Sonnet 5.5 95%, Gemini 3.8 Flash 85%, self-hosted Qwen 3.8 27B 75%; structured output 100% on Claude and Gemini.
+### Measured
+- Live, 2026-11-29: `tack eval` suite v1, worst of 3: Claude Sonnet 5.5 95%, Gemini 3.8 Flash 85%, self-hosted Qwen 3.8 27B 75%; structured output 100% on Claude and Gemini.
+- Review measurements (2026-12-01):
+  - Building tool specs takes 0.13 ms per run instead of 11.7 ms.
+  - A file-store append on a long session takes 0.20 ms instead of 30.7 ms.
+  - Gemini 3.8 Flash with explicit cache marks costs about half as much when OpenRouter routing prefers `google-ai-studio` (live A/B, docs/review/main.md).
 
 ### Known limitations
 - Five cassette families are hand-written: vllm-qwen, ollama-qwen, ollama-messages, openrouter-claude and openrouter-anthropic-sonnet55.
 - llamacpp-qwen, llamacpp-messages and openrouter-gemini are partly recorded live.
 - Three openrouter-gemini C.12 cases are unresolved.
-- The `v0.1.0` tag is not created yet.

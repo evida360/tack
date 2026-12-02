@@ -4,10 +4,10 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **`main` and `m2` are reviewed, committed and pushed** (`main` at b93a6aa with the owner's follow-ups A-R56…A-R62 and the eval grading A-R65, `m2` at 304c205; M1 = E00-E08, M2 = E09-E13). The review's amendments are A-R01...A-R38 in BLUEPRINT §18.6 (mirrored in the amendments table below; A-R33...A-R38 come from the m2 review).
-- **M3 (E14-E16) and its fix epics E17-E29 are complete on branch `m3`**, rebased onto `m2` (304c205) on 2026-12-02. Every story is DONE; demos e14...e18 are green (2026-11-29/30) and E19-E29 are checked by `make check` and the live reruns. Live coding benchmark, M-3.3 (2026-11-30, `testdata/eval/coding`): Claude Sonnet 5.5 8/8 = 100% ($0.3361, median 4 turns), Gemini 3.8 Flash 7/8 = 87.5% ($0.3951); the three live runs of that day cost about $2.30. Gate after E29: full race suite (`-shuffle=on`) and coverage 90.3% green on the helper VM, fmt, lint and tidy green on the Mac. `m3` is not merged into `main`, and the `v0.3.0` tag is not created (owner).
-- **The review of `m3` is done:** the report is `docs/review/m3.md`, and its fixes are in the m3 review commit. The m2 findings that `m3` rewrote (A-2, A-4, A-5, A-6, A-7, A-8, A-10, B-4, B-5, B-8, B-9, B-11) are fixed there.
-- **No real bubblewrap run exists yet.** V-21's Linux half (bubblewrap on the CI runner, AppArmor user namespaces) is unverified: the sandbox tests ran only on macOS (`sandbox-exec`), and on Linux they skip when the probe fails (owner / CI item, see "Owner items").
+- **v0.1.0, v0.2.0 and v0.3.0 are tagged and pushed (2026-12-02), and `main` = `m3` at e17c7ae: the whole product.** v0.1.0 (5503dbd) is M1 (E00-E08), v0.2.0 (40dece5) is M2 (E09-E13), and v0.3.0 (e17c7ae) is M3 (E14-E16) with its fix epics E17-E29. The branches `m2` and `m3` are kept for history. The review's amendments are A-R01...A-R66 in BLUEPRINT §18.6, mirrored in the amendments table below.
+- **M3 is complete:** every story of E14-E29 is DONE; demos e14...e18 are green (2026-11-29/30) and E19-E29 are checked by `make check` and the live reruns. Live coding benchmark, M-3.3 (2026-11-30, `testdata/eval/coding`): Claude Sonnet 5.5 8/8 = 100% ($0.3361, median 4 turns), Gemini 3.8 Flash 7/8 = 87.5% ($0.3951); the three live runs of that day cost about $2.30. Gate after E29: full race suite (`-shuffle=on`) and coverage 90.3% green on the helper VM, fmt, lint and tidy green on the Mac.
+- **The reviews of `main`, `m2` and `m3` are done:** the reports are `docs/review/main.md`, `docs/review/m2.md` and `docs/review/m3.md`. The m2 findings that `m3` rewrote (A-2, A-4, A-5, A-6, A-7, A-8, A-10, B-4, B-5, B-8, B-9, B-11) are fixed in v0.3.0.
+- **The Linux sandbox runs for real in CI.** A CI job runs the sandbox tests under bubblewrap; they found and fixed a mount-order bug (A-R66). V-21's Linux half is covered by that job.
 - Gate before the review (2026-11-30, base 7090849): `make check` green in 26 s, coverage 90.1%, no vulnerabilities, no leaks (docs/review/main.md).
 - Cassettes: five families are fully synthetic and three are partly recorded; the list is under "Synthetic cassettes still to record". Three `openrouter-gemini` cases fail C.12 on live answers and stay synthetic.
 - Blockers: none recorded. What waits on the owner is under "Owner items".
@@ -36,6 +36,7 @@
 - Path rules with `~/` call `os.UserHomeDir`, which reads HOME inside the library (E09-S02).
 - Children of the agent tool have no session store, and an empty Effort means the parent's (E10-S01).
 - Servers from `.mcp.json` get only PATH plus the variables their entry names (E11-S02).
+- A `make test` run on `m2` failed once under load and passed four times after; the failing test was not identified. `mcpclient/TestReconnectOnce` also flaked under parallel load and was fixed in E25-S02.
 - Exa's request and response shape is unchecked (V-18); the web_search tool and `exa.go` were written from the documented shape.
 
 ### m3 notes carried forward
@@ -667,7 +668,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | V-18 | Exa search API shape and pricing | E12-S02 | not run | — | Needs one live request with the owner's Exa key; the field names (`numResults`, `contents.text.maxCharacters`, `results[].title/url/text/highlights/summary`) were written from the documented shape (handoff E12-S02) |
 | V-19 | doublestar v4 `Match`, `SplitPattern`, `ValidatePattern` | E14-S04 | 2026-11-29 | ✔ | v4.10.7; `go doc` matches Appendix D.6: `Match(pattern, name string) (bool, error)`, `SplitPattern(p string) (base, pattern string)`, `ValidatePattern(s string) bool`; `**/*.go` matches `a.go`, `[` is invalid (handoff E14-S04) |
 | V-20 | mvdan sh v3.13.x `syntax` API used by `bashrule` (Appendix D.7) | E09-S02 | 2026-11-29 | ✔ | mvdan.cc/sh/v3 v3.13.1, the latest v3.13 patch (v3.14 would need a DR); the D.7 symbols confirmed with `go doc` (handoff E09-S02) |
-| V-21 | `sandbox-exec` present on macOS; bubblewrap usable on the CI runner image (AppArmor user namespaces) | E15-S03 | 2026-11-29 | macOS ✔, Linux not run | `/usr/bin/sandbox-exec` present and its probe exits 0 on macOS 15.7.7. Linux: no bubblewrap run has happened; the first CI run prints `sandbox tests ran` or `skipped` (on Ubuntu 24.04 AppArmor may make them skip, by design) (handoff E15-S03) |
+| V-21 | `sandbox-exec` present on macOS; bubblewrap usable on the CI runner image (AppArmor user namespaces) | E15-S03 | 2026-11-29 | macOS ✔; Linux: the `sandbox-bwrap` CI job (A-R66) | `/usr/bin/sandbox-exec` present and its probe exits 0 on macOS 15.7.7 (handoff E15-S03). Linux: a CI job runs the sandbox tests under bubblewrap since A-R66 (they found and fixed a mount-order bug) |
 | V-22 | The final Seatbelt profile passes E15-S03 AC-1…AC-4 on the owner's Mac | E15-S03 | 2026-11-29 | ✔ (builder's Mac) | The profile passes AC-1…AC-4 and AC-7 on the builder's macOS 15.7.7 and was unchanged on the coordinator's Mac; the owner is to confirm on their own (handoff E15-S03) |
 
 ## Contract Change Requests (BLUEPRINT §18.5)
@@ -920,21 +921,18 @@ One list of everything that waits for the owner. Sources: docs/review/main.md ("
 - PROVIDERS-10: byte-level replay check in C.12 (CCR).
 
 **From M1**
-- The `v0.1.0` tag (deferred by the owner, 2026-11-29); CHANGELOG `Unreleased` lists the M1 scope.
 - Three C.12 decisions for the `openrouter-gemini` cases that failed on live answers (CCR to `llm/providertest`): allow reasoning-only output on `max_tokens_stop`, let `reasoning_tool_interleaved` tolerate a first tool call without reasoning, accept text before `server_tool_use` in `server_web_search`.
 - Copy gaps: no catalogue line for a model-call failure other than auth, not found and network (doctor uses CP-SCR04-2); no line that prints a new chat session's id. Doctor's network check ignores `HTTP_PROXY`.
 - A leftover remote branch `story/E00-S04-ci` awaits the owner's deletion.
 - Free-plan CI minutes for the organisation (V-04, A-8).
 - Recordings still synthetic (V-08): `openrouter-claude`, `openrouter-anthropic-sonnet55`, `vllm-qwen`, `ollama-qwen`, `ollama-messages` need the owner's keys or servers (OQ-07).
 
-**From M2 (`m2`)**
-- Merge `m2` into `main` and tag `v0.2.0` (the owner has not decided; CHANGELOG `Unreleased` has the M2 section).
+**From M2**
 - V-18: one live request to Exa with the owner's key to check the request and response shape.
 
-**From M3 (`m3`)**
-- Merge `m3` into `main` and tag `v0.3.0` (deferred by the owner on 2026-11-29; CHANGELOG has `## v0.3.0` for E17-E29).
+**From M3**
 - One real coding task with `tack code`, run by the owner and recorded here (the live benchmark is done, M-3.3).
-- V-21, Linux half: a CI run with bubblewrap. Nothing has run `bwrap` yet; the first CI run prints `sandbox tests ran` or `skipped`.
+- V-21, Linux half: the `sandbox-bwrap` CI job runs the sandbox under bwrap (A-R66); confirm it is green on GitHub.
 - V-22: confirm that the Seatbelt profile passes E15-S03 AC-1…AC-4 on the owner's own Mac.
 
 **Open questions (BLUEPRINT §20)**: none is recorded as answered, and each has a default the work proceeds with.
@@ -970,3 +968,4 @@ One list of everything that waits for the owner. Sources: docs/review/main.md ("
 | 2026-12-01 | coordinator, tack-core | m3 rebase | `m3` rebased onto `m2` (ee49396); the full m3 fix set staged on top | 5420bca |
 | 2026-12-02 | coordinator, tack-core | m3 rebase 2 | `m3` rebased onto `m2` 06ab90d (after main 2a5a0b3) with no conflicts; M3-F-3 (A-R63) and M3-F-4 (A-R64) fixed; full race suite green on Go 1.26 and Go 1.27 | — |
 | 2026-12-02 | coordinator, tack-platform | m3 rebase 3 | `m3` rebased onto `m2` 304c205 (after main b93a6aa, eval grading A-R65); one conflict in eval/scenario.go resolved (m3's `FinalContainsAny` with A-R65's `Answered`); suites v1 20/20 and coding 8/8 scripted; race suite green on Go 1.26 and Go 1.27 | — |
+| 2026-12-02 | coordinator | releases | `v0.1.0` (5503dbd), `v0.2.0` (40dece5) and `v0.3.0` (e17c7ae) tagged and pushed; `main` fast-forwarded through `m2` to `m3`; CHANGELOG restructured into release sections | e17c7ae |
