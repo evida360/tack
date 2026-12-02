@@ -12,13 +12,19 @@ import (
 
 // callModel performs one model call with timeouts, retries and fallbacks, forwarding stream events
 // (§12.5.3). It also answers a refusal: the refused call is accounted, then the next OnRefusal
-// fallback redoes the call, or the run fails agent_refused (EC-INT-05).
+// fallback redoes the call, or the run fails agent_refused (EC-INT-05). A context_too_long answer
+// compacts through compactForRetry (A-55).
 func (r *run) callModel(req llm.Request) (llm.Response, *core.Failure) {
-	return r.call(req, r.compactNow)
+	return r.call(req, r.compactForRetry)
 }
 
 // call is callModel with the compaction step passed in, so that tests can observe it. Attempts
 // repeat the same request; a fallback or a compaction rebuilds it and restarts the attempt count.
+// With Compaction.Disabled a context_too_long answer fails agent_context_overflow at once, with no
+// compaction and no resend. An overflow the compaction step returns without an Err (a PreCompact
+// Block, the compaction limit, a summary call that does not fit (EC-INPUT-03), or a summary cut,
+// refused or blank (A-R04)) wraps the provider error, as the Disabled one does; one that carries
+// the summary call's own error keeps it (A-55).
 func (r *run) call(req llm.Request, compact func(reason string) *core.Failure) (llm.Response, *core.Failure) {
 	attempts, compacted := 0, false
 	for {
@@ -39,8 +45,11 @@ func (r *run) call(req llm.Request, compact func(reason string) *core.Failure) (
 				return llm.Response{}, &core.Failure{Code: core.FailTimeout, Message: MsgTimeout, Err: e}
 			}
 			return llm.Response{}, &core.Failure{Code: core.FailUnavailable, Message: MsgUnavailable, Err: e}
-		case e.Code == llm.ErrContextTooLong && !compacted:
+		case e.Code == llm.ErrContextTooLong && !compacted && !r.cfg.Compaction.Disabled:
 			if f := compact("context_too_long"); f != nil {
+				if f.Code == core.FailContextOverflow && f.Err == nil {
+					f = &core.Failure{Code: f.Code, Message: f.Message, Err: e} // the provider's answer is the cause
+				}
 				return llm.Response{}, f
 			}
 			compacted = true
@@ -88,9 +97,10 @@ func (r *run) attempt(req llm.Request) (llm.Response, *llm.Error) {
 
 // backoff waits before the attempt after attempt n failed with e. The wait is full jitter up to
 // min(MaxDelay, BaseDelay·2^(n−1)), raised to e.RetryAfter. A wait above MaxDelay or past the
-// run's deadline first takes the next OnUnavailable fallback, without waiting, and reports
-// fellBack (MAIN-N3). Otherwise a wait past the deadline fails at once with e's failure
-// (EC-TIME-02); an interrupted wait ends the run.
+// run's deadline, or a Retry-After above a non-zero MaxRetryAfter, first takes the next
+// OnUnavailable fallback, without waiting, and reports fellBack (MAIN-N3, A-55). Otherwise a wait
+// past the deadline (EC-TIME-02) or a Retry-After above the cap fails at once with e's failure;
+// an interrupted wait ends the run.
 func (r *run) backoff(n int, e *llm.Error) (fellBack bool, f *core.Failure) {
 	ceiling := r.cfg.Retry.BaseDelay
 	for i := 1; i < n && ceiling < r.cfg.Retry.MaxDelay; i++ {
@@ -100,10 +110,11 @@ func (r *run) backoff(n int, e *llm.Error) (fellBack bool, f *core.Failure) {
 	// The deadline comes from context.WithTimeout, so it is compared with the same wall clock.
 	deadline, ok := r.ctx.Deadline()
 	pastDeadline := ok && clock.Real().Add(delay).After(deadline)
-	if (pastDeadline || delay > r.cfg.Retry.MaxDelay) && r.fallBack(func(fb core.Fallback) bool { return fb.OnUnavailable }, string(e.Code)) {
+	overCap := r.cfg.Retry.MaxRetryAfter > 0 && e.RetryAfter > r.cfg.Retry.MaxRetryAfter
+	if (pastDeadline || overCap || delay > r.cfg.Retry.MaxDelay) && r.fallBack(func(fb core.Fallback) bool { return fb.OnUnavailable }, string(e.Code)) {
 		return true, nil
 	}
-	if pastDeadline {
+	if pastDeadline || overCap {
 		return false, r.failureFor(e)
 	}
 	r.em.send(coreEvent(core.EventRetry, r.turns, func(ev *core.Event) {

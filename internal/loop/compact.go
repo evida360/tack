@@ -128,6 +128,16 @@ func (r *run) compactNow(reason string) *core.Failure {
 	return r.announceCompaction(reason)
 }
 
+// compactForRetry is compactNow for a context_too_long answer: a PreCompact Block, which leaves
+// the segment as it was, fails agent_context_overflow, so the call is not sent again (A-55).
+func (r *run) compactForRetry(reason string) *core.Failure {
+	n := r.compactions
+	if f := r.compactNow(reason); f != nil || r.compactions > n {
+		return f
+	}
+	return contextOverflow()
+}
+
 // summaryRequest returns the summary call: with prefix, when it leaves the window room for the
 // summary, the turn's request plus the summarizer prompt as a last user message, with the run's own
 // effort, since on Anthropic another effort or thinking setting invalidates the cached messages

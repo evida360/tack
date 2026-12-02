@@ -443,3 +443,91 @@ func TestIdleTimeout_Retryable(t *testing.T) {
 		})
 	})
 }
+
+// capConfig is config(p) with MaxRetryAfter cap and a MaxDelay of ten minutes, so that only the cap
+// stops a long Retry-After wait (A-55).
+func capConfig(p llm.Provider, limit time.Duration) core.Config {
+	cfg := config(p)
+	cfg.Retry.MaxDelay, cfg.Retry.MaxRetryAfter = 10*time.Minute, limit
+	return cfg
+}
+
+func TestRetry_MaxRetryAfterFails(t *testing.T) {
+	// E30-S01 AC-4
+	for _, tc := range []struct {
+		name string
+		code llm.ErrorCode
+		want core.FailureCode
+		msg  string
+	}{
+		{"429", llm.ErrRateLimited, core.FailRateLimited, MsgRateLimited},
+		{"overloaded", llm.ErrOverloaded, core.FailUnavailable, MsgUnavailable},
+		{"server", llm.ErrServer, core.FailUnavailable, MsgUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provErr := &llm.Error{Code: tc.code, RetryAfter: 120 * time.Second}
+			p := tacktest.NewScriptedProvider(failStep(provErr), tacktest.TextStep("ok"))
+			_, events, slept, err := retryRun(t, capConfig(p, 60*time.Second), userText("go"))
+			wantFailure(t, err, tc.want, tc.msg)
+			if !errors.Is(err, provErr) {
+				t.Errorf("the failure %v does not wrap the provider error", err)
+			}
+			if len(slept) != 0 || len(retries(events)) != 0 || len(p.Requests()) != 1 {
+				t.Errorf("waits %v, retry events %v, requests %d; want none, none and 1", slept, retries(events), len(p.Requests()))
+			}
+		})
+	}
+}
+
+func TestRetry_MaxRetryAfterWaitsBelowCap(t *testing.T) {
+	// E30-S01 AC-5
+	for _, tc := range []struct {
+		name  string
+		limit time.Duration
+		hint  time.Duration
+	}{
+		{"below the cap", 60 * time.Second, 30 * time.Second},
+		{"equal to the cap", 60 * time.Second, 60 * time.Second},
+		{"no cap (A-R14)", 0, 5 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tacktest.NewScriptedProvider(failStep(&llm.Error{Code: llm.ErrRateLimited, RetryAfter: tc.hint}), tacktest.TextStep("ok"))
+			out, events, slept, err := retryRun(t, capConfig(p, tc.limit), userText("go"))
+			if err != nil || out.Text != "ok" {
+				t.Fatalf("Run() = %q, %v; want ok", out.Text, err)
+			}
+			if diff := cmp.Diff([]retryEvent{{2, tc.hint, "rate_limited"}}, retries(events)); diff != "" || !slices.Equal(slept, []time.Duration{tc.hint}) {
+				t.Errorf("waits %v; retry events (-want +got):\n%s", slept, diff)
+			}
+		})
+	}
+	t.Run("own backoff above the cap", func(t *testing.T) {
+		// The cap reads the server's Retry-After, not tack's own backoff: jitter 0.5 × BaseDelay 4s
+		// waits 2s under a 1s cap when the error carries no hint.
+		p := tacktest.NewScriptedProvider(tacktest.ErrorStep(llm.ErrRateLimited), tacktest.TextStep("ok"))
+		cfg := capConfig(p, time.Second)
+		cfg.Retry.BaseDelay = 4 * time.Second
+		out, events, slept, err := retryRun(t, cfg, userText("go"))
+		if err != nil || out.Text != "ok" {
+			t.Fatalf("Run() = %q, %v; want ok", out.Text, err)
+		}
+		if diff := cmp.Diff([]retryEvent{{2, 2 * time.Second, "rate_limited"}}, retries(events)); diff != "" || !slices.Equal(slept, []time.Duration{2 * time.Second}) {
+			t.Errorf("waits %v; retry events (-want +got):\n%s", slept, diff)
+		}
+	})
+}
+
+func TestRetry_MaxRetryAfterFallback(t *testing.T) {
+	// E30-S01 AC-6
+	p1 := tacktest.NewScriptedProvider(failStep(&llm.Error{Code: llm.ErrRateLimited, RetryAfter: 120 * time.Second}), tacktest.TextStep("unused")).WithName("p1")
+	p2 := tacktest.NewScriptedProvider(tacktest.TextStep("ok")).WithName("p2")
+	cfg := capConfig(p1, 60*time.Second)
+	cfg.Fallbacks = []core.Fallback{{Provider: p2, Model: "m2", OnUnavailable: true}}
+	out, events, slept, err := retryRun(t, cfg, userText("go"))
+	if err != nil || out.Text != "ok" || out.Model != "m2" {
+		t.Fatalf("Run() = {Text %q, Model %q}, %v; want ok from m2", out.Text, out.Model, err)
+	}
+	if diff := cmp.Diff([]retryEvent{{1, 0, "fallback"}}, retries(events)); diff != "" || len(slept) != 0 || len(p1.Requests()) != 1 {
+		t.Errorf("waits %v, requests to p1 %d; retry events (-want +got):\n%s", slept, len(p1.Requests()), diff)
+	}
+}
