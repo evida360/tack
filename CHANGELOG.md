@@ -2,8 +2,17 @@
 
 ## Unreleased
 
+## v0.3.1 — 2026-12-02
+
+A fix release: Bash deny rules close several bypasses.
+
 ### Security
 - `permission/bashrule`: Bash deny patterns now hold against `env` and `sudo` assignments with any name (`env 0X=1 rm x`), `env -`, shell options around `-c` (`bash --norc -c`, `bash -o pipefail -c`, `bash -c -x`), clustered wrapper options (`sudo -nu root`, `timeout -vs KILL`), wrapper options missing from the lists (`sudo --chroot`, `env --argv0`) and options whose optional argument swallowed the command (`xargs --replace rm`). An unquoted expansion as an option argument now makes the verdict Unproven (ask, or deny where the mode cannot ask) unless the command still matches a deny pattern. `WritePaths` reads `sh`, `bash`, `zsh` and `dash -c` scripts (A-R67).
+
+### Tests and CI
+- `permission`: test efficacy under mutation testing rose from 77.5% to 97.9% (gremlins v0.6.0, which the nightly `make mutation` job runs).
+- `internal/cli`: `TestEval_CostCap` and `TestEval_UnknownCost` no longer depend on goroutine timing; they failed under CI load.
+- CI runs on pushes to `main` only, since the merged branches `m2` and `m3` were deleted.
 
 ## v0.3.0 — 2026-12-02
 

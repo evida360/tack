@@ -4,11 +4,11 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **v0.1.0, v0.2.0 and v0.3.0 are tagged and pushed (2026-12-02), and `main` = `m3` at e17c7ae: the whole product.** v0.1.0 (5503dbd) is M1 (E00-E08), v0.2.0 (40dece5) is M2 (E09-E13), and v0.3.0 (e17c7ae) is M3 (E14-E16) with its fix epics E17-E29. The merged branches `m2` and `m3` are not kept (owner, 2026-12-02): the tags v0.2.0 and v0.3.0 mark their tips. The review's amendments are A-R01...A-R66 in BLUEPRINT §18.6, mirrored in the amendments table below.
+- **v0.1.0, v0.2.0, v0.3.0 and v0.3.1 are tagged and pushed (2026-12-02); `main` holds the whole product.** v0.1.0 (5503dbd) is M1 (E00-E08), v0.2.0 (40dece5) is M2 (E09-E13), v0.3.0 (e17c7ae) is M3 (E14-E16) with its fix epics E17-E29, and v0.3.1 is the fix release for the Bash deny bypasses (A-R67). The merged branches `m2` and `m3` are not kept (owner, 2026-12-02): the tags v0.2.0 and v0.3.0 mark their tips. The review's amendments are A-R01...A-R67 in BLUEPRINT §18.6, mirrored in the amendments table below.
 - **M3 is complete:** every story of E14-E29 is DONE; demos e14...e18 are green (2026-11-29/30) and E19-E29 are checked by `make check` and the live reruns. Live coding benchmark, M-3.3 (2026-11-30, `testdata/eval/coding`): Claude Sonnet 5.5 8/8 = 100% ($0.3361, median 4 turns), Gemini 3.8 Flash 7/8 = 87.5% ($0.3951); the three live runs of that day cost about $2.30. Gate after E29: full race suite (`-shuffle=on`) and coverage 90.3% green on the helper VM, fmt, lint and tidy green on the Mac.
 - **The reviews of `main`, `m2` and `m3` are done:** the reports are `docs/review/main.md`, `docs/review/m2.md` and `docs/review/m3.md`. The m2 findings that `m3` rewrote (A-2, A-4, A-5, A-6, A-7, A-8, A-10, B-4, B-5, B-8, B-9, B-11) are fixed in v0.3.0.
 - **The Linux sandbox runs for real in CI.** A CI job runs the sandbox tests under bubblewrap; they found and fixed a mount-order bug (A-R66). V-21's Linux half is covered by that job, which is green on GitHub (CI runs 16, 18 and 20, 2026-12-02).
-- **Mutation follow-up MUT-1 (2026-12-02).** A manual nightly (run 4) passed fuzz and mutation with gremlins v0.6.0; `live-conformance` skipped its steps because the repository has no `OPENROUTER_API_KEY` secret. New tests raised `permission`'s test efficacy from 77.5% to 97.9%: the 5 lived mutants are equivalent or unreachable, and the "not covered" ones are case expressions that gremlins cannot see, which the tests kill when applied by hand on the helper VM. The tests found Bash deny bypasses (MUT-1-A…E), fixed in A-R67.
+- **Mutation follow-up MUT-1 (2026-12-02).** A manual nightly (run 4) passed fuzz and mutation with gremlins v0.6.0; `live-conformance` skipped its steps because the repository has no `OPENROUTER_API_KEY` secret. New tests raised `permission`'s test efficacy from 77.5% to 97.9%: the 5 lived mutants are equivalent or unreachable, and the "not covered" ones are case expressions that gremlins cannot see, which the tests kill when applied by hand on the helper VM. The tests found Bash deny bypasses (MUT-1-A…E), fixed in A-R67. Left for later: WritePaths does not read `eval` scripts or `find -exec` commands (the deny check does).
 - Gate before the review (2026-11-30, base 7090849): `make check` green in 26 s, coverage 90.1%, no vulnerabilities, no leaks (docs/review/main.md).
 - Cassettes: five families are fully synthetic and three are partly recorded; the list is under "Synthetic cassettes still to record". Three `openrouter-gemini` cases fail C.12 on live answers and stay synthetic.
 - Blockers: none recorded. What waits on the owner is under "Owner items".
@@ -652,7 +652,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 |---|---|---|---|---|---|
 | V-01 | Go ≥ 1.26.11 installed locally (the owner's Mac had go1.25.4 on 2026-11-28, A-10) | E00-S01 | 2026-11-28 | ✔ | System go1.25.4 + `GOTOOLCHAIN=auto` downloads and runs go1.26.11; nothing in the Makefile depends on the system Go |
 | V-02 | golangci-lint v2.15.0, govulncheck v1.10.0, gitleaks v8.30.1 install commands | E00-S01 | 2026-11-28 | ✔ | All three install; the gitleaks `go install` build is unstamped, so its version is read with `go version -m` (A-02) |
-| V-03 | gremlins maintained and installable | E00-S04 (nightly) | 2026-11-28 | ✔ | v0.6.0 (2025-12-06); repository active (last push 2026-06-26); not run locally |
+| V-03 | gremlins maintained and installable | E00-S04 (nightly) | 2026-11-28 | ✔ | v0.6.0 (2025-12-06); repository active (last push 2026-06-26); green in the nightly (run 4, 2026-12-02) and on the helper VM |
 | V-04 | `actions/setup-go@v7`, `golangci/golangci-lint-action@v9` current; Free-plan minutes for the org (A-8) | E00-S04 | 2026-11-28 | ✔ (actions) | setup-go v7.1.0, golangci-lint-action v9.3.0, checkout v5 valid (v7 latest); Free-plan minutes: owner |
 | V-05 | GitHub, proxy.golang.org and OpenRouter reachable from the owner's network; `GOPROXY` fallback works (EC-IR-01) | E00-S01 | 2026-11-28 | ✔ | GitHub, proxy.golang.org, goproxy.io and openrouter.ai reachable without VPN; the VPN case was not tested |
 | V-06 | `go-cmp` latest tag | E01 | 2026-11-28 | ✔ | v0.7.0 (added test-only by E01-S01) |
@@ -671,7 +671,7 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | V-19 | doublestar v4 `Match`, `SplitPattern`, `ValidatePattern` | E14-S04 | 2026-11-29 | ✔ | v4.10.7; `go doc` matches Appendix D.6: `Match(pattern, name string) (bool, error)`, `SplitPattern(p string) (base, pattern string)`, `ValidatePattern(s string) bool`; `**/*.go` matches `a.go`, `[` is invalid (handoff E14-S04) |
 | V-20 | mvdan sh v3.13.x `syntax` API used by `bashrule` (Appendix D.7) | E09-S02 | 2026-11-29 | ✔ | mvdan.cc/sh/v3 v3.13.1, the latest v3.13 patch (v3.14 would need a DR); the D.7 symbols confirmed with `go doc` (handoff E09-S02) |
 | V-21 | `sandbox-exec` present on macOS; bubblewrap usable on the CI runner image (AppArmor user namespaces) | E15-S03 | 2026-11-29 | macOS ✔; Linux ✔ in CI (2026-12-02) | `/usr/bin/sandbox-exec` present and its probe exits 0 on macOS 15.7.7 (handoff E15-S03). Linux: a CI job runs the sandbox tests under bubblewrap since A-R66 (they found and fixed a mount-order bug). The `sandbox-bwrap` job is green on GitHub in CI runs 16, 18 and 20; it fails when a real bwrap test is skipped |
-| V-22 | The final Seatbelt profile passes E15-S03 AC-1…AC-4 on the owner's Mac | E15-S03 | 2026-11-29 | ✔ (builder's Mac) | The profile passes AC-1…AC-4 and AC-7 on the builder's macOS 15.7.7 and was unchanged on the coordinator's Mac; the owner is to confirm on their own (handoff E15-S03) |
+| V-22 | The final Seatbelt profile passes E15-S03 AC-1…AC-4 on the owner's Mac | E15-S03 | 2026-11-29 | ✔ (owner's Mac, 2026-12-02) | The profile passes AC-1…AC-4 and AC-7 on the builder's macOS 15.7.7 (handoff E15-S03). On the owner's Mac (macOS 15.7.7, 2026-12-02) TestSandbox_WriteInside, TestSandbox_WriteOutsideDenied, TestSandbox_NetworkOff, TestSandbox_NetworkOn and TestSandbox_SecretsUnreadable pass, none skipped |
 
 ## Contract Change Requests (BLUEPRINT §18.5)
 | CCR | Date | Requested by | Change | Decision | Applied in |
@@ -935,7 +935,6 @@ One list of everything that waits for the owner. Sources: docs/review/main.md ("
 
 **From M3**
 - One real coding task with `tack code`, run by the owner and recorded here (the live benchmark is done, M-3.3).
-- V-22: confirm that the Seatbelt profile passes E15-S03 AC-1…AC-4 on the owner's own Mac.
 
 **Open questions (BLUEPRINT §20)**: none is recorded as answered, and each has a default the work proceeds with.
 - OQ-01 license and visibility (a LICENSE file is needed before a release).
@@ -972,4 +971,5 @@ One list of everything that waits for the owner. Sources: docs/review/main.md ("
 | 2026-12-02 | coordinator, tack-platform | m3 rebase 3 | `m3` rebased onto `m2` 304c205 (after main b93a6aa, eval grading A-R65); one conflict in eval/scenario.go resolved (m3's `FinalContainsAny` with A-R65's `Answered`); suites v1 20/20 and coding 8/8 scripted; race suite green on Go 1.26 and Go 1.27 | — |
 | 2026-12-02 | coordinator | releases | `v0.1.0` (5503dbd), `v0.2.0` (40dece5) and `v0.3.0` (e17c7ae) tagged and pushed; `main` fast-forwarded through `m2` to `m3`; CHANGELOG restructured into release sections | e17c7ae |
 | 2026-12-02 | coordinator | CI follow-up | `TestEval_CostCap` and `TestEval_UnknownCost` made deterministic; the merged branches `m2` and `m3` deleted on GitHub and locally, with the local story branches and their worktrees; CI run 20 green, `sandbox-bwrap` included (V-21 Linux ✔) | 7300ca7 |
-| 2026-12-02 | coordinator, tack-core | MUT-1 | Nightly run 4 green; `permission` tests strengthened from the mutation report (efficacy 77.5% → 97.9%); Bash deny bypasses MUT-1-A…E fixed (A-R67) | — |
+| 2026-12-02 | coordinator, tack-core | MUT-1 | Nightly run 4 green; `permission` tests strengthened from the mutation report (efficacy 77.5% → 97.9%); Bash deny bypasses MUT-1-A…E fixed (A-R67) | 51fb149 |
+| 2026-12-02 | coordinator | v0.3.1 | V-22 confirmed on the owner's Mac; CHANGELOG, README and PROGRESS for the v0.3.1 fix release; `v0.3.1` tagged and pushed | — |

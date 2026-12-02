@@ -17,13 +17,14 @@ TACK is built for services that run many agent sessions at once, on networks tha
 - **More:** hooks and permissions, subagents, MCP, web tools, interaction tools, and the `tack code` coding agent with file and shell tools, a sandbox and checkpoints (see Status).
 
 ## Status
-`main` holds the whole product (v0.3.0). Each release adds one milestone, and its tag marks where that milestone ends.
+`main` holds the whole product (v0.3.1). Each minor release adds one milestone, and its tag marks where that milestone ends; a patch release only fixes.
 
 | Release | Milestone | What it added |
 |---|---|---|
 | v0.1.0 | M1 | The engine and providers (OpenRouter, Anthropic, OpenAI-compatible, llama.cpp, vLLM, Ollama), tools and schemas, sessions and compaction, skills, eval, and the CLI commands `doctor`, `run`, `chat`, `eval` and `models`. |
 | v0.2.0 | M2 | Hooks (Claude-Code-compatible command hooks) and permissions, subagents, the MCP client, web tools (`web_fetch` behind an SSRF guard, `web_search`, provider-native search), and interaction tools (ask the user, plan mode, task list). |
 | v0.3.0 | M3 | The `tack code` coding agent: `Read`, `Write`, `Edit`, `Glob`, `Grep` and `Bash` tools, an OS sandbox, file checkpoints with `/rewind`, project instructions (`AGENTS.md`, `CLAUDE.md`), and the coding eval suite. |
+| v0.3.1 | — | A security fix: Bash deny rules hold against more wrapper and shell forms (`env`, `sudo`, `bash -c` behind options). |
 
 docs/PROGRESS.md has the current state, and CHANGELOG.md the details.
 
@@ -31,13 +32,13 @@ docs/PROGRESS.md has the current state, and CHANGELOG.md the details.
 As a library:
 
 ```sh
-go get github.com/evida360/tack@v0.3.0
+go get github.com/evida360/tack@v0.3.1
 ```
 
 The command line tool (Go 1.26 or newer):
 
 ```sh
-go install github.com/evida360/tack/cmd/tack@v0.3.0   # or @latest
+go install github.com/evida360/tack/cmd/tack@v0.3.1   # or @latest
 # or, from a checkout:
 go build -o tack ./cmd/tack
 ```
