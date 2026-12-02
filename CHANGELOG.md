@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+## v0.3.2 — 2026-12-02
+
+A fix release: the Bash permission checks read `eval`, `find` and `xargs`, and more deny bypasses are closed.
+
 ### Security
 - `permission/bashrule`: `WritePaths` now sees the writes behind `eval` scripts, `find` (`-delete`, `-exec` and its relatives, `-fprint`, `-files0-from`), `xargs` writers and `cp`/`mv`/`install`/`ln -t DIR` (also abbreviated, as in `--target`). A `cd` anywhere, also through `eval` or a non-literal command word, makes relative targets unknown. So these writes ask when they may land outside the workspace. Bash deny patterns are no longer bypassed through `find` (a non-literal word, a test argument that looks like an action, or a `+` that does not follow `{}`), `eval --`, or `xargs` supplying the command (`xargs env`, `xargs bash`, `xargs find`, `xargs xargs`, `xargs -I{} env {}`). Nested commands are bounded at 1024 (A-R68).
+
+### Tests
+- `permission`: an independent review checked the change twice, and test efficacy under mutation testing is now 99.1%.
 
 ## v0.3.1 — 2026-12-02
 
