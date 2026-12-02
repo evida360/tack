@@ -36,7 +36,7 @@ func (p *Provider) callError(ctx context.Context, err error, partial bool) *llm.
 	var se *successError
 	if errors.As(err, &se) { // a 2xx answer that is an error object (PROVIDERS-7)
 		msg := cmp.Or(se.message, "provider returned an error")
-		e := p.newError(successCode(se.typ, msg), msg, partial, nil)
+		e := p.newError(successCode(se.typ, msg, ""), msg, partial, nil)
 		e.Status = se.status
 		return e
 	}
@@ -44,11 +44,13 @@ func (p *Provider) callError(ctx context.Context, err error, partial bool) *llm.
 	if !errors.As(err, &apiErr) {
 		return p.newError(llm.ErrNetwork, err.Error(), partial, err)
 	}
-	msg := errorMessage(apiErr)
+	msg, reason := errorMessage(apiErr)
+	text := p.wrapped(msg, reason)
 	if apiErr.StatusCode >= 200 && apiErr.StatusCode < 300 { // an error event inside a successful stream
-		return p.newError(successCode(string(apiErr.Type()), msg), msg, partial, nil)
+		return p.newError(successCode(string(apiErr.Type()), msg, reason), text, partial, nil)
 	}
-	code := classifyStatus(apiErr.StatusCode, msg)
+	code := classifyStatus(apiErr.StatusCode, msg, reason)
+	msg = text
 	if code == llm.ErrInvalidRequest && editedHistory(msg) {
 		msg += "; " + editedHistoryHint
 	}
@@ -75,34 +77,111 @@ func (p *Provider) redact(s string) string {
 	return s
 }
 
-// errorMessage returns the message of the API error body, or the status text when there is none.
-func errorMessage(e *anthropic.Error) string {
+// errorMessage returns the message of the API error body, or the status text when there is none,
+// and OpenRouter's upstream reason: from error.metadata.raw (the Chat Completions shape) or from
+// metadata.raw beside error (the Messages shape, V-24).
+func errorMessage(e *anthropic.Error) (msg, reason string) {
 	var body struct {
 		Error struct {
+			Message  string `json:"message"`
+			Metadata struct {
+				Raw json.RawMessage `json:"raw"`
+			} `json:"metadata"`
+		} `json:"error"`
+		Metadata struct {
+			Raw json.RawMessage `json:"raw"`
+		} `json:"metadata"`
+	}
+	if json.Unmarshal([]byte(e.RawJSON()), &body) == nil {
+		raw := body.Error.Metadata.Raw
+		if len(raw) == 0 {
+			raw = body.Metadata.Raw
+		}
+		reason = upstreamText(raw)
+		if body.Error.Message != "" {
+			return body.Error.Message, reason
+		}
+	}
+	if text := http.StatusText(e.StatusCode); text != "" && e.StatusCode >= 300 {
+		return text, reason
+	}
+	return "provider returned an error", reason
+}
+
+// maxUpstreamRunes caps the upstream reason added to a wrapped error's message (DR-28).
+const maxUpstreamRunes = 500
+
+// upstreamText returns the reason in metadata.raw: raw's error.message, its message (Bedrock), or
+// the first issue's message of a list (OpenRouter's request validation), when raw is, or holds as
+// a string, JSON with one; otherwise raw's text. It is "" without raw.
+func upstreamText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	text := string(raw)
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		text = s
+	}
+	var inner struct {
+		Message string `json:"message"`
+		Error   struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if json.Unmarshal([]byte(e.RawJSON()), &body) == nil && body.Error.Message != "" {
-		return body.Error.Message
+	if json.Unmarshal([]byte(text), &inner) == nil {
+		if m := cmp.Or(inner.Error.Message, inner.Message); m != "" {
+			return m
+		}
 	}
-	if text := http.StatusText(e.StatusCode); text != "" && e.StatusCode >= 300 {
-		return text
+	var issues []struct {
+		Message string `json:"message"`
 	}
-	return "provider returned an error"
+	if json.Unmarshal([]byte(text), &issues) == nil && len(issues) > 0 && issues[0].Message != "" {
+		return issues[0].Message
+	}
+	return strings.TrimSpace(text)
 }
 
-// editedHistory reports whether a 400 message complains about thinking blocks or the history.
+// wrapped returns msg, followed by ": " and the upstream reason, redacted and cut to
+// maxUpstreamRunes, unless msg already holds the reason (A-55, as E30-S06). The credentials are
+// redacted before the cut, so no part of them survives.
+func (p *Provider) wrapped(msg, reason string) string {
+	inner := []rune(p.redact(reason))
+	if len(inner) == 0 || strings.Contains(msg, reason) {
+		return msg
+	}
+	return msg + ": " + string(inner[:min(len(inner), maxUpstreamRunes)])
+}
+
+// editedHistory reports whether a 400 message complains about thinking blocks or the history,
+// including a block bound to a different conversation: Anthropic's check of the preserved-thinking
+// prefix, which compaction cannot fix (A-55).
 func editedHistory(msg string) bool {
 	lower := strings.ToLower(msg)
-	return strings.Contains(lower, "thinking blocks") || strings.Contains(lower, "history")
+	return strings.Contains(lower, "thinking blocks") || strings.Contains(lower, "history") ||
+		strings.Contains(lower, "bound to a different conversation")
 }
 
-// classifyStatus maps an HTTP status to an error code; msg is consulted for 400.
-func classifyStatus(status int, msg string) llm.ErrorCode {
+// reasonTooLong reports whether an upstream reason names an overlong prompt. Only specific phrases
+// count: raw upstream text often mentions "context" for other reasons (A-55).
+func reasonTooLong(reason string) bool {
+	lower := strings.ToLower(reason)
+	for _, phrase := range []string{"prompt is too long", "context length", "context window"} {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// classifyStatus maps an HTTP status to an error code; msg and the upstream reason are consulted
+// for 400, the reason through specific phrases only (reasonTooLong).
+func classifyStatus(status int, msg, reason string) llm.ErrorCode {
 	switch status {
 	case 400:
 		lower := strings.ToLower(msg)
-		if !editedHistory(msg) && (strings.Contains(lower, "prompt is too long") || strings.Contains(lower, "context")) {
+		if !editedHistory(msg+" "+reason) && (strings.Contains(lower, "prompt is too long") || strings.Contains(lower, "context") || reasonTooLong(reason)) {
 			return llm.ErrContextTooLong
 		}
 		return llm.ErrInvalidRequest
@@ -282,7 +361,7 @@ func (e *eventLines) Close() error { return e.c.Close() }
 
 // successCode maps the error type of an error object sent with a 2xx status, inside a stream
 // (an error event) or as the whole body.
-func successCode(typ string, msg string) llm.ErrorCode {
+func successCode(typ, msg, reason string) llm.ErrorCode {
 	switch typ {
 	case "overloaded_error":
 		return llm.ErrOverloaded
@@ -291,7 +370,7 @@ func successCode(typ string, msg string) llm.ErrorCode {
 	case "authentication_error", "permission_error", "billing_error":
 		return llm.ErrAuth
 	case "invalid_request_error":
-		return classifyStatus(400, msg)
+		return classifyStatus(400, msg, reason)
 	case "not_found_error":
 		return llm.ErrNotFound
 	case "request_too_large":

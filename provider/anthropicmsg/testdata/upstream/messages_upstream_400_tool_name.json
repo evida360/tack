@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/messages",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 50,
+      "tools": [
+        {
+          "name": "bad name!",
+          "description": "x",
+          "input_schema": {
+            "type": "object"
+          }
+        }
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "type": "error",
+      "error": {
+        "type": "invalid_request_error",
+        "message": "tools.0.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'",
+        "error_type": "invalid_request"
+      },
+      "request_id": "gen-REDACTED",
+      "metadata": {
+        "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"tools.0.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'\"},\"request_id\":\"req_vrtx_REDACTED\"}",
+        "provider_name": "Google",
+        "is_byok": false,
+        "previous_errors": [
+          {
+            "code": 400,
+            "message": "Provider returned error",
+            "provider_name": "Claude Platform on AWS",
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"tools.0.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'\"},\"request_id\":\"req_REDACTED\"}"
+          },
+          {
+            "code": 400,
+            "message": "Provider returned error",
+            "provider_name": "Amazon Bedrock",
+            "raw": "{\"message\":\"tools.0.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'\"}"
+          },
+          {
+            "code": 400,
+            "message": "Provider returned error",
+            "provider_name": "Azure",
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"tools.0.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'\"},\"request_id\":\"req_REDACTED\"}"
+          },
+          {
+            "code": 400,
+            "message": "Provider returned error",
+            "provider_name": "Anthropic",
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"tools.0.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'\"},\"request_id\":\"req_REDACTED\"}"
+          }
+        ]
+      }
+    }
+  }
+}

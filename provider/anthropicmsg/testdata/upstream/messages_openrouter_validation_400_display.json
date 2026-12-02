@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/messages",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 50,
+      "thinking": {
+        "type": "adaptive",
+        "display": "bogus"
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "type": "error",
+      "error": {
+        "type": "invalid_request_error",
+        "message": "Invalid Anthropic Messages API request",
+        "error_type": "invalid_request"
+      },
+      "request_id": null,
+      "metadata": {
+        "raw": "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"summarized\",\n      \"omitted\",\n      \"updates\"\n    ],\n    \"path\": [\n      \"thinking\",\n      \"display\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"summarized\\\"|\\\"omitted\\\"|\\\"updates\\\"\"\n  }\n]"
+      }
+    }
+  }
+}

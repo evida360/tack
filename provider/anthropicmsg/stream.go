@@ -52,18 +52,27 @@ func (p *Provider) Stream(ctx context.Context, req llm.Request, onEvent func(llm
 	return a.response(profile.Pricing), nil
 }
 
-// extra returns req.Extra[Name], a JSON object, as top-level body fields (D.2: option.WithJSONSet),
-// in key order. They overwrite the fields buildParams set under the same name.
+// extra returns the top-level provider field, then req.Extra[Name], a JSON object, as top-level
+// body fields (D.2: option.WithJSONSet), in key order. The provider field is the requested model's
+// RoutingByModel entry, else Routing (A-55). Later fields overwrite earlier ones and those
+// buildParams set under the same name, so keys in Extra win.
 func (p *Provider) extra(req llm.Request) ([]option.RequestOption, error) {
+	var opts []option.RequestOption
+	routing, ok := p.cfg.RoutingByModel[req.Model]
+	if !ok {
+		routing = p.cfg.Routing
+	}
+	if len(routing) > 0 {
+		opts = append(opts, option.WithJSONSet("provider", routing))
+	}
 	raw, ok := req.Extra[p.cfg.Name]
 	if !ok {
-		return nil, nil
+		return opts, nil
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, fmt.Errorf("%s: Request.Extra must be a JSON object: %w", kind, err)
 	}
-	opts := make([]option.RequestOption, 0, len(fields))
 	for _, k := range slices.Sorted(maps.Keys(fields)) {
 		opts = append(opts, option.WithJSONSet(param.EscapeSJSONKey(k), fields[k]))
 	}

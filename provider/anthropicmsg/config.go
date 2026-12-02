@@ -4,6 +4,7 @@
 package anthropicmsg
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net"
@@ -35,8 +36,14 @@ type Config struct {
 	OmitBetas       bool              // never send anthropic-beta headers
 	ThinkingDisplay string            // "", "summarized" or "omitted"; "" keeps the model default
 	EagerToolInput  bool              // set eager_input_streaming on client tools (streaming requests only)
-	Profiles        *models.Registry  // nil: models.Default()
-	Now             func() time.Time  // nil: clock.Real
+	// Routing is an OpenRouter "provider" preferences object, sent as the top-level provider field,
+	// and RoutingByModel one per requested model, sent instead of Routing for that model. Each must be
+	// a JSON object; keys in Request.Extra win (A-55). They are sent to any endpoint, and the
+	// Anthropic API rejects the unknown field, so set them only for OpenRouter.
+	Routing        json.RawMessage
+	RoutingByModel map[string]json.RawMessage
+	Profiles       *models.Registry // nil: models.Default()
+	Now            func() time.Time // nil: clock.Real
 }
 
 // Provider talks to one Anthropic-Messages-compatible endpoint.
@@ -55,6 +62,14 @@ func New(cfg Config) (*Provider, error) {
 	default:
 		return nil, fmt.Errorf("%s: unknown ThinkingDisplay %q", kind, cfg.ThinkingDisplay)
 	}
+	if len(cfg.Routing) > 0 && !isObject(cfg.Routing) {
+		return nil, fmt.Errorf("%s: Routing is not a JSON object", kind)
+	}
+	for model, routing := range cfg.RoutingByModel {
+		if !isObject(routing) {
+			return nil, fmt.Errorf("%s: RoutingByModel[%q] is not a JSON object", kind, model)
+		}
+	}
 	if cfg.Name == "" {
 		cfg.Name = kind
 	}
@@ -72,6 +87,12 @@ func New(cfg Config) (*Provider, error) {
 		cfg.Now = clock.Real
 	}
 	return &Provider{cfg: cfg, client: anthropic.NewClient(clientOptions(cfg)...)}, nil
+}
+
+// isObject reports whether raw is a JSON object.
+func isObject(raw json.RawMessage) bool {
+	var obj map[string]json.RawMessage
+	return json.Unmarshal(raw, &obj) == nil && obj != nil
 }
 
 // clientOptions builds the SDK client from cfg alone. The SDK would otherwise read credentials,
