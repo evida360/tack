@@ -3,14 +3,15 @@ SHELL := /bin/bash
 GOLANGCI_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.10.0
 GITLEAKS_VERSION := v8.30.1
-GREMLINS_VERSION ?= latest
+# v0.7.0 requires go 1.27.0, and the nightly runs Go 1.26 with GOTOOLCHAIN=local; v0.6.0 needs go 1.25.
+GREMLINS_VERSION ?= v0.6.0
 FUZZTIME ?= 10s
 BIN := $(CURDIR)/bin
 GOLANGCI := $(BIN)/golangci-lint
 GOVULNCHECK := $(BIN)/govulncheck
 GITLEAKS := $(BIN)/gitleaks
 
-.PHONY: help check tools fmt lint test cover tidy vuln secrets fuzz-smoke fuzz-long mutation
+.PHONY: help check tools fmt lint test cover tidy vuln secrets fuzz-smoke fuzz-long mutation bench
 
 help:
 	@printf '%s\n' \
@@ -26,6 +27,7 @@ help:
 	  'fuzz-smoke  run every fuzz target for 10 seconds' \
 	  'fuzz-long   run every fuzz target for 60 seconds (nightly)' \
 	  'mutation    gremlins on the critical packages (nightly)' \
+	  'bench       run the Go benchmarks once, with allocations' \
 	  'demo-%      run scripts/demo/<epic>.sh, for example make demo-e04'
 
 check: fmt lint test cover tidy vuln secrets
@@ -79,6 +81,9 @@ mutation:
 	  test -d $$p || continue; \
 	  $(BIN)/gremlins unleash $$p || exit 1; \
 	done
+
+bench:
+	go test -run '^$$' -bench . -benchmem -count 1 ./...
 
 demo-%:
 	@test -f scripts/demo/$*.sh || { echo "no demo for $*"; exit 2; }

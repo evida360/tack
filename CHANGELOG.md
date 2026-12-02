@@ -44,6 +44,7 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
 - **CLI:** `tack.json` providers may set an optional OpenRouter `routing` object. There is no default; the choice is the user's.
 - **Gate and CI:** the coverage floor is 85%, a Go 1.27 test that compared library error text is fixed, and C.12 checks that replayed request bytes are unchanged.
 - **Eval:** final-answer and tool-call checks accept equivalent wording and inputs (normalised Persian and English text, plus lists of alternatives); the open poem case only needs an unrefused answer; reports keep each failed answer. Correct answers no longer count as failures: suite v1 passed 20/20 on Claude, 19/20 on Gemini and 20/20 on Qwen (A-R65).
+- **Development:** CI also runs on pushes to `m2` and `m3`; the nightly mutation tool is pinned to gremlins v0.6.0 (v0.7.0 needs Go 1.27); `make bench` runs the Go benchmarks; the README is rewritten with live and engine benchmarks.
 
 ### Measured (review, 2026-12-01)
 - Building tool specs takes 0.13 ms per run instead of 11.7 ms.
