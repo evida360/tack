@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security
+- `permission/bashrule`: the Bash checks see through programs that run another command, each read with an exact option table: `strace`, `ltrace`, `valgrind`, `unshare`, `setpriv`, `prlimit`, `systemd-run`, `firejail`, `bwrap`, `proot`, `fakeroot`, `pkexec`, `chrt`, `flock`, `perf`, `gdb --args`, `caffeinate`, `arch` and `sandbox-exec`. They also read the scripts of `su -c`, `runuser`, `sg`, `script`, `watch`, `ssh` (including `-o ProxyCommand`), `parallel`, `trap`, and the shells `ksh`, `mksh`, `ash`, `csh`, `tcsh` and `fish`. A shell that reads stdin (`echo 'rm x' | bash`, `sudo -s`), builtins that run text as code (`alias`, `hash -p`, `PS4`, `BASH_ALIASES`, `at`, `crontab`) and an unknown option of these programs make the check Unproven (ask, or deny where the mode cannot ask). `WritePaths` lists the runners' own output files and makes targets unknown under login shells, working-directory options and changed roots (A-R69). Interpreters running their own code and scripts written first stay out of reach of a per-command check; the OS sandbox is the boundary there (DR-26).
+
 ## v0.3.2 — 2026-12-02
 
 A fix release: the Bash permission checks read `eval`, `find` and `xargs`, and more deny bypasses are closed.

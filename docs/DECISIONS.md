@@ -247,3 +247,19 @@
 **Consequences** Hosts that import `provider/anthropicmsg` compile otel in. AD-4's otel rule now reads "no otel import in tack's code"; R3/FF-03 still forbid a direct import.
 **Reversibility** Moderate: replacing the SDK means re-doing E03 on our own client.
 
+
+## DR-26 — Bash deny rules are a best-effort guard; the OS sandbox is the boundary
+**Status** Accepted — 2026-12-02 · **Drivers** AD-7
+**Context** The review of the Bash checks (A-R33, A-R67…A-R69) taught the deny check to read wrappers, shells, find, xargs, eval, command runners and their option tables, and to give Unproven where it cannot read a command. Some forms stay out of reach of any per-command check:
+- interpreters running their own code: python -c, perl -e, node -e, awk's system(), make, npm scripts, git aliases and gdb -ex;
+- a script file written first and run later, in the same command or after an earlier tool call, as in `echo 'rm x' > s.sh; bash s.sh`.
+**Decision**
+- Deny patterns for Bash are a guard against mistakes and simple misuse, not a security boundary.
+- The check reads every form it knows exactly. Where it cannot read a command it gives Unproven: ask, or deny where the mode cannot ask. It never guesses Allow.
+- The OS sandbox (DR-24) confines writes. WritePaths makes a command ask when its targets lie outside the workspace or are unknown.
+**Alternatives considered**
+- Reading interpreter code or files on disk: unbounded, and still possible to get around.
+- Unproven for every command that is not known: safe, but most build and test commands would ask.
+**Consequences** A host that needs a hard guarantee keeps the sandbox on, which is the default. Deny rules add a prompt or a denial on top of it.
+**Compliance** The permission tests and the nightly mutation job. PROGRESS lists the known limits.
+**Reversibility** Cheap. More forms can be read later behind the same verdicts.

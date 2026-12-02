@@ -31,8 +31,9 @@ const reasonUnproven = "the command name is not a plain word, so the deny rules 
 
 // Allowed decides cmd. A simple command that matches a deny pattern makes it Deny, with that
 // pattern as the reason. A deny pattern also matches through wrapper commands (env, sudo, xargs,
-// command, timeout and the like), a command path (/bin/rm is rm), and the script of sh, bash, zsh
-// or dash -c and of eval, parsed in turn, and ANSI-C quoting ($'rm') is resolved where it can be.
+// command, timeout, strace, flock and the like), a command path (/bin/rm is rm), and the script of a
+// shell's -c, of eval and of a script runner (su -c, watch, ssh, parallel and the like, WRAP-1), parsed
+// in turn, and ANSI-C quoting ($'rm') is resolved where it can be.
 // When deny patterns exist and a command word is still not a plain word, or such a script cannot
 // be read, no pattern can be ruled out: the verdict is Unproven, with reasonUnproven as the reason
 // (M2-A-1, M3-C2-3, M2-F-1). find's -exec, -execdir, -ok and -okdir commands are checked too, and
@@ -49,7 +50,7 @@ func Allowed(cmd string, allow, deny []string) (Behavior, string) {
 	}
 	var unmatched string
 	commands := 0
-	d := denial{patterns: deny, budget: maxChecks}
+	d := denial{patterns: deny, budget: maxChecks, unproven: len(deny) > 0 && setsCode(file)}
 	walkStmts(file, func(st *syntax.Stmt, call *syntax.CallExpr) {
 		commands++
 		var ws []word
@@ -57,7 +58,7 @@ func Allowed(cmd string, allow, deny []string) (Behavior, string) {
 			ws = words(call.Args)
 		}
 		if call != nil {
-			d.check(denyWords(call.Args), 0)
+			d.check(denyWords(call.Args), 0, xargsInput{})
 		}
 		allowed := call != nil && len(call.Assigns) == 0 && func() bool {
 			for _, p := range allow {
@@ -123,8 +124,8 @@ const maxChecks = 1 << 10
 // check matches the words of one simple command, at script depth depth, against the patterns: as
 // written, with a command path reduced to its base name, after each wrapper is taken off, and in
 // the script of sh -c or eval. Where stdin can supply the command or an action through xargs, the
-// command is unproven (xargsInput, MUT-1-M).
-func (d *denial) check(ws []word, depth int) {
+// command is unproven (xargsInput, MUT-1-M); in is the xargs input that feeds ws (parallel's, WRAP-1-K).
+func (d *denial) check(ws []word, depth int, in xargsInput) {
 	if len(d.patterns) == 0 || d.denied != "" {
 		return
 	}
@@ -135,7 +136,8 @@ func (d *denial) check(ws []word, depth int) {
 		}
 		d.budget--
 	}
-	var x xargsInput
+	d.unproven = d.unproven || slices.ContainsFunc(ws, codeWord)
+	x := in
 	for range 16 { // wrappers inside wrappers, bounded
 		d.unproven = d.unproven || x.supplies(ws)
 		if len(ws) == 0 {
@@ -152,33 +154,48 @@ func (d *denial) check(ws []word, depth int) {
 				return
 			}
 		}
-		switch name {
-		case "sh", "bash", "zsh", "dash":
-			script, ok, found, uncertain, _ := shellScript(ws[1:])
-			d.unproven = d.unproven || uncertain
-			if found {
-				d.script(script, ok, depth)
+		if _, ok := shellFlags(name); ok {
+			sh := shellScript(name, ws[1:])
+			d.unproven = d.unproven || sh.uncertain || sh.stdin
+			if sh.found {
+				d.script(sh.script, sh.ok, depth, xargsInput{})
 			}
 			return
+		}
+		switch name {
 		case "find":
 			d.find(ws[1:], depth)
 			return
+		case "source", ".":
+			d.unproven = d.unproven || sourcesStdin(ws[1:])
+			return
+		case "alias", "hash", "enable", "mapfile", "readarray", "at", "batch", "crontab":
+			d.unproven = d.unproven || runsText(name, ws[1:])
+			return
+		case "trap":
+			if script, ok := trapScript(ws[1:]); ok {
+				d.script(script.text, script.literal, depth, xargsInput{})
+			}
+			return
 		case "eval":
 			script, ok := evalScript(ws[1:])
-			d.script(script, ok, depth)
+			d.script(script, ok, depth, xargsInput{})
 			return
 		}
-		rest, ok, uncertain, wrapper := unwrap(name, ws[1:])
+		r, wrapper := unwrap(name, ws[1:])
 		if !wrapper {
 			return
 		}
-		if !ok {
+		if !r.ok {
 			d.unproven = true
 			return
 		}
-		d.unproven = d.unproven || uncertain
-		x.wrapped(name, ws[1:], rest)
-		ws = rest
+		d.unproven = d.unproven || r.uncertain || r.unnamed || (x.xargs > 0 && r.permute)
+		for _, s := range r.scripts {
+			d.script(s.text, s.literal, depth, r.feed)
+		}
+		x.wrapped(name, ws[1:], r.rest)
+		ws = r.rest
 	}
 	d.unproven = true
 }
@@ -205,7 +222,7 @@ func (d *denial) find(args []word, depth int) {
 				d.unproven = true
 				return
 			}
-			d.check(args[i+1:ends[i]], depth+1)
+			d.check(args[i+1:ends[i]], depth+1, xargsInput{})
 		}
 	}
 }
@@ -231,18 +248,96 @@ func evalScript(args []word) (script string, ok bool) {
 	if len(args) > 0 && args[0].text == "--" {
 		args = args[1:]
 	}
-	text := make([]string, 0, len(args))
-	for _, w := range args {
-		if !w.literal {
-			return "", false
-		}
-		text = append(text, w.text)
-	}
-	return strings.Join(text, " "), true
+	w := joined(args)
+	return w.text, w.literal
 }
 
-// script checks the commands of a nested script; ok is false when its text is not literal.
-func (d *denial) script(text string, ok bool, depth int) {
+// sourcesStdin reports whether source or . with the arguments args reads stdin, a descriptor or a word that
+// is not literal, such as a process substitution (WRAP-1-O).
+func sourcesStdin(args []word) bool {
+	if len(args) > 0 && args[0].text == "--" {
+		args = args[1:]
+	}
+	return len(args) > 0 && (!args[0].literal || stdinPath(args[0].text))
+}
+
+// runsText reports whether the builtin or program name with the arguments args may rename a command or run
+// text that the check cannot read: alias with a value (WRAP-1-U), hash -p, enable -f, mapfile or readarray -C,
+// at and batch other than -l, -r, -d, -c and -V, and crontab without -l (WRAP-2-D). A word that is not literal
+// may be any of these options.
+func runsText(name string, args []word) bool {
+	option := func(letter string) bool {
+		return slices.ContainsFunc(args, func(w word) bool {
+			return !w.literal || (strings.HasPrefix(w.text, "-") && !strings.HasPrefix(w.text, "--") && strings.Contains(w.text, letter))
+		})
+	}
+	switch name {
+	case "alias":
+		return slices.ContainsFunc(args, func(w word) bool { return !w.literal || strings.Contains(w.text, "=") })
+	case "hash":
+		return option("p")
+	case "enable":
+		return option("f")
+	case "mapfile", "readarray":
+		return option("C")
+	case "at", "batch":
+		return len(args) == 0 || !slices.Contains([]string{"-l", "-r", "-d", "-c", "-V"}, args[0].text)
+	}
+	return !slices.ContainsFunc(args, func(w word) bool { return w.text == "-l" }) // crontab
+}
+
+// trapScript returns the script that trap sets with the arguments args: the first one, after one "--", when
+// signals follow it and it is not "-", empty or an option (WRAP-2-D).
+func trapScript(args []word) (word, bool) {
+	if len(args) > 0 && args[0].text == "--" {
+		args = args[1:]
+	}
+	if len(args) < 2 || (args[0].literal && (args[0].text == "" || strings.HasPrefix(args[0].text, "-"))) {
+		return word{}, false
+	}
+	return args[0], true
+}
+
+// setsCode reports whether file assigns a code variable (codeVar), makes a nameref to one, or loops over one
+// with for or select (WRAP-2-D, WRAP-2-E).
+func setsCode(file *syntax.File) bool {
+	found := false
+	syntax.Walk(file, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.Assign:
+			var value string
+			if n.Value != nil {
+				value, _ = literal(n.Value)
+			}
+			found = found || (n.Name != nil && codeVar(n.Name.Value)) || codeVar(value)
+		case *syntax.WordIter:
+			found = found || codeVar(n.Name.Value)
+		}
+		return !found
+	})
+	return found
+}
+
+// codeVar reports whether name is a variable that bash runs, reads as commands or uses to rename them:
+// BASH_ALIASES, BASH_CMDS, PS4, PROMPT_COMMAND or BASH_ENV (WRAP-2-D). ENV is read only by interactive
+// shells, which are Unproven already (WRAP-2-F).
+func codeVar(name string) bool {
+	return slices.Contains([]string{"BASH_ALIASES", "BASH_CMDS", "PS4", "PROMPT_COMMAND", "BASH_ENV"}, name)
+}
+
+// codeWord reports whether the word w names a code variable, as printf -v, read, getopts, mapfile or a nameref
+// may set it by name: it is the name, starts with the name and "[" or "=", or ends in "=" and the name
+// (WRAP-2-E).
+func codeWord(w word) bool {
+	name, _, _ := strings.Cut(w.text, "=")
+	name, _, _ = strings.Cut(name, "[")
+	_, target, nameref := strings.Cut(w.text, "=")
+	return w.literal && (codeVar(name) || (nameref && codeVar(target)))
+}
+
+// script checks the commands of a nested script, each fed by the xargs input in; ok is false when its text
+// is not literal.
+func (d *denial) script(text string, ok bool, depth int, in xargsInput) {
 	if !ok || depth >= maxScriptDepth {
 		d.unproven = true
 		return
@@ -252,11 +347,20 @@ func (d *denial) script(text string, ok bool, depth int) {
 		d.unproven = true
 		return
 	}
+	d.unproven = d.unproven || setsCode(file)
 	walkStmts(file, func(_ *syntax.Stmt, call *syntax.CallExpr) {
 		if call != nil {
-			d.check(denyWords(call.Args), depth+1)
+			d.check(denyWords(call.Args), depth+1, in)
 		}
 	})
+}
+
+// shell is what shellScript reads from a shell's arguments: the -c script, when found; whether it is
+// literal (ok); whether an option argument stepped over is not literal (uncertain); whether a word follows
+// the options (operand); and whether the shell reads its commands from stdin.
+type shell struct {
+	script                               string
+	ok, found, uncertain, operand, stdin bool
 }
 
 // shellScript finds the script of a shell's -c option: the first operand after the options, when an
@@ -265,16 +369,22 @@ func (d *denial) script(text string, ok bool, depth int) {
 // ok is false when the script is not literal, or a word before it is not literal or is a long option
 // that may take an argument (M3-C2-3, MUT-1-C). uncertain is true when an option argument it steps
 // over is not literal: it may split into more words, so the script was found by reading it as one
-// (MUT-1-E). operand is false when no word follows the options (MUT-1-M).
-func shellScript(args []word) (script string, ok, found, uncertain, operand bool) {
-	c, i := false, 0
+// (MUT-1-E). operand is false when no word follows the options (MUT-1-M). For a shell that takes only some
+// option letters (shellFlags), any other letter or long option makes ok false (WRAP-1-L), and a csh or tcsh
+// script that is not plain words is not ok (WRAP-1-Q). Without -c, the shell reads stdin when no script
+// file follows, when -s or -i is set, or when the script file is stdin or a descriptor (WRAP-1-O).
+func shellScript(name string, args []word) shell {
+	letters, _ := shellFlags(name)
+	var sh shell
+	c, s, missing, i := false, false, false, 0
 	skipArg := func() {
 		i++
-		uncertain = uncertain || (i < len(args) && !args[i].literal)
+		missing = i >= len(args)
+		sh.uncertain = sh.uncertain || (!missing && !args[i].literal)
 	}
 	for ; i < len(args); i++ {
 		if !args[i].literal {
-			return "", false, true, uncertain, true
+			return shell{found: true, uncertain: sh.uncertain, operand: true}
 		}
 		t := args[i].text
 		if t == "--" || t == "-" {
@@ -283,28 +393,67 @@ func shellScript(args []word) (script string, ok, found, uncertain, operand bool
 		}
 		if strings.HasPrefix(t, "--") {
 			switch {
+			case letters != "":
+				return shell{found: true, uncertain: sh.uncertain, operand: true}
 			case strings.Contains(t, "="), slices.Contains([]string{"--debug", "--debugger", "--dump-po-strings",
 				"--dump-strings", "--help", "--login", "--noediting", "--noprofile", "--norc", "--posix",
 				"--pretty-print", "--restricted", "--verbose", "--version", "--norcs", "--no-rcs"}, t):
 			case t == "--rcfile" || t == "--init-file" || t == "--emulate":
 				skipArg()
 			default:
-				return "", false, true, uncertain, true
+				return shell{found: true, uncertain: sh.uncertain, operand: true}
 			}
 			continue
 		}
 		if len(t) < 2 || (t[0] != '-' && t[0] != '+') {
 			break // the first operand
 		}
+		if letters != "" && strings.Trim(t[1:], letters) != "" {
+			return shell{found: true, uncertain: sh.uncertain, operand: true}
+		}
 		c = c || strings.ContainsRune(t[1:], 'c')
+		s = s || (t[0] == '-' && strings.ContainsAny(t[1:], "si"))
 		for range strings.Count(t[1:], "o") + strings.Count(t[1:], "O") {
 			skipArg()
 		}
 	}
-	if operand = i < len(args); !c || !operand {
-		return "", false, false, uncertain, operand
+	sh.operand = i < len(args)
+	if !c {
+		sh.stdin = !missing && (!sh.operand || s || stdinPath(args[i].text))
+		return sh
 	}
-	return args[i].text, args[i].literal, true, uncertain, true
+	if sh.operand {
+		sh.script, sh.found = args[i].text, true
+		sh.ok = args[i].literal && ((name != "csh" && name != "tcsh") || plain(sh.script))
+	}
+	return sh
+}
+
+// stdinPath reports whether the file path may name stdin or an open descriptor: it lies under /dev/ or /proc/
+// (WRAP-1-O, WRAP-1-Y).
+func stdinPath(file string) bool {
+	clean := path.Clean(file)
+	return strings.HasPrefix(clean, "/dev/") || strings.HasPrefix(clean, "/proc/") // WRAP-1-Y: in any spelling
+}
+
+// plain reports whether a script is only plain words: letters, digits, spaces and -_./:=,+@%, which every
+// shell reads alike (WRAP-1-Q).
+func plain(script string) bool {
+	return strings.Trim(script, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_./:=,+@%") == ""
+}
+
+// shellFlags reports whether name is a shell whose -c script is read, and returns the option letters it may
+// take: "" for sh, bash, zsh and dash, which may take any (WRAP-1-L).
+func shellFlags(name string) (letters string, known bool) {
+	switch name {
+	case "sh", "bash", "zsh", "dash":
+		return "", true
+	case "ksh", "mksh", "ash":
+		return "abCcefhiklmnoprstuvx", true
+	case "csh", "tcsh":
+		return "bcdefFilmnqstvVxX", true
+	}
+	return "", false
 }
 
 // wrapperArgs lists, for each wrapper command, its options that take a required argument, and how
@@ -353,30 +502,53 @@ func wrapperArgs(name string) (withArg []string, skip int, ok bool) {
 // name, and env's lone "-" is -i (MUT-1-A, MUT-1-B). wrapper is false when name is not a wrapper; ok
 // is false when a word it must read is not literal, or env -S splits a string. uncertain is true
 // when an option argument it steps over is not literal: it may split into more words, so rest was
-// found by reading it as one (MUT-1-E).
-func unwrap(name string, args []word) (rest []word, ok, uncertain, wrapper bool) {
+// found by reading it as one (MUT-1-E). The programs that wrapperArgs does not list are read by runs.
+// chroot gives a new root, env -C and sudo -D a new working directory (WRAP-1-W), and sudo -s or -i and
+// doas -s with nothing to run start a shell that reads stdin (WRAP-1-O).
+func unwrap(name string, args []word) (run, bool) {
 	withArg, skip, wrapper := wrapperArgs(name)
 	if !wrapper {
-		return nil, false, false, false
+		return runs(name, args)
 	}
+	r := unwrapArgs(name, args, withArg, skip)
+	r.rooted = name == "chroot"
+	shellOpt := false
+	for _, w := range args[:len(args)-len(r.rest)] {
+		t := w.text // "" when not literal
+		cluster := strings.HasPrefix(t, "-") && !strings.HasPrefix(t, "--")
+		_, _, chdir := longOption(t, "--chdir")
+		_, _, shell := longOption(t, "--shell")
+		_, _, login := longOption(t, "--login")
+		login = name == "sudo" && (login || (cluster && strings.Contains(t, "i"))) // WRAP-2-A: in the home directory
+		r.chdir = r.chdir || chdir || login || cluster && (name == "env" && strings.Contains(t, "C") || name == "sudo" && strings.Contains(t, "D"))
+		shellOpt = shellOpt || shell || login || cluster && strings.ContainsAny(t, "si")
+	}
+	r.unnamed = len(r.rest) == 0 && shellOpt && (name == "sudo" || name == "doas")
+	return r, true
+}
+
+// unwrapArgs is unwrap for a wrapper that wrapperArgs lists, with its options withArg and its skip leading
+// operands.
+func unwrapArgs(name string, args []word, withArg []string, skip int) run {
+	uncertain := false
 	for i := 0; i < len(args); i++ {
 		w := args[i]
 		if !w.literal {
-			return nil, false, uncertain, true
+			return run{uncertain: uncertain}
 		}
 		t := w.text
 		takesNext := false
 		switch {
 		case t == "--":
-			return args[i+1:], true, uncertain, true
+			return run{rest: args[i+1:], ok: true, uncertain: uncertain}
 		case name == "env" && strings.HasPrefix(t, "--split-string"):
-			return nil, false, uncertain, true
+			return run{uncertain: uncertain}
 		case strings.HasPrefix(t, "--"):
 			takesNext = slices.Contains(withArg, t)
 		case len(t) > 1 && t[0] == '-':
 			for j := 1; j < len(t); j++ {
 				if name == "env" && t[j] == 'S' {
-					return nil, false, uncertain, true
+					return run{uncertain: uncertain}
 				}
 				if slices.Contains(withArg, "-"+t[j:j+1]) {
 					takesNext = j == len(t)-1 // the argument is the next word, or the rest of this one
@@ -388,22 +560,25 @@ func unwrap(name string, args []word) (rest []word, ok, uncertain, wrapper bool)
 		case skip > 0:
 			skip--
 		default:
-			return args[i:], true, uncertain, true
+			return run{rest: args[i:], ok: true, uncertain: uncertain}
 		}
 		if takesNext {
 			i++
 			uncertain = uncertain || (i < len(args) && !args[i].literal)
 		}
 	}
-	return nil, true, uncertain, true
+	return run{ok: true, uncertain: uncertain}
 }
 
 // xargsInput follows xargs through a chain of wrappers (MUT-1-M): how many xargs were taken off (each
 // adds words read from stdin), the replace strings they set, and the name of the last wrapper taken off.
+// shell is true when the commands run in a shell, so eval, source and . take the words too (parallel,
+// WRAP-1-T).
 type xargsInput struct {
 	xargs int
 	reps  []string
 	last  string
+	shell bool
 }
 
 // wrapped records that the wrapper name with arguments args was taken off, leaving rest.
@@ -418,8 +593,8 @@ func (x *xargsInput) wrapped(name string, args, rest []word) {
 // supplies reports whether stdin, through xargs, can supply the command or an action of ws, the words
 // left after the wrappers: nothing is left after a wrapper other than xargs (plain xargs runs echo), or
 // after an xargs fed by an earlier one (MUT-1-P); a shell has no operand; find runs, as stdin may add
-// -delete or -exec; or a replace string is in the command word, in a shell's -c script or in an eval
-// word.
+// -delete or -exec; a replace string is in the command word, in a shell's -c script or in an eval
+// word; or, in a shell, eval, source or . takes the words.
 func (x *xargsInput) supplies(ws []word) bool {
 	if x.xargs == 0 {
 		return false
@@ -430,14 +605,18 @@ func (x *xargsInput) supplies(ws []word) bool {
 	if x.replaced(ws[0].text) {
 		return true
 	}
-	switch path.Base(ws[0].text) {
-	case "sh", "bash", "zsh", "dash":
-		script, _, _, _, operand := shellScript(ws[1:])
-		return !operand || x.replaced(script)
+	name := path.Base(ws[0].text)
+	if _, ok := shellFlags(name); ok {
+		sh := shellScript(name, ws[1:])
+		return !sh.operand || x.replaced(sh.script)
+	}
+	switch name {
 	case "find":
 		return true
 	case "eval":
-		return slices.ContainsFunc(ws[1:], func(w word) bool { return x.replaced(w.text) })
+		return x.shell || slices.ContainsFunc(ws[1:], func(w word) bool { return x.replaced(w.text) })
+	case "source", ".":
+		return x.shell
 	}
 	return false
 }

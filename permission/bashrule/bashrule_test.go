@@ -329,7 +329,7 @@ func TestAllowed_ShellScriptOption(t *testing.T) {
 		{"plus option before -c", `bash +x -c 'rm x'`, nil, rm, bashrule.Deny, "rm *"},
 		{"-c in a cluster", `sh -ec 'rm x'`, nil, rm, bashrule.Deny, "rm *"},
 		{"-c without a script", `bash -c`, nil, rm, bashrule.Ask, "bash -c"},
-		{"options without -c", `bash -x -e`, nil, rm, bashrule.Ask, "bash -x -e"},
+		{"options without -c", `bash -x -e`, nil, rm, bashrule.Unproven, unprovenReason}, // WRAP-1-O: it reads stdin
 		{"script file named with c", `bash script.sh rm`, nil, rm, bashrule.Ask, "bash script.sh rm"},
 	})
 }

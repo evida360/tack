@@ -13,12 +13,12 @@ import (
 // (writerTargets, M3-C2-4), in source order. A target that is not a plain literal, or that starts
 // with "~", is returned as "?". When cmd runs a cd or pushd command anywhere, also behind a wrapper
 // such as command or builtin and in a nested script or subshell, every relative target is returned
-// as "?" (MUT-1-K). Input that does not parse is an error. The script of sh, bash, zsh or dash -c,
-// and of eval, is read in turn, as deep as the deny check reads it; one that cannot be read is "?"
-// (MUT-1-C, MUT-1-F, MUT-1-J).
+// as "?" (MUT-1-K). Input that does not parse is an error. The script of a shell's -c, of eval and of
+// a script runner such as su -c, watch or ssh is read in turn, as deep as the deny check reads it; one
+// that cannot be read is "?" (MUT-1-C, MUT-1-F, MUT-1-J, WRAP-1).
 func WritePaths(cmd string) ([]string, error) {
 	s := scan{budget: maxChecks}
-	out, err := s.script(cmd, 0)
+	out, err := s.script(cmd, 0, xargsInput{})
 	if err != nil {
 		return nil, err
 	}
@@ -44,17 +44,21 @@ type scan struct {
 	over       bool
 }
 
-// script returns the targets of the script cmd at script depth depth.
-func (s *scan) script(cmd string, depth int) ([]string, error) {
+// script returns the targets of the script cmd at script depth depth, each command fed by the xargs input
+// in (WRAP-1-K).
+func (s *scan) script(cmd string, depth int, in xargsInput) ([]string, error) {
 	file, err := syntax.NewParser().Parse(strings.NewReader(cmd), "")
 	if err != nil {
 		return nil, err
 	}
 	out := []string{}
+	if setsCode(file) {
+		out = append(out, "?") // WRAP-2-D
+	}
 	syntax.Walk(file, func(n syntax.Node) bool {
 		switch n := n.(type) {
 		case *syntax.CallExpr:
-			out = append(out, s.writerTargets(words(n.Args), depth)...)
+			out = append(out, s.writerTargets(words(n.Args), depth, in)...)
 		case *syntax.Redirect:
 			if target, ok := redirectTarget(n); ok {
 				out = append(out, target)
@@ -103,8 +107,11 @@ func isDigits(s string) bool {
 // cannot be read, is "?". A non-literal option argument of a wrapper adds "?" to the targets found by
 // reading it as one word (MUT-1-E). A writer run through xargs also writes the operands xargs appends,
 // so it adds "?" (MUT-1-H). It records a cd or pushd in s, and so a command word that is not literal,
-// which may be cd (MUT-1-T).
-func (s *scan) writerTargets(ws []word, depth int) []string {
+// which may be cd (MUT-1-T). The scripts of a wrapper such as su -c are read as a shell's are, a wrapper
+// that runs commands its words do not name adds "?", the files a wrapper writes itself are targets, and a
+// wrapper that gives a new root makes every target "?" (WRAP-1). A chain of wrappers longer than the rounds
+// it reads adds "?" (WRAP-1-X).
+func (s *scan) writerTargets(ws []word, depth int, in xargsInput) []string {
 	if depth > 0 {
 		if s.budget == 0 {
 			s.over = true
@@ -113,9 +120,10 @@ func (s *scan) writerTargets(ws []word, depth int) []string {
 		s.budget--
 	}
 	var out []string
-	uncertain := false
-	var x xargsInput
-	for range 16 {
+	uncertain, rooted := slices.ContainsFunc(ws, codeWord), false // WRAP-2-E
+	x := in
+	rounds := 0
+	for ; rounds < 16; rounds++ {
 		uncertain = uncertain || x.supplies(ws) // MUT-1-M
 		if len(ws) == 0 {
 			break
@@ -125,23 +133,38 @@ func (s *scan) writerTargets(ws []word, depth int) []string {
 			break
 		}
 		name := path.Base(ws[0].text)
-		rest, ok, unsure, wrapper := unwrap(name, ws[1:])
+		r, wrapper := unwrap(name, ws[1:])
 		if !wrapper {
 			s.changesDir = s.changesDir || name == "cd" || name == "pushd"
-			out = s.commandTargets(name, ws[1:], depth)
-			uncertain = uncertain || x.xargs > 0 && writer(name, ws[1:], out)
+			targets := s.commandTargets(name, ws[1:], depth)
+			out = append(out, targets...)
+			uncertain = uncertain || x.xargs > 0 && writer(name, ws[1:], targets)
 			break
 		}
-		if !ok {
-			out = unreadable(ws)
-			s.changesDir = s.changesDir || out == nil // a word that is not literal may be cd
+		if !r.ok {
+			targets := unreadable(ws)
+			out = append(out, targets...)
+			s.changesDir = s.changesDir || targets == nil // a word that is not literal may be cd
 			break
 		}
-		uncertain = uncertain || unsure
-		x.wrapped(name, ws[1:], rest)
-		ws = rest
+		uncertain = uncertain || r.uncertain || r.unnamed || (x.xargs > 0 && r.permute)
+		s.changesDir = s.changesDir || r.chdir
+		rooted = rooted || r.rooted
+		for _, f := range r.files {
+			out = append(out, wordTarget(f))
+		}
+		for _, sc := range r.scripts {
+			out = append(out, s.scriptTargets(sc, depth, r.feed)...)
+		}
+		x.wrapped(name, ws[1:], r.rest)
+		ws = r.rest
 	}
-	if uncertain {
+	if rooted {
+		for i := range out {
+			out[i] = "?"
+		}
+	}
+	if (uncertain || rounds == 16) && !slices.Contains(out, "?") {
 		out = append(out, "?")
 	}
 	return out
@@ -159,27 +182,33 @@ func unreadable(ws []word) []string {
 // commandTargets is writerTargets for the command name with arguments args. A shell or eval script
 // that cannot be read is "?", where the deny check finds it Unproven (MUT-1-J).
 func (s *scan) commandTargets(name string, args []word, depth int) []string {
-	switch name {
-	case "sh", "bash", "zsh", "dash":
-		script, ok, found, uncertain, _ := shellScript(args)
+	if _, shell := shellFlags(name); shell {
+		sh := shellScript(name, args)
 		var out []string
-		switch {
-		case !found:
-		case !ok:
-			out = []string{"?"}
-		default:
-			out = s.scriptTargets(script, depth)
+		if sh.found {
+			out = s.scriptTargets(word{text: sh.script, literal: sh.ok}, depth, xargsInput{})
 		}
-		if uncertain {
+		if sh.uncertain || sh.stdin {
 			out = append(out, "?")
 		}
 		return out
-	case "eval":
-		script, ok := evalScript(args)
-		if !ok {
+	}
+	switch name {
+	case "source", ".":
+		if sourcesStdin(args) {
 			return []string{"?"}
 		}
-		return s.scriptTargets(script, depth)
+	case "alias", "hash", "enable", "mapfile", "readarray", "at", "batch", "crontab":
+		if runsText(name, args) {
+			return []string{"?"}
+		}
+	case "trap":
+		if script, ok := trapScript(args); ok {
+			return s.scriptTargets(script, depth, xargsInput{})
+		}
+	case "eval":
+		script, ok := evalScript(args)
+		return s.scriptTargets(word{text: script, literal: ok}, depth, xargsInput{})
 	case "find":
 		return s.findTargets(args, depth)
 	case "cp", "mv", "install", "ln":
@@ -291,13 +320,13 @@ func targetDirs(args []word) []string {
 	return out
 }
 
-// scriptTargets is the targets of a nested script (sh -c, eval) read at script depth depth: "?" when
-// it is too deep or does not parse.
-func (s *scan) scriptTargets(script string, depth int) []string {
-	if depth >= maxScriptDepth {
+// scriptTargets is the targets of a nested script (sh -c, eval, su -c) read at script depth depth, each
+// command fed by the xargs input in: "?" when it is not literal, too deep or does not parse.
+func (s *scan) scriptTargets(script word, depth int, in xargsInput) []string {
+	if !script.literal || depth >= maxScriptDepth {
 		return []string{"?"}
 	}
-	out, err := s.script(script, depth+1)
+	out, err := s.script(script.text, depth+1, in)
 	if err != nil {
 		return []string{"?"}
 	}
@@ -355,7 +384,7 @@ func (s *scan) findTargets(args []word, depth int) []string {
 				return append(out, "?") // as the deny check stops (MUT-1-U)
 			}
 			inDir := action == "-execdir" || action == "-okdir"
-			for _, t := range s.writerTargets(args[i+1:ends[i]], depth+1) {
+			for _, t := range s.writerTargets(args[i+1:ends[i]], depth+1, xargsInput{}) {
 				if strings.Contains(t, "{}") || (inDir && t != "?" && !strings.HasPrefix(t, "/")) {
 					out = append(out, starts...)
 				} else {
