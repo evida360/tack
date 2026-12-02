@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -27,6 +28,12 @@ type fakeLLM struct {
 	cost    *float64
 	srv     *httptest.Server
 	toolHit int // requests that carried a tool message (the second model call)
+
+	// The barrier of holdUntil: no request is answered until hold requests have arrived.
+	hold    int
+	release chan struct{}
+	mu      sync.Mutex
+	arrived int
 }
 
 func newFakeLLM(t *testing.T, mode, key string, cost *float64) *fakeLLM {
@@ -35,6 +42,27 @@ func newFakeLLM(t *testing.T, mode, key string, cost *float64) *fakeLLM {
 	f.srv = httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// holdUntil makes the server answer no request until n requests have arrived, so n eval cases
+// surely run at the same time. Call it before the first request.
+func (f *fakeLLM) holdUntil(n int) {
+	f.hold, f.release = n, make(chan struct{})
+}
+
+// waitTurn counts the request and blocks until the barrier opens; false means the client gave up.
+func (f *fakeLLM) waitTurn(r *http.Request) bool {
+	f.mu.Lock()
+	if f.arrived++; f.arrived == f.hold {
+		close(f.release)
+	}
+	f.mu.Unlock()
+	select {
+	case <-f.release:
+		return true
+	case <-r.Context().Done():
+		return false
+	}
 }
 
 func (f *fakeLLM) usage() string {
@@ -77,6 +105,9 @@ func (f *fakeLLM) handle(w http.ResponseWriter, r *http.Request) {
 	case f.mode == "no_tools_404" && len(req.Tools) > 0: // OpenRouter style: no endpoint supports tools
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = io.WriteString(w, `{"error":{"code":404,"message":"No endpoints found that support tool use."}}`)
+		return
+	}
+	if f.release != nil && !f.waitTurn(r) {
 		return
 	}
 

@@ -70,9 +70,12 @@ func TestEval_CostCap(t *testing.T) {
 	// E08-S05 AC-3 (EC-OPS-02): the cap is reached after the first finished case, so only the two cases
 	// that were already running are done.
 	// It is a live run (M-P28: scripted runs ignore the cap), against a fake server that reports a cost.
+	// The server answers once both requests have arrived: otherwise a fast first case can finish before
+	// the second is scheduled, and the run stops after one case.
 	const key = "eval-test-key"
 	cost := 0.0006
 	f := newFakeLLM(t, "ok", key, &cost)
+	f.holdUntil(2)
 	suite := writeSuiteFile(t, 4, "0")
 	env := map[string]string{"TACK_LIVE": "1", doctorKeyEnv: key}
 	code, stdout, stderr := evalRun(t, env, "--suite", suite, "--models", "test/test-model", "--reps", "1", "--max-usd", "0.0001",
@@ -104,6 +107,7 @@ func TestEval_UnknownCost(t *testing.T) {
 	// M-P03 (SURFACE-3): an unknown cost prints "?", and with a cap it stops scheduling
 	const key = "eval-test-key"
 	f := newFakeLLM(t, "ok", key, nil) // a live run whose server reports no cost
+	f.holdUntil(2)                     // both cases run before the first unknown cost is seen
 	suite := writeSuiteFile(t, 4, "null")
 	out := t.TempDir()
 	env := map[string]string{"TACK_LIVE": "1", doctorKeyEnv: key}

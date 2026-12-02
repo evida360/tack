@@ -17,7 +17,7 @@ TACK is built for services that run many agent sessions at once, on networks tha
 - **More:** hooks and permissions, subagents, MCP, web tools, interaction tools, and the `tack code` coding agent with file and shell tools, a sandbox and checkpoints (see Status).
 
 ## Status
-`main` holds the whole product (v0.3.0). Each release adds one milestone; the branches `m2` and `m3` are kept for history.
+`main` holds the whole product (v0.3.0). Each release adds one milestone, and its tag marks where that milestone ends.
 
 | Release | Milestone | What it added |
 |---|---|---|

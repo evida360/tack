@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **v0.1.0, v0.2.0 and v0.3.0 are tagged and pushed (2026-12-02), and `main` = `m3` at e17c7ae: the whole product.** v0.1.0 (5503dbd) is M1 (E00-E08), v0.2.0 (40dece5) is M2 (E09-E13), and v0.3.0 (e17c7ae) is M3 (E14-E16) with its fix epics E17-E29. The branches `m2` and `m3` are kept for history. The review's amendments are A-R01...A-R66 in BLUEPRINT §18.6, mirrored in the amendments table below.
+- **v0.1.0, v0.2.0 and v0.3.0 are tagged and pushed (2026-12-02), and `main` = `m3` at e17c7ae: the whole product.** v0.1.0 (5503dbd) is M1 (E00-E08), v0.2.0 (40dece5) is M2 (E09-E13), and v0.3.0 (e17c7ae) is M3 (E14-E16) with its fix epics E17-E29. The merged branches `m2` and `m3` are not kept (owner, 2026-12-02): the tags v0.2.0 and v0.3.0 mark their tips. The review's amendments are A-R01...A-R66 in BLUEPRINT §18.6, mirrored in the amendments table below.
 - **M3 is complete:** every story of E14-E29 is DONE; demos e14...e18 are green (2026-11-29/30) and E19-E29 are checked by `make check` and the live reruns. Live coding benchmark, M-3.3 (2026-11-30, `testdata/eval/coding`): Claude Sonnet 5.5 8/8 = 100% ($0.3361, median 4 turns), Gemini 3.8 Flash 7/8 = 87.5% ($0.3951); the three live runs of that day cost about $2.30. Gate after E29: full race suite (`-shuffle=on`) and coverage 90.3% green on the helper VM, fmt, lint and tidy green on the Mac.
 - **The reviews of `main`, `m2` and `m3` are done:** the reports are `docs/review/main.md`, `docs/review/m2.md` and `docs/review/m3.md`. The m2 findings that `m3` rewrote (A-2, A-4, A-5, A-6, A-7, A-8, A-10, B-4, B-5, B-8, B-9, B-11) are fixed in v0.3.0.
 - **The Linux sandbox runs for real in CI.** A CI job runs the sandbox tests under bubblewrap; they found and fixed a mount-order bug (A-R66). V-21's Linux half is covered by that job.
@@ -37,6 +37,7 @@
 - Children of the agent tool have no session store, and an empty Effort means the parent's (E10-S01).
 - Servers from `.mcp.json` get only PATH plus the variables their entry names (E11-S02).
 - A `make test` run on `m2` failed once under load and passed four times after; the failing test was not identified. `mcpclient/TestReconnectOnce` also flaked under parallel load and was fixed in E25-S02.
+- CI on `main` (2026-12-02) caught `internal/cli` `TestEval_CostCap` failing under load, and `TestEval_UnknownCost` shares the cause: both assumed the second eval case starts before the first one finishes. Under CPU load on the helper VM they failed 7 times in 800 runs. Their fake server now answers only once both requests have arrived. Whether this was the `m2` failure above is not proven.
 - Exa's request and response shape is unchecked (V-18); the web_search tool and `exa.go` were written from the documented shape.
 
 ### m3 notes carried forward
@@ -958,10 +959,10 @@ One list of everything that waits for the owner. Sources: docs/review/main.md ("
 | 2026-11-30 | coordinator, review agents | review | Post-implementation review of `main`: findings and round-1 tasks in docs/review/main.md; A-R01...A-R09 | — |
 | 2026-12-01 | coordinator, fix agents | review round 1 | Round 1 fixes committed (cache, compaction, providers, CLI) | dac5e20 |
 | 2026-12-01 | coordinator, fix agents | review rounds 2 and 3 | Fixes applied in worktrees and committed; live checks recorded in docs/review/main.md ($0.39 of the $6 budget at the last entry) | 743d51b |
-| 2026-11-29 | coordinator | E09-E13 | M2 on branch `m2`: E09-S01...S04, E10-S01...S03, E11-S01...S03, E12-S01...S03 and E13-S01...S03 merged; A-29...A-34 recorded; demos e09...e13 green; E12-S01 and E12-S02 held on `make vuln` earlier; M2 complete | 06a81a3 (after the rebase; the originals are in `git log main..m2`) |
+| 2026-11-29 | coordinator | E09-E13 | M2 on branch `m2`: E09-S01...S04, E10-S01...S03, E11-S01...S03, E12-S01...S03 and E13-S01...S03 merged; A-29...A-34 recorded; demos e09...e13 green; E12-S01 and E12-S02 held on `make vuln` earlier; M2 complete | 06a81a3 (after the rebase; the originals are in `git log v0.1.0..v0.2.0`) |
 | 2026-12-01 | coordinator, review agents | m2 review | Area A (hooks, permissions, settings) and area B (subagents, MCP, web, interaction tools) reviewed: `docs/review/m2.md`, `docs/review/m2.md` | — |
 | 2026-12-01 | coordinator | m2 rebase | `m2` rebased onto main at 743d51b with no code conflicts; the m2 review fixes (core batch 1 and F1, platform B3 and F2) committed on top (amendments A-R33…A-R38) | 06a81a3 |
-| 2026-11-29 | coordinator | E14-S01...S05, E15-S01...S04, E16-S01...S05 | M3 on branch `m3`: coding tools, shell and sandbox, checkpoints, instructions and `tack code` merged; A-35...A-39 recorded; demos e14, e15 and e16 green | 5420bca (after the rebase; the originals are in `git log m2..m3`) |
+| 2026-11-29 | coordinator | E14-S01...S05, E15-S01...S04, E16-S01...S05 | M3 on branch `m3`: coding tools, shell and sandbox, checkpoints, instructions and `tack code` merged; A-35...A-39 recorded; demos e14, e15 and e16 green | 5420bca (after the rebase; the originals are in `git log v0.2.0..v0.3.0`) |
 | 2026-11-29 | coordinator | E17-S01...S04 | Follow-ups before `v0.3.0` (A-40, A-41); demo e17 green; the live coding benchmark ran | — |
 | 2026-11-30 | coordinator | E18-E29 | Hook and listing fixes, benchmark scenario fixes, settings compatibility, device redirections, missing copy, bidi controls, ignore files, rule names, doctor proxy, web_fetch charset, parallel tool calls and the extractor (A-42...A-54); M-3.3 rerun; M3 ready to deliver | 5420bca |
 | 2026-12-01 | coordinator, review agents | m3 review | Area C1 (workspace and file tools), C2 and C3 reviewed; the report is `docs/review/m3.md` and the fixes are in the m3 review commit | — |
