@@ -44,6 +44,7 @@ type Target struct {
 type RepResult struct {
 	Passed    bool
 	Reason    string // why it failed; empty when it passed
+	Answer    string // the final text of a failed rep, cut to 300 runes; empty when it passed
 	Turns     int
 	Latency   time.Duration
 	Usage     llm.Usage
@@ -57,6 +58,7 @@ type CaseResult struct {
 	Target   string
 	Passed   bool
 	Reason   string // "rep N: <reason>" of the first failing rep
+	Answer   string // the final text of that rep, cut to 300 runes
 	Reps     []RepResult
 	CostUSD  float64
 	// CostKnown is true when every rep reported a cost (or made no model call); an unknown cost is
@@ -152,7 +154,7 @@ func runCase(ctx context.Context, sc Scenario, tg Target, cfg Config) CaseResult
 		c.CostUSD += r.Usage.CostUSD
 		c.CostKnown = c.CostKnown && (r.Usage.Calls == 0 || r.Usage.CostKnown)
 		if !r.Passed && c.Passed {
-			c.Passed, c.Reason = false, fmt.Sprintf("rep %d: %s", rep, r.Reason)
+			c.Passed, c.Reason, c.Answer = false, fmt.Sprintf("rep %d: %s", rep, r.Reason), r.Answer
 		}
 		if !c.Passed && !cfg.AllReps {
 			break
@@ -196,6 +198,9 @@ func runRep(ctx context.Context, sc Scenario, tg Target, cfg Config) RepResult {
 	}
 	r.Reason = grade(sc.Expect, out, calls)
 	r.Passed = r.Reason == ""
+	if !r.Passed {
+		r.Answer = cutAnswer(out.Text)
+	}
 	return r
 }
 
@@ -204,14 +209,22 @@ func grade(exp Expect, out core.Outcome, calls []core.Event) string {
 	if f := out.Failure; f != nil {
 		return fmt.Sprintf("run failed: %s: %s", f.Code, f.Message)
 	}
+	if exp.Answered && strings.TrimSpace(out.Text) == "" {
+		return "the run ended without a final answer"
+	}
+	answer := normalize(out.Text)
 	for _, want := range exp.FinalContains {
-		if !strings.Contains(out.Text, want) {
-			return fmt.Sprintf("the final answer does not contain %q", want)
+		if !containsTerm(answer, want) {
+			text, group := describeTerm(want)
+			if group {
+				return fmt.Sprintf("the final answer contains none of %q", text)
+			}
+			return fmt.Sprintf("the final answer does not contain %q", text)
 		}
 	}
 	for _, want := range exp.ToolCalls {
 		if !anyCallMatches(calls, want) {
-			return fmt.Sprintf("no call of %s matched %v", want.Name, want.InputContains)
+			return fmt.Sprintf("no call of %s matched %v", want.Name, describeInput(want.InputContains))
 		}
 	}
 	if exp.Parallel && !hasParallelCalls(calls) {
@@ -235,7 +248,8 @@ func anyCallMatches(calls []core.Event, want ExpectedCall) bool {
 		_ = json.Unmarshal(c.Input, &in)
 		matched := true
 		for field, sub := range want.InputContains {
-			matched = matched && strings.Contains(fmt.Sprint(in[field]), sub)
+			// the value of the field is normalised like an answer; sub is a substring, or alternatives (AnyOf)
+			matched = matched && containsTerm(normalize(fmt.Sprint(in[field])), sub)
 		}
 		if matched {
 			return true

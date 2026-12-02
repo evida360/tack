@@ -34,6 +34,7 @@ type FailedCase struct {
 	Scenario string `json:"scenario"`
 	Model    string `json:"model"`
 	Reason   string `json:"reason"`
+	Answer   string `json:"answer,omitempty"` // the final text of the failing rep, cut to 300 runes
 }
 
 // Report is the content of report.json and report.md.
@@ -60,7 +61,7 @@ func BuildReport(res Result) Report {
 		}
 		byModel[c.Target] = append(byModel[c.Target], c)
 		if !c.Passed {
-			rep.Failed = append(rep.Failed, FailedCase{c.Scenario, c.Target, c.Reason})
+			rep.Failed = append(rep.Failed, FailedCase{Scenario: c.Scenario, Model: c.Target, Reason: c.Reason, Answer: c.Answer})
 		}
 	}
 	for _, name := range order {
@@ -163,6 +164,9 @@ func (r Report) Markdown() string {
 		b.WriteString("\n## Failed cases\n\n")
 		for _, f := range r.Failed {
 			fmt.Fprintf(&b, "- %s (%s): %s\n", f.Scenario, f.Model, f.Reason)
+			if f.Answer != "" {
+				fmt.Fprintf(&b, "  > %s\n", strings.Join(strings.Fields(f.Answer), " "))
+			}
 		}
 	}
 	return b.String()

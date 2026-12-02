@@ -40,19 +40,102 @@ type ToolDef struct {
 	Responses       map[string]string `json:"responses"`
 }
 
-// Expect is what the grader checks.
+// Expect is what the grader checks. Each FinalContains entry is a term the final answer must contain, after
+// both are normalised (case, Persian and Arabic letter and digit forms, ZWNJ, white space). In a scenario
+// file an entry is a string, or an array of strings of which one must be found (see AnyOf).
 type Expect struct {
 	FinalContains []string       `json:"finalContains"`
 	ToolCalls     []ExpectedCall `json:"toolCalls"`
 	MaxTurns      int            `json:"maxTurns"` // 0: no limit
 	Submitted     bool           `json:"submitted"`
+	Answered      bool           `json:"answered"` // the final text is not empty (a refusal fails the run before this is checked)
 	Parallel      bool           `json:"parallel"` // some model call made two or more tool calls
 }
 
+// UnmarshalJSON reads finalContains entries given as a string or as an array of strings (any-of);
+// unknown fields are rejected, as in the rest of a scenario file.
+func (e *Expect) UnmarshalJSON(data []byte) error {
+	type plain Expect // without this method
+	var aux struct {
+		plain
+		FinalContains []json.RawMessage `json:"finalContains"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&aux); err != nil {
+		return err
+	}
+	*e = Expect(aux.plain)
+	e.FinalContains = nil
+	for _, raw := range aux.FinalContains {
+		var one string
+		if err := json.Unmarshal(raw, &one); err == nil {
+			e.FinalContains = append(e.FinalContains, one)
+			continue
+		}
+		var alts []string
+		if err := json.Unmarshal(raw, &alts); err != nil {
+			return fmt.Errorf("finalContains: an entry is a string or an array of strings: %s", raw)
+		}
+		if len(alts) == 0 {
+			return fmt.Errorf("finalContains: an any-of entry needs at least one alternative: %s", raw)
+		}
+		for _, alt := range alts {
+			if normalize(alt) == "" {
+				return fmt.Errorf("finalContains: an alternative is empty (it would match nothing): %s", raw)
+			}
+		}
+		e.FinalContains = append(e.FinalContains, AnyOf(alts...))
+	}
+	return nil
+}
+
 // ExpectedCall names a tool call that must have happened; InputContains maps input fields to substrings.
+// A field value and the substring are compared after normalisation (as in finalContains). In a scenario
+// file a value is a string, or an array of strings of which one must be found (stored joined, see AnyOf).
 type ExpectedCall struct {
 	Name          string            `json:"name"`
 	InputContains map[string]string `json:"inputContains"`
+}
+
+// UnmarshalJSON reads inputContains values given as a string or as a non-empty array of non-empty
+// strings (any-of); unknown fields are rejected.
+func (c *ExpectedCall) UnmarshalJSON(data []byte) error {
+	var aux struct {
+		Name          string                     `json:"name"`
+		InputContains map[string]json.RawMessage `json:"inputContains"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&aux); err != nil {
+		return err
+	}
+	*c = ExpectedCall{Name: aux.Name}
+	if aux.InputContains == nil {
+		return nil
+	}
+	c.InputContains = make(map[string]string, len(aux.InputContains))
+	for field, raw := range aux.InputContains {
+		var one string
+		if err := json.Unmarshal(raw, &one); err == nil {
+			c.InputContains[field] = one
+			continue
+		}
+		var alts []string
+		if err := json.Unmarshal(raw, &alts); err != nil {
+			return fmt.Errorf("inputContains %s: a value is a string or an array of strings: %s", field, raw)
+		}
+		if len(alts) == 0 {
+			return fmt.Errorf("inputContains %s: an any-of value needs at least one alternative", field)
+		}
+		for _, alt := range alts {
+			if normalize(alt) == "" {
+				return fmt.Errorf("inputContains %s: an alternative is empty (it would match nothing)", field)
+			}
+		}
+		c.InputContains[field] = AnyOf(alts...)
+	}
+	return nil
 }
 
 // ScriptedStep is one scripted model call: text, or tool calls, with an optional cost.
@@ -117,11 +200,14 @@ func Load(path string) ([]Scenario, error) {
 }
 
 // response returns the text of the response whose key is the same JSON value as input: key order,
-// spacing, string escapes and number spelling do not matter. Keys are tried in sorted order. An
+// spacing, string escapes and number spelling do not matter. String values are compared after normalize (case,
+// Persian and Arabic letters and digits, ZWNJ, white space), as the answer checks do, so a fake tool
+// takes a city or a name in the forms a model sends; other values must be equal. Keys are tried in sorted order. An
 // input that is not valid JSON matches only a key with the same text.
 func (d ToolDef) response(input json.RawMessage) (string, bool) {
 	var want any
 	decoded := json.Unmarshal(input, &want) == nil
+	want = normalizeStrings(want)
 	for _, key := range slices.Sorted(maps.Keys(d.Responses)) {
 		if key == "*" {
 			continue
@@ -133,11 +219,28 @@ func (d ToolDef) response(input json.RawMessage) (string, bool) {
 			continue
 		}
 		var got any
-		if json.Unmarshal([]byte(key), &got) == nil && reflect.DeepEqual(got, want) {
+		if json.Unmarshal([]byte(key), &got) == nil && reflect.DeepEqual(normalizeStrings(got), want) {
 			return d.Responses[key], true
 		}
 	}
 	return "", false
+}
+
+// normalizeStrings returns v with every string, at any depth, normalised.
+func normalizeStrings(v any) any {
+	switch x := v.(type) {
+	case string:
+		return normalize(x)
+	case []any:
+		for i := range x {
+			x[i] = normalizeStrings(x[i])
+		}
+	case map[string]any:
+		for k := range x {
+			x[k] = normalizeStrings(x[k])
+		}
+	}
+	return v
 }
 
 // BuildTools returns the scenario's fake tools.

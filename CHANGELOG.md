@@ -43,6 +43,7 @@ The M1 scope (BLUEPRINT §1: a library usable in services) is complete; the `v0.
 - **Cost cap:** `MaxCostUSD` is enforced on the known cost even when some calls report none.
 - **CLI:** `tack.json` providers may set an optional OpenRouter `routing` object. There is no default; the choice is the user's.
 - **Gate and CI:** the coverage floor is 85%, a Go 1.27 test that compared library error text is fixed, and C.12 checks that replayed request bytes are unchanged.
+- **Eval:** final-answer and tool-call checks accept equivalent wording and inputs (normalised Persian and English text, plus lists of alternatives); the open poem case only needs an unrefused answer; reports keep each failed answer. Correct answers no longer count as failures: suite v1 passed 20/20 on Claude, 19/20 on Gemini and 20/20 on Qwen (A-R65).
 
 ### Measured (review, 2026-12-01)
 - Building tool specs takes 0.13 ms per run instead of 11.7 ms.
