@@ -4,6 +4,7 @@
 package bashrule
 
 import (
+	"cmp"
 	"path"
 	"slices"
 	"strings"
@@ -48,7 +49,7 @@ func Allowed(cmd string, allow, deny []string) (Behavior, string) {
 	}
 	var unmatched string
 	commands := 0
-	d := denial{patterns: deny}
+	d := denial{patterns: deny, budget: maxChecks}
 	walkStmts(file, func(st *syntax.Stmt, call *syntax.CallExpr) {
 		commands++
 		var ws []word
@@ -110,16 +111,33 @@ type denial struct {
 	patterns []string
 	denied   string
 	unproven bool
+	budget   int // nested checks left (maxChecks)
 }
+
+// maxChecks bounds the nested commands (in a find action, a -c script or an eval script) that one deny
+// check or WritePaths call reads. Every action of a find is read, also inside another's words
+// (MUT-1-N), so nested finds can make the work grow with the fourth power of their number; a command
+// that needs more is Unproven, and its targets are "?".
+const maxChecks = 1 << 10
 
 // check matches the words of one simple command, at script depth depth, against the patterns: as
 // written, with a command path reduced to its base name, after each wrapper is taken off, and in
-// the script of sh -c or eval.
+// the script of sh -c or eval. Where stdin can supply the command or an action through xargs, the
+// command is unproven (xargsInput, MUT-1-M).
 func (d *denial) check(ws []word, depth int) {
 	if len(d.patterns) == 0 || d.denied != "" {
 		return
 	}
+	if depth > 0 {
+		if d.budget == 0 {
+			d.unproven = true
+			return
+		}
+		d.budget--
+	}
+	var x xargsInput
 	for range 16 { // wrappers inside wrappers, bounded
+		d.unproven = d.unproven || x.supplies(ws)
 		if len(ws) == 0 {
 			return
 		}
@@ -136,7 +154,7 @@ func (d *denial) check(ws []word, depth int) {
 		}
 		switch name {
 		case "sh", "bash", "zsh", "dash":
-			script, ok, found, uncertain := shellScript(ws[1:])
+			script, ok, found, uncertain, _ := shellScript(ws[1:])
 			d.unproven = d.unproven || uncertain
 			if found {
 				d.script(script, ok, depth)
@@ -146,15 +164,8 @@ func (d *denial) check(ws []word, depth int) {
 			d.find(ws[1:], depth)
 			return
 		case "eval":
-			text := make([]string, 0, len(ws)-1)
-			for _, w := range ws[1:] {
-				if !w.literal {
-					d.unproven = true
-					return
-				}
-				text = append(text, w.text)
-			}
-			d.script(strings.Join(text, " "), true, depth)
+			script, ok := evalScript(ws[1:])
+			d.script(script, ok, depth)
 			return
 		}
 		rest, ok, uncertain, wrapper := unwrap(name, ws[1:])
@@ -166,14 +177,20 @@ func (d *denial) check(ws []word, depth int) {
 			return
 		}
 		d.unproven = d.unproven || uncertain
+		x.wrapped(name, ws[1:], rest)
 		ws = rest
 	}
 	d.unproven = true
 }
 
-// find checks the command of each -exec, -execdir, -ok or -okdir action of find (its words up to
-// ";" or "+"), and matches -delete against the deny patterns for rm.
+// find checks the command of each -exec, -execdir, -ok or -okdir action of find (execEnds), and
+// matches -delete against the deny patterns for rm. An action word is read wherever it stands, also
+// inside another action's words, as it may be a test's argument instead (MUT-1-N). A non-literal word
+// anywhere in args may be a start path, an action or a terminator, so it makes find unproven
+// (MUT-1-I).
 func (d *denial) find(args []word, depth int) {
+	d.unproven = d.unproven || slices.ContainsFunc(args, notLiteral)
+	ends := execEnds(args)
 	for i := 0; i < len(args) && d.denied == ""; i++ {
 		switch args[i].text {
 		case "-delete":
@@ -184,18 +201,44 @@ func (d *denial) find(args []word, depth int) {
 				}
 			}
 		case "-exec", "-execdir", "-ok", "-okdir":
-			end := i + 1
-			for end < len(args) && args[end].text != ";" && args[end].text != "+" {
-				end++
-			}
 			if depth >= maxScriptDepth {
 				d.unproven = true
 				return
 			}
-			d.check(args[i+1:end], depth+1)
-			i = end
+			d.check(args[i+1:ends[i]], depth+1)
 		}
 	}
+}
+
+// execEnds returns, for each index i of the find arguments args, the index of the first word after it
+// that ends the command of an action at i: ";", or "+" right after "{}" (MUT-1-O); len(args) when there
+// is none. One pass keeps reading every action word linear in len(args).
+func execEnds(args []word) []int {
+	ends := make([]int, len(args))
+	end := len(args)
+	for j := len(args) - 1; j >= 0; j-- {
+		ends[j] = end
+		if t := args[j].text; t == ";" || (t == "+" && j > 0 && args[j-1].text == "{}") {
+			end = j
+		}
+	}
+	return ends
+}
+
+// evalScript returns the script eval runs with the arguments args: their words joined with spaces,
+// after one leading "--" (MUT-1-Q). ok is false when a word is not literal.
+func evalScript(args []word) (script string, ok bool) {
+	if len(args) > 0 && args[0].text == "--" {
+		args = args[1:]
+	}
+	text := make([]string, 0, len(args))
+	for _, w := range args {
+		if !w.literal {
+			return "", false
+		}
+		text = append(text, w.text)
+	}
+	return strings.Join(text, " "), true
 }
 
 // script checks the commands of a nested script; ok is false when its text is not literal.
@@ -222,8 +265,8 @@ func (d *denial) script(text string, ok bool, depth int) {
 // ok is false when the script is not literal, or a word before it is not literal or is a long option
 // that may take an argument (M3-C2-3, MUT-1-C). uncertain is true when an option argument it steps
 // over is not literal: it may split into more words, so the script was found by reading it as one
-// (MUT-1-E).
-func shellScript(args []word) (script string, ok, found, uncertain bool) {
+// (MUT-1-E). operand is false when no word follows the options (MUT-1-M).
+func shellScript(args []word) (script string, ok, found, uncertain, operand bool) {
 	c, i := false, 0
 	skipArg := func() {
 		i++
@@ -231,7 +274,7 @@ func shellScript(args []word) (script string, ok, found, uncertain bool) {
 	}
 	for ; i < len(args); i++ {
 		if !args[i].literal {
-			return "", false, true, uncertain
+			return "", false, true, uncertain, true
 		}
 		t := args[i].text
 		if t == "--" || t == "-" {
@@ -246,7 +289,7 @@ func shellScript(args []word) (script string, ok, found, uncertain bool) {
 			case t == "--rcfile" || t == "--init-file" || t == "--emulate":
 				skipArg()
 			default:
-				return "", false, true, uncertain
+				return "", false, true, uncertain, true
 			}
 			continue
 		}
@@ -258,10 +301,10 @@ func shellScript(args []word) (script string, ok, found, uncertain bool) {
 			skipArg()
 		}
 	}
-	if !c || i >= len(args) {
-		return "", false, false, uncertain
+	if operand = i < len(args); !c || !operand {
+		return "", false, false, uncertain, operand
 	}
-	return args[i].text, args[i].literal, true, uncertain
+	return args[i].text, args[i].literal, true, uncertain, true
 }
 
 // wrapperArgs lists, for each wrapper command, its options that take a required argument, and how
@@ -355,11 +398,89 @@ func unwrap(name string, args []word) (rest []word, ok, uncertain, wrapper bool)
 	return nil, true, uncertain, true
 }
 
+// xargsInput follows xargs through a chain of wrappers (MUT-1-M): how many xargs were taken off (each
+// adds words read from stdin), the replace strings they set, and the name of the last wrapper taken off.
+type xargsInput struct {
+	xargs int
+	reps  []string
+	last  string
+}
+
+// wrapped records that the wrapper name with arguments args was taken off, leaving rest.
+func (x *xargsInput) wrapped(name string, args, rest []word) {
+	x.last = name
+	if name == "xargs" {
+		x.xargs++
+		x.reps = append(x.reps, replaceStrings(args[:len(args)-len(rest)])...)
+	}
+}
+
+// supplies reports whether stdin, through xargs, can supply the command or an action of ws, the words
+// left after the wrappers: nothing is left after a wrapper other than xargs (plain xargs runs echo), or
+// after an xargs fed by an earlier one (MUT-1-P); a shell has no operand; find runs, as stdin may add
+// -delete or -exec; or a replace string is in the command word, in a shell's -c script or in an eval
+// word.
+func (x *xargsInput) supplies(ws []word) bool {
+	if x.xargs == 0 {
+		return false
+	}
+	if len(ws) == 0 {
+		return x.last != "xargs" || x.xargs > 1
+	}
+	if x.replaced(ws[0].text) {
+		return true
+	}
+	switch path.Base(ws[0].text) {
+	case "sh", "bash", "zsh", "dash":
+		script, _, _, _, operand := shellScript(ws[1:])
+		return !operand || x.replaced(script)
+	case "find":
+		return true
+	case "eval":
+		return slices.ContainsFunc(ws[1:], func(w word) bool { return x.replaced(w.text) })
+	}
+	return false
+}
+
+// replaced reports whether a replace string is in text.
+func (x *xargsInput) replaced(text string) bool {
+	return slices.ContainsFunc(x.reps, func(r string) bool { return strings.Contains(text, r) })
+}
+
+// replaceStrings returns the replace strings the xargs options opts set: -I R, -IR, -iR, -i, --replace=R
+// and --replace, where R is "{}" when not given. Short options cluster as with getopt.
+func replaceStrings(opts []word) []string {
+	var out []string
+	for i := 0; i < len(opts); i++ {
+		t := opts[i].text // "" when not literal
+		rest := strings.TrimLeft(strings.TrimPrefix(t, "-"), "0oprtx")
+		if t == "--replace" {
+			out = append(out, "{}")
+		}
+		if strings.HasPrefix(t, "--replace=") {
+			out = append(out, strings.TrimPrefix(t, "--replace="))
+		}
+		if !strings.HasPrefix(t, "-") {
+			continue // an option's argument
+		}
+		if rest == "I" && i+1 < len(opts) {
+			i++
+			out = append(out, opts[i].text)
+		} else if strings.HasPrefix(rest, "I") || strings.HasPrefix(rest, "i") {
+			out = append(out, cmp.Or(rest[1:], "{}"))
+		}
+	}
+	return out
+}
+
 // word is a command word: its value as bash passes it, and whether it has no expansion.
 type word struct {
 	text    string
 	literal bool
 }
+
+// notLiteral reports whether w has an expansion.
+func notLiteral(w word) bool { return !w.literal }
 
 func words(args []*syntax.Word) []word {
 	out := make([]word, len(args))

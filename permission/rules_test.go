@@ -342,6 +342,63 @@ func TestChecker_BashWritesOutside(t *testing.T) {
 	}
 }
 
+func TestChecker_NonLiteralScriptAsks(t *testing.T) {
+	// MUT-1-J: a non-literal eval or shell script asks under AutoAllowBash without deny rules, as a write that cannot be
+	// known; under a deny rule the Unproven reason wins over the writes-outside reason.
+	const writes = "the command writes outside the workspace"
+	const unproven = "the command name is not a plain word, so the deny rules cannot be checked"
+	c := autoBash(t, "/work")
+	for _, cmd := range []string{`eval "$CMD"`, `eval tee $F`, `bash -c "$CMD"`} {
+		want := permission.Decision{Behavior: permission.Ask, Reason: writes}
+		if d := bashIn(t, c, permission.ModeDefault, cmd); !cmp.Equal(want, d) {
+			t.Errorf("%q = %+v, want %+v", cmd, d, want)
+		}
+	}
+	for _, cmd := range []string{`eval ls`, `bash -c ls`, `eval "tee ./f"`} {
+		if d := bashIn(t, c, permission.ModeDefault, cmd); d.Behavior != permission.Allow {
+			t.Errorf("%q = %+v, want allow", cmd, d)
+		}
+	}
+	r := rules(t, nil, nil, []string{"Bash(rm *)"})
+	r.AutoAllowBash = true
+	denied := permission.NewChecker(r, "/work")
+	for _, cmd := range []string{`eval "$CMD"`, `bash -c "$CMD"`, `"$X" > /etc/f`} {
+		want := permission.Decision{Behavior: permission.Ask, Reason: unproven}
+		if d := bashIn(t, denied, permission.ModeDefault, cmd); !cmp.Equal(want, d) {
+			t.Errorf("deny rm: %q = %+v, want %+v", cmd, d, want)
+		}
+		want = permission.Decision{Behavior: permission.Deny, Reason: unproven}
+		if d := bashIn(t, denied, permission.ModeDontAsk, cmd); !cmp.Equal(want, d) {
+			t.Errorf("deny rm, dont_ask: %q = %+v, want %+v", cmd, d, want)
+		}
+	}
+}
+
+func TestChecker_XargsSuppliesCommand(t *testing.T) {
+	// MUT-1-M: a command stdin can supply through xargs asks under AutoAllowBash, with the Unproven reason under a deny rule.
+	const writes = "the command writes outside the workspace"
+	const unproven = "the command name is not a plain word, so the deny rules cannot be checked"
+	r := rules(t, nil, nil, []string{"Bash(rm *)"})
+	r.AutoAllowBash = true
+	for _, tc := range []struct {
+		c      permission.Checker
+		reason string
+	}{{autoBash(t, "/work"), writes}, {permission.NewChecker(r, "/work"), unproven}} {
+		c, reason := tc.c, tc.reason
+		for _, cmd := range []string{"xargs env", "xargs bash", "xargs find .", "xargs -I{} sh -c 'echo {}'"} {
+			want := permission.Decision{Behavior: permission.Ask, Reason: reason}
+			if d := bashIn(t, c, permission.ModeDefault, cmd); !cmp.Equal(want, d) {
+				t.Errorf("%q = %+v, want %+v", cmd, d, want)
+			}
+		}
+		for _, cmd := range []string{"xargs -0 ls", "xargs grep x", "xargs"} {
+			if d := bashIn(t, c, permission.ModeDefault, cmd); d.Behavior != permission.Allow {
+				t.Errorf("%q = %+v, want allow", cmd, d)
+			}
+		}
+	}
+}
+
 func TestChecker_WritesThroughArguments(t *testing.T) {
 	// M3-C2-4: writer commands whose destination lies outside the root ask, under AutoAllowBash and
 	// under allow patterns; a symlink inside the root that points outside counts as outside.

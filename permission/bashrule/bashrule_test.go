@@ -210,11 +210,115 @@ func TestAllowed_FindActions(t *testing.T) {
 		{"second -exec after a terminator", `find . -exec true ';' -exec rm x ';'`, nil, rm, bashrule.Deny, "rm *"},
 		{"harmless -exec", `find . -exec ls {} +`, nil, rm, bashrule.Ask, "find . -exec ls {} +"},
 		{"four nested finds", `find . -exec find . -exec find . -exec find . -exec rm x +`, nil, rm, bashrule.Deny, "rm *"},
-		{"five nested finds", `find . -exec find . -exec find . -exec find . -exec find . -exec rm x +`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"five nested finds", `find . -exec find . -exec find . -exec find . -exec find . -exec rm x +`, nil, rm, bashrule.Deny, "rm *"}, // MUT-1-N: the outer find reads the last -exec too
 		{"find at the deepest eval", `eval eval eval eval find . -exec rm x +`, nil, rm, bashrule.Unproven, unprovenReason},
 		{"find one eval less deep", `eval eval eval find . -exec rm x +`, nil, rm, bashrule.Deny, "rm *"},
 		{"-delete after an empty pattern", `find . -delete`, nil, []string{"", "rm -rf *"}, bashrule.Deny, "rm -rf *"},
 		{"-delete without an rm pattern", `find . -delete`, nil, []string{"", "curl *"}, bashrule.Ask, "find . -delete"},
+	})
+}
+
+func TestAllowed_FindNonLiteralWord(t *testing.T) {
+	// MUT-1-I: a non-literal word in find's arguments may be an action, a start path or a terminator, so the verdict is
+	// Unproven, also under an allow rule for find; a deny match still wins.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"non-literal action", `find / $ACT`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"non-literal action under allow find", `find / $ACT`, []string{"find *"}, rm, bashrule.Unproven, unprovenReason},
+		{"non-literal -exec command", `find . -exec $CMD {} +`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"non-literal -exec terminator", `find . -exec ls {} "$T" -delete`, nil, rm, bashrule.Deny, "rm *"}, // MUT-1-N: -delete is read
+		{"non-literal -exec terminator without an action", `find . -exec ls {} "$T" -name x`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"non-literal start path", `find "$D" -name x`, []string{"find *"}, rm, bashrule.Unproven, unprovenReason},
+		{"non-literal test argument", `find . -name "$X"`, []string{"find *"}, rm, bashrule.Unproven, unprovenReason},
+		{"deny match wins", `find . -name "$X" -exec rm {} +`, nil, rm, bashrule.Deny, "rm *"},
+		{"literal find under allow find", `find . -name x`, []string{"find *"}, rm, bashrule.Allow, ""},
+		{"no deny patterns", `find / $ACT`, []string{"find *"}, nil, bashrule.Ask, "find / $ACT"},
+	})
+}
+
+func TestAllowed_XargsSuppliesCommand(t *testing.T) {
+	// MUT-1-M: where stdin, through xargs, can supply the command or an action of find, the verdict is Unproven, also
+	// under an allow rule for xargs; a deny match still wins, and commands stdin only adds operands to keep their verdict.
+	rm := []string{"rm *"}
+	var cases []allowedCase
+	for _, cmd := range []string{
+		"echo rm x | xargs env", "xargs sudo", "xargs timeout 5", "xargs nice", "xargs command", "xargs nohup", "xargs env -i",
+		"xargs bash", "xargs sh -e", "xargs bash --norc", "xargs bash -c",
+		"xargs find /", "xargs find . -name x",
+		"echo rm | xargs -I{} env {} x", "xargs -I CMD CMD x", "xargs -I{} {}", "xargs -0I{} {}", "xargs -I{} eval {}",
+		"xargs -I{} sh -c 'echo {}'", "xargs -i sh -c 'echo {}'", "xargs -iR sh -c 'echo R'",
+		"xargs --replace sh -c 'echo {}'", "xargs --replace=R sh -c 'echo R'", "xargs -I{} find . -name {}",
+	} {
+		cases = append(cases,
+			allowedCase{cmd, cmd, nil, rm, bashrule.Unproven, unprovenReason},
+			allowedCase{cmd + " under allow xargs", cmd, []string{"xargs *", "echo *"}, rm, bashrule.Unproven, unprovenReason})
+	}
+	for _, cmd := range []string{"xargs", "xargs grep x", "xargs -0 ls", "xargs bash script.sh", `xargs bash -c 'echo "$@"' _`,
+		"xargs -I{} cp {} /backup", "xargs -I{} sh -c 'echo x'", "xargs -sI sh -c 'echo I'", "xargs -n1 sh -c 'echo {}'", "sudo xargs",
+		"xargs -d i sh -c 'echo i{}'"} {
+		cases = append(cases, allowedCase{cmd, cmd, []string{"xargs *", "sudo *"}, rm, bashrule.Allow, ""})
+	}
+	cases = append(cases,
+		allowedCase{"xargs rm", "xargs rm", []string{"xargs *"}, rm, bashrule.Deny, "rm *"},
+		allowedCase{"deny match through a replace string", "xargs -I{} sh -c 'rm {}'", nil, rm, bashrule.Deny, "rm *"},
+		allowedCase{"deny match after a wrapper", "xargs -I {} nice rm {}", nil, rm, bashrule.Deny, "rm *"})
+	checkAllowed(t, cases)
+}
+
+func TestAllowed_FindOverRead(t *testing.T) {
+	// MUT-1-N, MUT-1-O, MUT-1-S: every action word of find is checked wherever it stands, -exec ends at "+" only after
+	// "{}", and -files0-from with -delete still denies.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"-exec as a test's argument", `find . -name -exec -o -exec rm x \;`, nil, rm, bashrule.Deny, "rm *"},
+		{"-exec as -regex's argument", `find . -regex -exec -prune -o -exec rm x \;`, nil, rm, bashrule.Deny, "rm *"},
+		{"-delete after a test's -exec", `find /etc -name -exec -o -delete`, nil, rm, bashrule.Deny, "rm *"},
+		{"+ as env's argument", `find . -exec env -u + rm x \;`, nil, rm, bashrule.Deny, "rm *"},
+		{"+ as xargs's argument", `find . -exec xargs -E + rm x \;`, nil, rm, bashrule.Deny, "rm *"},
+		{"-files0-from", `find -files0-from list -delete`, nil, rm, bashrule.Deny, "rm *"},
+		{"+ as the first argument", `find + -exec rm x +`, nil, rm, bashrule.Deny, "rm *"},
+		{"plain find", `find . -name '*.go'`, []string{"find *"}, rm, bashrule.Allow, ""},
+		{"grep through -exec", `find . -type f -exec grep -l x {} +`, []string{"find *"}, rm, bashrule.Allow, ""},
+		{"gofmt through -exec", `find . -name '*.go' -exec gofmt -l {} +`, []string{"find *"}, rm, bashrule.Allow, ""},
+		{"sh -c through -exec", `find . -exec sh -c 'echo "$1"' _ {} \;`, []string{"find *"}, rm, bashrule.Allow, ""},
+	})
+}
+
+func TestAllowed_NestedCheckBudget(t *testing.T) {
+	// MUT-1-N: reading every find action bounds the nested commands one check reads; past the bound it is Unproven,
+	// and commands that are not nested never count.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"over the bound", "find ." + strings.Repeat(" -exec find . ';'", 1100), []string{"find *"}, rm, bashrule.Unproven, unprovenReason},
+		{"under the bound", "find ." + strings.Repeat(" -exec find . ';'", 1000), []string{"find *"}, rm, bashrule.Allow, ""},
+		{"flat commands", strings.Repeat("ls; ", 1100), []string{"ls"}, rm, bashrule.Allow, ""},
+	})
+}
+
+func TestAllowed_NestedXargs(t *testing.T) {
+	// MUT-1-P: an xargs with nothing to run, fed by an earlier xargs, runs stdin words as a command; one with a command
+	// only gets more operands.
+	rm := []string{"rm *"}
+	allow := []string{"xargs *", "printf *", "ls *"}
+	checkAllowed(t, []allowedCase{
+		{"xargs xargs", `printf 'rm x\n' | xargs xargs`, allow, rm, bashrule.Unproven, unprovenReason},
+		{"xargs nice xargs", `xargs nice xargs`, allow, rm, bashrule.Unproven, unprovenReason},
+		{"inner xargs with options only", `xargs xargs -0`, allow, rm, bashrule.Unproven, unprovenReason},
+		{"inner xargs with a command", `xargs xargs grep x`, allow, rm, bashrule.Allow, ""},
+		{"xargs grep", `ls | xargs grep x`, allow, rm, bashrule.Allow, ""},
+		{"xargs -I echo", `ls | xargs -I{} echo {}`, allow, rm, bashrule.Allow, ""},
+		{"sh -c with $0", `xargs -n1 sh -c 'echo "$0"'`, allow, rm, bashrule.Allow, ""},
+	})
+}
+
+func TestAllowed_EvalDoubleDash(t *testing.T) {
+	// MUT-1-Q: one leading "--" of eval is not part of the script.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"eval --", `eval -- rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"eval -- --", `eval -- -- rm x`, []string{"eval *"}, rm, bashrule.Allow, ""},
+		{"plain commands", `git commit -m x`, []string{"git *"}, rm, bashrule.Allow, ""},
+		{"go test", `go test ./...`, []string{"go *"}, rm, bashrule.Allow, ""},
 	})
 }
 

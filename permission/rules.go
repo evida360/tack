@@ -86,7 +86,7 @@ func (c ruleChecker) check(_ context.Context, req Request) (Decision, error) {
 	if name == "Bash" && req.Mode != ModeBypass {
 		writes, outside = c.bashWrites(field(req.Call.Input, "command"))
 	}
-	if unproven && !outside {
+	if unproven { // its reason wins over the writes-outside reason (MUT-1-J)
 		writes, outside = reasonUnproven, true
 	}
 	switch {
