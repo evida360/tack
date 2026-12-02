@@ -8464,7 +8464,7 @@ Hosts add or override profiles with `Registry.With`; a value that proves wrong i
 | `selfhosted/qwen` | 32K context, no parallel tools, `reasoning_content`, thinking through the chat template | [ASSUMED — conservative defaults for llama.cpp and vLLM; tool calls on llama.cpp need `--jinja`, S-24]. Price 0 [ASSUMED — no per-token bill on own hardware] |
 
 
-### C.8 Package `core` (E01-S06)
+### C.8 Package `core` (E01-S06) (amended CCR-04, A-55)
 
 `core/core.go`:
 
@@ -8640,11 +8640,13 @@ type Config struct {
 	ModelIdleTimeout   time.Duration // no stream event for this long fails the call with a timeout
 	ModelCallTimeout   time.Duration
 	MaxParallelTools   int
-	MaxToolResultChars int
+	MaxToolResultChars int // 0: default; negative: no truncation (CCR-04; negative values enforced by E30-S03)
 	SubmitToolName     string
-	OutputRetries      int
-	Compaction         CompactionConfig
-	ServerTools        []llm.ServerTool
+	// SubmitToolDescription is the submit tool's description. "" keeps CP-SCR10-11 (CCR-04; used from E30-S03).
+	SubmitToolDescription string
+	OutputRetries         int
+	Compaction            CompactionConfig
+	ServerTools           []llm.ServerTool
 
 	Store          session.Store // nil: the host passes History and persists Outcome.Messages itself
 	Hooks          hook.Runner
@@ -8720,7 +8722,7 @@ func (c Config) Validate() error {
 		return bad("config: Model is required")
 	case !c.Effort.Valid():
 		return bad("config: unknown effort %q", c.Effort)
-	case c.MaxTurns < 0, c.MaxParallelTools < 0, c.MaxToolResultChars < 0, c.OutputRetries < 0:
+	case c.MaxTurns < 0, c.MaxParallelTools < 0, c.OutputRetries < 0:
 		return bad("config: limits must not be negative")
 	case c.Compaction.Threshold < 0 || c.Compaction.Threshold > 1:
 		return bad("config: compaction threshold must be within 0..1")
@@ -8749,8 +8751,11 @@ type RunRequest struct {
 	History   []llm.Message // without Store only: the prior conversation, oldest first
 	Input     []llm.Block   // the new user turn; at least one text or image block
 	Model     string        // overrides Config.Model for this run
-	Effort    llm.Effort    // overrides Config.Effort for this run
-	Tools     []tool.Tool   // added after Config.Tools; names must not collide
+	// System overrides Config.System for this run (CCR-04; used from E30-S03). With Store, a changed
+	// system prompt follows the usual system_changed rule of §12.5.1 step 5.
+	System string
+	Effort llm.Effort  // overrides Config.Effort for this run
+	Tools  []tool.Tool // added after Config.Tools; names must not collide
 	// OutputSchema, when set, makes the run end only by calling the submit tool with a matching object.
 	OutputSchema json.RawMessage
 	Reminder     string            // operator instruction for this run, appended without editing history
@@ -8766,6 +8771,9 @@ const (
 	EventStarted        EventType = "started"
 	EventTextDelta      EventType = "text_delta"
 	EventReasoningDelta EventType = "reasoning_delta"
+	// MaxRetryAfter caps a server's Retry-After wait (CCR-04). 0 means no cap. Not enforced until
+	// E30-S01 (A-55).
+	MaxRetryAfter time.Duration `json:"maxRetryAfter,omitempty"`
 	EventToolCallStart  EventType = "tool_call_start"
 	EventToolInputDelta EventType = "tool_input_delta"
 	EventToolCall       EventType = "tool_call"

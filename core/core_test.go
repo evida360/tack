@@ -50,6 +50,7 @@ func TestValidate(t *testing.T) {
 		{"threshold above 1", core.Config{Provider: p, Model: "m", Compaction: core.CompactionConfig{Threshold: 1.5}}, "config: compaction threshold must be within 0..1", false},
 		{"nil tool", core.Config{Provider: p, Model: "m", Tools: []tool.Tool{nil}}, "config: nil tool", false},
 		{"invalid tool spec", core.Config{Provider: p, Model: "m", Tools: []tool.Tool{badSpec{}}}, "config: invalid tool", true},
+		{"negative tool result limit is no truncation", core.Config{Provider: p, Model: "m", MaxToolResultChars: -1}, "", false},
 		{"valid", core.Config{Provider: p, Model: "m", Tools: []tool.Tool{x, y}}, "", false},
 	}
 	for _, tc := range tests {

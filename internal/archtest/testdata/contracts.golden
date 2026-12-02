@@ -47,6 +47,8 @@ type RetryPolicy struct {
 	MaxAttempts int           `json:"maxAttempts"`
 	BaseDelay   time.Duration `json:"baseDelay"`
 	MaxDelay    time.Duration `json:"maxDelay"`
+
+	MaxRetryAfter time.Duration `json:"maxRetryAfter,omitempty"`
 }
 
 type Fallback struct {
@@ -101,9 +103,11 @@ type Config struct {
 	MaxParallelTools   int
 	MaxToolResultChars int
 	SubmitToolName     string
-	OutputRetries      int
-	Compaction         CompactionConfig
-	ServerTools        []llm.ServerTool
+
+	SubmitToolDescription string
+	OutputRetries         int
+	Compaction            CompactionConfig
+	ServerTools           []llm.ServerTool
 
 	Store          session.Store
 	Hooks          hook.Runner
@@ -127,8 +131,10 @@ type RunRequest struct {
 	History   []llm.Message
 	Input     []llm.Block
 	Model     string
-	Effort    llm.Effort
-	Tools     []tool.Tool
+
+	System string
+	Effort llm.Effort
+	Tools  []tool.Tool
 
 	OutputSchema json.RawMessage
 	Reminder     string
