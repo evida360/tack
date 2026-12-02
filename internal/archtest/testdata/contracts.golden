@@ -248,8 +248,9 @@ type Input struct {
 	ResultText  string
 	ResultError bool
 
-	Model string
-	Usage llm.Usage
+	Model     string
+	ErrorCode llm.ErrorCode
+	Usage     llm.Usage
 
 	FinalText string
 	Agent     string
@@ -266,6 +267,8 @@ type Output struct {
 	Decision Decision
 	Reason   string
 	Code     string
+
+	Cause error
 
 	UpdatedInput json.RawMessage
 

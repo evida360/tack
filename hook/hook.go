@@ -45,8 +45,9 @@ type Input struct {
 	ResultText  string          // PostToolUse, PostToolUseFailure
 	ResultError bool            // PostToolUse, PostToolUseFailure
 
-	Model string    // PreModelCall, PostModelCall
-	Usage llm.Usage // PostModelCall: this call; Stop and SessionEnd: the run so far
+	Model     string        // PreModelCall, PostModelCall
+	ErrorCode llm.ErrorCode // PostModelCall: the code of a failed call (CCR-05; set from E30-S02); "" otherwise
+	Usage     llm.Usage     // PostModelCall: this call; Stop and SessionEnd: the run so far
 
 	FinalText string // Stop: the assistant's final text
 	Agent     string // SubagentStart, SubagentStop: subagent name
@@ -64,12 +65,15 @@ const (
 // Output steers the run.
 type Output struct {
 	// Decision Block means: PreToolUse — the tool is not run and Reason is returned to the model as an
-	// error result; UserPromptSubmit and PreModelCall — the run fails with Code (default agent_blocked);
-	// Stop — the run continues with Reason appended as an operator reminder; PreCompact — compaction is
-	// skipped. Other events ignore Block.
+	// error result; UserPromptSubmit, PreModelCall and PostModelCall — the run fails with Code (default
+	// agent_blocked), and PostModelCall fails it after the call's usage is counted; Stop — the run
+	// continues with Reason appended as an operator reminder; PreCompact — compaction is skipped.
+	// Other events ignore Block.
 	Decision Decision
 	Reason   string
 	Code     string // failure code for blocked runs, e.g. "agent_budget_exhausted"
+	// Cause, with Block, is kept as the run failure's Err (CCR-05; used from E30-S02). Nil means no cause.
+	Cause error
 	// UpdatedInput replaces the tool input (PreToolUse only); it must still match the tool's schema.
 	UpdatedInput json.RawMessage
 	// AdditionalContext is appended (never inserted) as an operator reminder before the next model call.
