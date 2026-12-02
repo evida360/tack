@@ -97,14 +97,14 @@ func TestE2E4_ThresholdCompaction(t *testing.T) {
 	}
 
 	types := []core.EventType{
-		core.EventStarted, core.EventCompacted,
+		core.EventStarted, core.EventModelCall, core.EventCompacted, // the summary call's model_call (E30-S02 AC-5)
 		core.EventToolCallStart, core.EventToolInputDelta, core.EventModelCall, core.EventToolCall, core.EventToolResult,
 		core.EventTextDelta, core.EventModelCall, core.EventCompleted,
 	}
 	if diff := cmp.Diff(types, eventTypes(events)); diff != "" {
 		t.Fatalf("event types (-want +got):\n%s", diff)
 	}
-	if ev := events[1]; ev.Reason != "threshold" || ev.Turn != 1 {
+	if ev := events[2]; ev.Reason != "threshold" || ev.Turn != 1 {
 		t.Errorf("compacted event = %+v, want Reason threshold in turn 1", ev)
 	}
 

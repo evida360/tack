@@ -18,6 +18,7 @@ func (r *run) turn() (done bool, f *core.Failure) {
 		return false, &core.Failure{Code: core.FailMaxTurns, Message: MsgMaxTurns}
 	}
 	r.turns++
+	r.sendPending()
 	if f := r.checkBudget(); f != nil {
 		return false, f
 	}
@@ -25,15 +26,8 @@ func (r *run) turn() (done bool, f *core.Failure) {
 	if f != nil {
 		return false, f
 	}
-	if f := r.gate(hook.Input{Event: hook.PreModelCall}); f != nil {
-		return false, f
-	}
-	resp, f := r.callModel(req)
+	resp, f := r.callModel(req) // accounts the call and runs its model-call hooks (A-55)
 	if f != nil {
-		return false, f
-	}
-	r.account(&resp)
-	if f := r.gate(hook.Input{Event: hook.PostModelCall, Usage: resp.Usage}); f != nil {
 		return false, f
 	}
 	if resp.StopReason == llm.StopRefusal {
@@ -73,6 +67,17 @@ func (r *run) turn() (done bool, f *core.Failure) {
 		return false, &core.Failure{Code: core.FailOutputInvalid, Message: MsgOutputInvalid}
 	}
 	return false, nil
+}
+
+// sendPending sends the model_call of a summary call made while the session opened, before
+// started, in the first turn: before its budget check, which counts that call, and before
+// compacted (A-55).
+func (r *run) sendPending() {
+	if r.pending.Type != "" {
+		r.pending.Turn = r.turns
+		r.em.send(r.pending)
+		r.pending = core.Event{}
+	}
 }
 
 // maxStopBlocks is how many times Stop hooks may continue one run; a later Block is Continue, so a

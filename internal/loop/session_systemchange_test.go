@@ -37,11 +37,12 @@ func TestSession_SystemChangeCompacts(t *testing.T) {
 	}
 	// started stays first (§12.5.1): the compaction made while opening the session is announced
 	// right after it, before the model call it made room for.
-	types := []core.EventType{core.EventStarted, core.EventCompacted, core.EventTextDelta, core.EventModelCall, core.EventCompleted}
+	// The summary call's model_call comes with the compaction (E30-S02 AC-5).
+	types := []core.EventType{core.EventStarted, core.EventModelCall, core.EventCompacted, core.EventTextDelta, core.EventModelCall, core.EventCompleted}
 	if diff := cmp.Diff(types, eventTypes(events)); diff != "" {
 		t.Fatalf("event types (-want +got):\n%s", diff)
 	}
-	if ev := events[1]; ev.Reason != session.ReasonSystemChanged || ev.SessionID != "gen-1" {
+	if ev := events[2]; ev.Reason != session.ReasonSystemChanged || ev.SessionID != "gen-1" {
 		t.Errorf("compacted event = %+v, want Reason system_changed in session gen-1", ev)
 	}
 

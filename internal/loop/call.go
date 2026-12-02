@@ -1,19 +1,22 @@
 package loop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
 
 	"github.com/evida360/tack/core"
+	"github.com/evida360/tack/hook"
 	"github.com/evida360/tack/internal/clock"
 	"github.com/evida360/tack/llm"
 )
 
 // callModel performs one model call with timeouts, retries and fallbacks, forwarding stream events
-// (§12.5.3). It also answers a refusal: the refused call is accounted, then the next OnRefusal
-// fallback redoes the call, or the run fails agent_refused (EC-INT-05). A context_too_long answer
-// compacts through compactForRetry (A-55).
+// (§12.5.3). Every attempt runs the model-call hooks (§12.5.1 steps 11d and 11h). An answered call,
+// refused or not, is accounted before its PostModelCall hook. A refusal then takes the next
+// OnRefusal fallback, which redoes the call, or the run fails agent_refused (EC-INT-05). A
+// context_too_long answer compacts through compactForRetry (A-55).
 func (r *run) callModel(req llm.Request) (llm.Response, *core.Failure) {
 	return r.call(req, r.compactForRetry)
 }
@@ -29,12 +32,17 @@ func (r *run) call(req llm.Request, compact func(reason string) *core.Failure) (
 	attempts, compacted := 0, false
 	for {
 		attempts++
-		resp, e := r.attempt(req)
+		resp, e, f := r.attempt(req)
+		if f == nil && e == nil {
+			f = r.answered(req, &resp)
+		}
+		if f != nil {
+			return llm.Response{}, f
+		}
 		switch {
 		case e == nil && resp.StopReason != llm.StopRefusal:
 			return resp, nil
-		case e == nil: // a refusal is a successful call: count it, then fall back or fail
-			r.account(&resp)
+		case e == nil: // a refusal is a successful call, counted above: fall back or fail
 			if !r.fallBack(func(fb core.Fallback) bool { return fb.OnRefusal }, "refusal") {
 				return llm.Response{}, refused(resp.RefusalCategory)
 			}
@@ -69,10 +77,24 @@ func (r *run) call(req llm.Request, compact func(reason string) *core.Failure) (
 	}
 }
 
-// attempt makes one Stream call under callContext. Its error is normalized into an *llm.Error that
-// wraps the provider's: a stop by the idle watchdog or the per-call timeout becomes llm.ErrTimeout
-// (EC-NET-07), and events delivered in this attempt make it partial whatever the provider says.
-func (r *run) attempt(req llm.Request) (llm.Response, *llm.Error) {
+// answered counts an answered call's usage, emitting model_call, and runs its PostModelCall hook
+// with the answering model, or the requested one when the provider names none (A-55).
+func (r *run) answered(req llm.Request, resp *llm.Response) *core.Failure {
+	r.account(resp)
+	// Unlike a failed call, an answered one runs the hook even when r.ctx ended meanwhile: the call
+	// was billed, so a ledger must see it.
+	return r.gate(hook.Input{Event: hook.PostModelCall, Model: cmp.Or(resp.Model, req.Model), Usage: resp.Usage})
+}
+
+// attempt makes one Stream call under callContext, after the PreModelCall hook. Its error is
+// normalized into an *llm.Error that wraps the provider's: a stop by the idle watchdog or the
+// per-call timeout becomes llm.ErrTimeout (EC-NET-07), and events delivered in this attempt make
+// it partial whatever the provider says. A failed call runs the PostModelCall hook with its code
+// and no usage, unless the run's context has ended (A-55). A block by either hook is the failure.
+func (r *run) attempt(req llm.Request) (llm.Response, *llm.Error, *core.Failure) {
+	if f := r.gate(hook.Input{Event: hook.PreModelCall, Model: req.Model}); f != nil {
+		return llm.Response{}, nil, f
+	}
 	ctx, touch, stop := r.callContext()
 	defer stop()
 	delivered := false
@@ -82,7 +104,7 @@ func (r *run) attempt(req llm.Request) (llm.Response, *llm.Error) {
 		r.forward(ev)
 	})
 	if err == nil {
-		return resp, nil
+		return resp, nil, nil
 	}
 	e := &llm.Error{Code: llm.CodeOf(err), Provider: r.provider.Name(), Partial: delivered, Err: err}
 	var pe *llm.Error
@@ -92,7 +114,16 @@ func (r *run) attempt(req llm.Request) (llm.Response, *llm.Error) {
 	if r.idleExpired(ctx) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		e.Code = llm.ErrTimeout
 	}
-	return llm.Response{}, e
+	return llm.Response{}, e, r.failedCall(req.Model, e.Code)
+}
+
+// failedCall runs the PostModelCall hook for a provider call that failed with code: the requested
+// model, the code and no usage. A run whose context has ended runs no hook (A-55).
+func (r *run) failedCall(model string, code llm.ErrorCode) *core.Failure {
+	if r.ctx.Err() == nil {
+		return r.gate(hook.Input{Event: hook.PostModelCall, Model: model, ErrorCode: code})
+	}
+	return nil
 }
 
 // backoff waits before the attempt after attempt n failed with e. The wait is full jitter up to

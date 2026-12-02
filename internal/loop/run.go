@@ -61,6 +61,10 @@ type run struct {
 	lastInputTokens int // input tokens the last model call reported (set by E04-S02)
 	lastEstimate    int // the estimate made before that call (set by E06-S05)
 
+	// pending is the model_call of a summary call made before started; turn sends it at the start
+	// of the first turn (sendPending), before the budget check and compacted (A-55).
+	pending core.Event
+
 	sess       *sessionState // nil without a Store (E06-S03)
 	terminated bool
 }

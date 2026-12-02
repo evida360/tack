@@ -177,10 +177,14 @@ var errSummaryToolUse = &core.Failure{Code: core.FailContextOverflow, Message: M
 
 // summarize makes the summary call under callContext and adds its usage to the run, priced from
 // profile when the provider reported no cost. Its errors map as a model call's do (§12.5.3): a stop
-// by the idle watchdog or the call timeout is a timeout.
+// by the idle watchdog or the call timeout is a timeout. Like every provider call it runs the
+// model-call hooks and emits model_call (§12.5.2 step 3, A-55).
 func (r *run) summarize(req llm.Request, profile models.Profile) (string, *core.Failure) {
 	if window := profile.Caps.ContextWindow; window > 0 && compact.Estimate(req) > window {
 		return "", contextOverflow() // EC-INPUT-03
+	}
+	if f := r.gate(hook.Input{Event: hook.PreModelCall, Model: req.Model}); f != nil {
+		return "", f
 	}
 	ctx, touch, stop := r.callContext()
 	defer stop()
@@ -189,6 +193,9 @@ func (r *run) summarize(req llm.Request, profile models.Profile) (string, *core.
 		if r.idleExpired(ctx) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			err = &llm.Error{Code: llm.ErrTimeout, Provider: r.provider.Name(), Err: err}
 		}
+		if f := r.failedCall(req.Model, llm.CodeOf(err)); f != nil {
+			return "", f
+		}
 		return "", r.failureFor(err)
 	}
 	u := resp.Usage
@@ -196,6 +203,16 @@ func (r *run) summarize(req llm.Request, profile models.Profile) (string, *core.
 		u.CostUSD, u.CostKnown = profile.Pricing.Cost(u), true
 	}
 	r.usage = r.usage.Add(u)
+	model := cmp.Or(resp.Model, req.Model)
+	ev := coreEvent(core.EventModelCall, r.turns, func(ev *core.Event) { ev.Model, ev.Usage, ev.StopReason = model, u, string(resp.StopReason) })
+	if r.turns > 0 {
+		r.em.send(ev)
+	} else {
+		r.pending = ev // before started: turn sends it in the first turn (sendPending)
+	}
+	if f := r.gate(hook.Input{Event: hook.PostModelCall, Model: model, Usage: u}); f != nil {
+		return "", f
+	}
 	// A summary cut at max_tokens, refused or blank would replace the conversation with less than
 	// it held, so the compaction fails instead (A-R04).
 	text := resp.Message.Text()

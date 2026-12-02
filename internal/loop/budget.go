@@ -94,5 +94,5 @@ func (r *run) blockFailure(out hook.Output) *core.Failure {
 	if out.Reason != "" {
 		msg += ": " + out.Reason
 	}
-	return &core.Failure{Code: code, Message: msg}
+	return &core.Failure{Code: code, Message: msg, Err: out.Cause} // Cause is the failure's Err (A-55)
 }
