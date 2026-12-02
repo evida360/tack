@@ -176,3 +176,207 @@ func FuzzPermissionRule(f *testing.F) {
 		}
 	})
 }
+
+// allowedCase is one Allowed call and the verdict and reason it must give.
+type allowedCase struct {
+	name        string
+	cmd         string
+	allow, deny []string
+	want        bashrule.Behavior
+	reason      string
+}
+
+// checkAllowed runs each case and compares the verdict and the reason exactly.
+func checkAllowed(t *testing.T, cases []allowedCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, reason := bashrule.Allowed(tc.cmd, tc.allow, tc.deny)
+			if got != tc.want || reason != tc.reason {
+				t.Errorf("Allowed(%q, %q, %q) = %q, %q; want %q, %q", tc.cmd, tc.allow, tc.deny, got, reason, tc.want, tc.reason)
+			}
+		})
+	}
+}
+
+const unprovenReason = "the command name is not a plain word, so the deny rules cannot be checked"
+
+func TestAllowed_FindActions(t *testing.T) {
+	// MUT-1: find's -exec command runs to ";", "+" or the end, nests up to the script depth, and -delete matches rm.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"-exec as the first argument", `find -exec rm x ';'`, nil, rm, bashrule.Deny, "rm *"},
+		{"-exec without a terminator", `find . -exec rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"second -exec after a terminator", `find . -exec true ';' -exec rm x ';'`, nil, rm, bashrule.Deny, "rm *"},
+		{"harmless -exec", `find . -exec ls {} +`, nil, rm, bashrule.Ask, "find . -exec ls {} +"},
+		{"four nested finds", `find . -exec find . -exec find . -exec find . -exec rm x +`, nil, rm, bashrule.Deny, "rm *"},
+		{"five nested finds", `find . -exec find . -exec find . -exec find . -exec find . -exec rm x +`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"find at the deepest eval", `eval eval eval eval find . -exec rm x +`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"find one eval less deep", `eval eval eval find . -exec rm x +`, nil, rm, bashrule.Deny, "rm *"},
+		{"-delete after an empty pattern", `find . -delete`, nil, []string{"", "rm -rf *"}, bashrule.Deny, "rm -rf *"},
+		{"-delete without an rm pattern", `find . -delete`, nil, []string{"", "curl *"}, bashrule.Ask, "find . -delete"},
+	})
+}
+
+func TestAllowed_ShellScriptOption(t *testing.T) {
+	// MUT-1: the -c script of a shell is found after option clusters starting with - or +, and a missing script is no command.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"plus option before -c", `bash +x -c 'rm x'`, nil, rm, bashrule.Deny, "rm *"},
+		{"-c in a cluster", `sh -ec 'rm x'`, nil, rm, bashrule.Deny, "rm *"},
+		{"-c without a script", `bash -c`, nil, rm, bashrule.Ask, "bash -c"},
+		{"options without -c", `bash -x -e`, nil, rm, bashrule.Ask, "bash -x -e"},
+		{"script file named with c", `bash script.sh rm`, nil, rm, bashrule.Ask, "bash script.sh rm"},
+	})
+}
+
+func TestAllowed_WrapperArguments(t *testing.T) {
+	// MUT-1: wrappers end at "--", env and sudo assignments are read by their name, and a wrapper with nothing to run denies nothing.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"wrapper alone", `nohup`, nil, rm, bashrule.Ask, "nohup"},
+		{"wrapper with options only", `sudo -n`, nil, rm, bashrule.Ask, "sudo -n"},
+		{"timeout without a command", `timeout 5`, nil, rm, bashrule.Ask, "timeout 5"},
+		{"double dash", `sudo -- rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"double dash after options", `env -i -- rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"env -S", `env -S 'rm x'`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"env --split-string", `env --split-string='rm x'`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"non-literal wrapper argument", `sudo $OPT rm x`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"underscore in a name", `env MY_VAR=1 rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"leading underscore", `env _X=1 rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"digits in a name", `env A0=1 B9=2 rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"letter bounds in a name", `sudo a=1 z=2 A=3 Z=4 rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"mixed name", `env aZz_09A=1 rm x`, nil, rm, bashrule.Deny, "rm *"},
+		{"empty value", `env X= rm x`, nil, rm, bashrule.Deny, "rm *"},
+	})
+}
+
+func TestAllowed_ANSICEscapes(t *testing.T) {
+	// MUT-1: the deny check resolves octal, \x, \u and \U escapes with their widths and either letter case.
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"octal", `$'\162m' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"octal at the end", `$'r\155' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"octal starting with 0", `$'\057bin/rm' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"octal starting with 7", `kill -$'\71' 1`, nil, []string{"kill -9 *"}, bashrule.Deny, "kill -9 *"},
+		{"u escape above ASCII", `$'caf\u00e9' x`, nil, []string{"café *"}, bashrule.Deny, "café *"},
+		{"U escape above ASCII", `$'caf\U000000e9' x`, nil, []string{"café *"}, bashrule.Deny, "café *"},
+		{"x escapes are bytes", `$'caf\xc3\xa9' x`, nil, []string{"café *"}, bashrule.Deny, "café *"},
+		{"lower-case hex digit", `$'r\x6d' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"upper-case hex digit", `$'r\x6D' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"hex digit A", `$'\x6Aq' .`, nil, []string{"jq *"}, bashrule.Deny, "jq *"},
+		{"hex stops at two digits", `$'\x64d' if=a of=b`, nil, []string{"dd *"}, bashrule.Deny, "dd *"},
+		{"short u escape at the end", `$'r\u6d' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"u escape with leading zeros", `$'\u0072m' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"U escape", `$'r\U0000006d' x`, nil, rm, bashrule.Deny, "rm *"},
+		{"x escape without digits", `$'\x' x`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"unknown escape", `$'\q' x`, nil, rm, bashrule.Unproven, unprovenReason},
+	})
+}
+
+func TestAllowed_EmptyPattern(t *testing.T) {
+	// MUT-1: an empty or blank pattern matches no command.
+	checkAllowed(t, []allowedCase{
+		{"empty allow pattern", `ls`, []string{""}, nil, bashrule.Ask, "ls"},
+		{"blank allow pattern", `ls`, []string{"  "}, nil, bashrule.Ask, "ls"},
+		{"empty deny pattern", `ls`, []string{"ls"}, []string{""}, bashrule.Allow, ""},
+		{"empty pattern before a match", `rm x`, nil, []string{"", "rm *"}, bashrule.Deny, "rm *"},
+	})
+}
+
+func TestAllowed_Unescape(t *testing.T) {
+	// MUT-1: backslashes are removed as bash removes them: any one unquoted, and in double quotes only before $ ` " \ and newline.
+	checkAllowed(t, []allowedCase{
+		{"escaped dollar in double quotes", `echo "\$HOME"`, []string{"echo $HOME"}, nil, bashrule.Allow, ""},
+		{"escaped backslash in double quotes", `echo "a\\b"`, []string{`echo a\b`}, nil, bashrule.Allow, ""},
+		{"kept backslash in double quotes", `echo "\x"`, []string{`echo \x`}, nil, bashrule.Allow, ""},
+		{"trailing backslash", `echo a\`, []string{`echo a\`}, nil, bashrule.Allow, ""},
+		{"removed unquoted backslash", `echo \x`, []string{`echo x`}, nil, bashrule.Allow, ""},
+	})
+}
+
+func TestAllowed_NonLiteralOptionArgument(t *testing.T) {
+	// MUT-1-E: an option argument that is not literal may split into words, so the command is unproven unless a deny rule matches.
+	rm := []string{"rm *"}
+	allow := []string{"bash *", "sudo *", "nice *"}
+	var cases []allowedCase
+	for _, cmd := range []string{`bash -o $E -c 'echo safe' x`, `bash --rcfile $F -c 'echo safe' x`, `sudo -u $U echo safe`,
+		`sudo -nu $U echo safe`, `nice -n $N echo safe`, `bash -o $E script.sh`, `bash -eo $E -c 'ls'`, `sudo -u $U`} {
+		cases = append(cases, allowedCase{cmd, cmd, nil, rm, bashrule.Unproven, unprovenReason},
+			allowedCase{cmd + " beside allow rules", cmd, allow, rm, bashrule.Unproven, unprovenReason})
+	}
+	checkAllowed(t, cases)
+	checkAllowed(t, denied(`env -u $X rm x`, `sudo -u $U rm x`, `bash -o $E -c 'rm x'`, `sudo -u $U bash -o $E -c 'rm x'`))
+	// An option that misses its argument at the end of the words is no uncertainty.
+	checkAllowed(t, []allowedCase{
+		{"wrapper option without its argument", `sudo -u`, nil, rm, bashrule.Ask, "sudo -u"},
+		{"shell option without its argument", `bash -o`, nil, rm, bashrule.Ask, "bash -o"},
+		{"shell long option without its argument", `bash --rcfile`, nil, rm, bashrule.Ask, "bash --rcfile"},
+	})
+}
+
+// denied builds cases for commands that a deny rule "rm *" must deny, even beside an allow-all pattern.
+func denied(cmds ...string) []allowedCase {
+	var out []allowedCase
+	for _, cmd := range cmds {
+		out = append(out, allowedCase{cmd, cmd, nil, []string{"rm *"}, bashrule.Deny, "rm *"},
+			allowedCase{cmd + " beside allow-all", cmd, []string{"*"}, []string{"rm *"}, bashrule.Deny, "rm *"})
+	}
+	return out
+}
+
+func TestAllowed_EnvAssignmentAnyName(t *testing.T) {
+	// MUT-1-A: env and sudo take every word with "=" before the command as an assignment, whatever its name.
+	checkAllowed(t, denied(`env 0X=1 rm x`, `env A-B=1 rm x`, `env =x rm x`, `env 'A B=1' rm x`, `env X=1 Y.Z=2 rm x`,
+		`sudo 0X=1 rm x`, `sudo A-B=1 rm x`, `env -i 9=1 rm x`))
+	// A shell-level prefix stays strict: bash runs a command named 0X=1, which is not rm.
+	checkAllowed(t, []allowedCase{
+		{"shell prefix with a bad name", `0X=1 rm x`, nil, []string{"rm *"}, bashrule.Ask, "0X=1 rm x"},
+	})
+}
+
+func TestAllowed_EnvLoneDash(t *testing.T) {
+	// MUT-1-B: a lone "-" is env's -i, not the command.
+	checkAllowed(t, denied(`env - rm x`, `env - PATH=/bin rm x`, `env -i - rm x`, `sudo env - rm x`))
+}
+
+func TestAllowed_ShellScriptBehindOptions(t *testing.T) {
+	// MUT-1-C: the -c script is found behind long options, options with an argument, and -c anywhere before the first operand.
+	checkAllowed(t, denied(`bash --norc -c 'rm x'`, `bash --noprofile --norc -c 'rm x'`, `bash --login -c 'rm x'`,
+		`bash --posix -c 'rm x'`, `bash -o pipefail -c 'rm x'`, `bash +o posix -c 'rm x'`, `bash -O extglob -c 'rm x'`,
+		`bash +O extglob -c 'rm x'`, `bash --rcfile f -c 'rm x'`, `bash --init-file f -c 'rm x'`, `bash -c -e 'rm x'`,
+		`bash -ec -o pipefail 'rm x'`, `bash -eo pipefail -c 'rm x'`, `sh -c -- 'rm x'`, `zsh --emulate sh -c 'rm x'`,
+		`bash --verbose=1 -c 'rm x'`))
+	rm := []string{"rm *"}
+	checkAllowed(t, []allowedCase{
+		{"unknown long option", `bash --frobnicate x -c 'rm x'`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"unknown long option before -c", `bash --frobnicate -c 'rm x'`, nil, rm, bashrule.Unproven, unprovenReason},
+		{"script file before -c", `bash script.sh -c 'rm x'`, nil, rm, bashrule.Ask, "bash script.sh -c 'rm x'"},
+		{"script file after an option argument", `bash -o posix script.sh`, nil, rm, bashrule.Ask, "bash -o posix script.sh"},
+		{"-c with only options", `bash -c -e`, nil, rm, bashrule.Ask, "bash -c -e"},
+		{"harmless script behind options", `bash --norc -o pipefail -c 'ls'`, nil, rm, bashrule.Ask, "bash --norc -o pipefail -c 'ls'"},
+	})
+}
+
+func TestAllowed_WrapperOptionArguments(t *testing.T) {
+	// MUT-1-D: wrapper options take their argument as getopt does: separate, attached, or at the end of a cluster.
+	checkAllowed(t, denied(
+		// Already right before MUT-1.
+		`env -u X rm x`, `env --unset=X rm x`, `env -C /tmp rm x`, `env --chdir=/tmp rm x`, `sudo -u root rm x`,
+		`sudo -g wheel rm x`, `sudo -D /tmp rm x`, `nice -n 5 rm x`, `timeout -s KILL 5 rm x`, `stdbuf -o0 rm x`,
+		`doas -u root rm x`, `env -uX rm x`, `sudo -uroot rm x`, `nice -n5 rm x`, `timeout -sKILL 5 rm x`,
+		// A cluster whose last option takes the next word.
+		`sudo -nu root rm x`, `env -iu X rm x`, `xargs -tn 1 rm`, `timeout -vs KILL 5 rm x`,
+		// Options missing from the lists.
+		`sudo -R / rm x`, `sudo --chroot / rm x`, `sudo -c cls rm x`, `doas -a style rm x`, `stdbuf --output L rm x`,
+		`xargs --process-slot-var V rm x`, `env -a name rm x`, `env --argv0 name rm x`, `command time -o out rm x`,
+		`/usr/bin/time -f %e rm x`,
+		// Optional arguments, which are only ever attached.
+		`xargs --replace rm {}`, `xargs --eof rm x`, `xargs --max-lines rm x`, `nsenter -r rm x`, `nsenter -w rm x`,
+	))
+	checkAllowed(t, []allowedCase{
+		{"env -S in a cluster", `env -iS 'rm x'`, nil, []string{"rm *"}, bashrule.Unproven, unprovenReason},
+		{"S as the argument of -u", `env -uS rm x`, nil, []string{"rm *"}, bashrule.Deny, "rm *"},
+		{"lone dash is a command outside env", `nice - rm x`, nil, []string{"rm *"}, bashrule.Ask, "nice - rm x"},
+	})
+}

@@ -136,7 +136,9 @@ func (d *denial) check(ws []word, depth int) {
 		}
 		switch name {
 		case "sh", "bash", "zsh", "dash":
-			if script, ok, found := shellScript(ws[1:]); found {
+			script, ok, found, uncertain := shellScript(ws[1:])
+			d.unproven = d.unproven || uncertain
+			if found {
 				d.script(script, ok, depth)
 			}
 			return
@@ -155,7 +157,7 @@ func (d *denial) check(ws []word, depth int) {
 			d.script(strings.Join(text, " "), true, depth)
 			return
 		}
-		rest, ok, wrapper := unwrap(name, ws[1:])
+		rest, ok, uncertain, wrapper := unwrap(name, ws[1:])
 		if !wrapper {
 			return
 		}
@@ -163,6 +165,7 @@ func (d *denial) check(ws []word, depth int) {
 			d.unproven = true
 			return
 		}
+		d.unproven = d.unproven || uncertain
 		ws = rest
 	}
 	d.unproven = true
@@ -213,52 +216,82 @@ func (d *denial) script(text string, ok bool, depth int) {
 	})
 }
 
-// shellScript finds the script of a shell's -c option among its arguments: the word after the
-// first option cluster that holds c. found is false without one; ok is false when the script is
-// not literal.
-func shellScript(args []word) (script string, ok, found bool) {
-	for i, w := range args {
-		if !w.literal {
-			return "", false, true
+// shellScript finds the script of a shell's -c option: the first operand after the options, when an
+// option cluster before it holds c. -o and -O (or +o, +O) take the next word, as --rcfile, --init-file
+// and --emulate do, and "--" or "-" ends the options. found is false without -c or without an operand;
+// ok is false when the script is not literal, or a word before it is not literal or is a long option
+// that may take an argument (M3-C2-3, MUT-1-C). uncertain is true when an option argument it steps
+// over is not literal: it may split into more words, so the script was found by reading it as one
+// (MUT-1-E).
+func shellScript(args []word) (script string, ok, found, uncertain bool) {
+	c, i := false, 0
+	skipArg := func() {
+		i++
+		uncertain = uncertain || (i < len(args) && !args[i].literal)
+	}
+	for ; i < len(args); i++ {
+		if !args[i].literal {
+			return "", false, true, uncertain
 		}
-		t := w.text
-		if len(t) < 2 || (t[0] != '-' && t[0] != '+') || strings.HasPrefix(t, "--") {
-			return "", false, false // the first operand: a script file, not -c
+		t := args[i].text
+		if t == "--" || t == "-" {
+			i++
+			break
 		}
-		if strings.ContainsRune(t[1:], 'c') {
-			if i+1 >= len(args) {
-				return "", false, false
+		if strings.HasPrefix(t, "--") {
+			switch {
+			case strings.Contains(t, "="), slices.Contains([]string{"--debug", "--debugger", "--dump-po-strings",
+				"--dump-strings", "--help", "--login", "--noediting", "--noprofile", "--norc", "--posix",
+				"--pretty-print", "--restricted", "--verbose", "--version", "--norcs", "--no-rcs"}, t):
+			case t == "--rcfile" || t == "--init-file" || t == "--emulate":
+				skipArg()
+			default:
+				return "", false, true, uncertain
 			}
-			return args[i+1].text, args[i+1].literal, true
+			continue
+		}
+		if len(t) < 2 || (t[0] != '-' && t[0] != '+') {
+			break // the first operand
+		}
+		c = c || strings.ContainsRune(t[1:], 'c')
+		for range strings.Count(t[1:], "o") + strings.Count(t[1:], "O") {
+			skipArg()
 		}
 	}
-	return "", false, false
+	if !c || i >= len(args) {
+		return "", false, false, uncertain
+	}
+	return args[i].text, args[i].literal, true, uncertain
 }
 
-// wrapperArgs lists, for each wrapper command, its options that take a separate argument, and how
+// wrapperArgs lists, for each wrapper command, its options that take a required argument, and how
 // many operands come before the wrapped command (timeout's duration, taskset's mask, chroot's root).
+// An option whose argument is optional (xargs --replace, nsenter -r) never takes the next word.
 func wrapperArgs(name string) (withArg []string, skip int, ok bool) {
 	switch name {
-	case "command", "builtin", "nohup", "time", "setsid", "busybox":
+	case "command", "builtin", "nohup", "setsid", "busybox":
 		return nil, 0, true
+	case "time":
+		return []string{"-o", "-f", "--output", "--format"}, 0, true
 	case "exec":
 		return []string{"-a"}, 0, true
 	case "env":
-		return []string{"-u", "-C", "-P", "--unset", "--chdir"}, 0, true
+		return []string{"-u", "-C", "-P", "-a", "--unset", "--chdir", "--argv0"}, 0, true
 	case "nice":
 		return []string{"-n", "--adjustment"}, 0, true
 	case "timeout":
 		return []string{"-s", "-k", "--signal", "--kill-after"}, 1, true
 	case "sudo":
-		return []string{"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "--user", "--group", "--host",
-			"--prompt", "--close-from", "--chdir", "--role", "--type", "--other-user", "--command-timeout"}, 0, true
+		return []string{"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "-R", "-c", "-a", "--user", "--group",
+			"--host", "--prompt", "--close-from", "--chdir", "--role", "--type", "--other-user", "--command-timeout",
+			"--chroot", "--login-class", "--auth-type"}, 0, true
 	case "doas":
-		return []string{"-u", "-C"}, 0, true
+		return []string{"-u", "-C", "-a"}, 0, true
 	case "xargs":
 		return []string{"-I", "-L", "-n", "-P", "-s", "-d", "-E", "-a", "--max-args", "--max-procs",
-			"--max-chars", "--delimiter", "--arg-file", "--replace", "--max-lines", "--eof"}, 0, true
+			"--max-chars", "--delimiter", "--arg-file", "--process-slot-var"}, 0, true
 	case "stdbuf":
-		return []string{"-i", "-o", "-e"}, 0, true
+		return []string{"-i", "-o", "-e", "--input", "--output", "--error"}, 0, true
 	case "ionice":
 		return []string{"-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"}, 0, true
 	case "taskset":
@@ -266,53 +299,60 @@ func wrapperArgs(name string) (withArg []string, skip int, ok bool) {
 	case "chroot":
 		return []string{"--userspec", "--groups"}, 1, true
 	case "nsenter":
-		return []string{"-t", "-S", "-G", "-r", "-w", "--target", "--setuid", "--setgid"}, 0, true
+		return []string{"-t", "-S", "-G", "--target", "--setuid", "--setgid"}, 0, true
 	}
 	return nil, 0, false
 }
 
 // unwrap takes the wrapper command name's options, assignments (env, sudo) and leading operands
-// (wrapperArgs) off args and returns the wrapped command's words. wrapper is false when name is not a
-// wrapper; ok is false when a word it must read is not literal, or env -S splits a string.
-func unwrap(name string, args []word) (rest []word, ok, wrapper bool) {
+// (wrapperArgs) off args and returns the wrapped command's words. Short options cluster as with
+// getopt. env and sudo take every word with "=" before the command as an assignment, whatever its
+// name, and env's lone "-" is -i (MUT-1-A, MUT-1-B). wrapper is false when name is not a wrapper; ok
+// is false when a word it must read is not literal, or env -S splits a string. uncertain is true
+// when an option argument it steps over is not literal: it may split into more words, so rest was
+// found by reading it as one (MUT-1-E).
+func unwrap(name string, args []word) (rest []word, ok, uncertain, wrapper bool) {
 	withArg, skip, wrapper := wrapperArgs(name)
 	if !wrapper {
-		return nil, false, false
+		return nil, false, false, false
 	}
 	for i := 0; i < len(args); i++ {
 		w := args[i]
 		if !w.literal {
-			return nil, false, true
+			return nil, false, uncertain, true
 		}
 		t := w.text
+		takesNext := false
 		switch {
 		case t == "--":
-			return args[i+1:], true, true
-		case name == "env" && (t == "-S" || strings.HasPrefix(t, "--split-string")):
-			return nil, false, true
+			return args[i+1:], true, uncertain, true
+		case name == "env" && strings.HasPrefix(t, "--split-string"):
+			return nil, false, uncertain, true
+		case strings.HasPrefix(t, "--"):
+			takesNext = slices.Contains(withArg, t)
 		case len(t) > 1 && t[0] == '-':
-			if slices.Contains(withArg, t) {
-				i++
+			for j := 1; j < len(t); j++ {
+				if name == "env" && t[j] == 'S' {
+					return nil, false, uncertain, true
+				}
+				if slices.Contains(withArg, "-"+t[j:j+1]) {
+					takesNext = j == len(t)-1 // the argument is the next word, or the rest of this one
+					break
+				}
 			}
-		case (name == "env" || name == "sudo") && assignment(t):
+		case name == "env" && t == "-":
+		case (name == "env" || name == "sudo") && strings.Contains(t, "="):
 		case skip > 0:
 			skip--
 		default:
-			return args[i:], true, true
+			return args[i:], true, uncertain, true
+		}
+		if takesNext {
+			i++
+			uncertain = uncertain || (i < len(args) && !args[i].literal)
 		}
 	}
-	return nil, true, true
-}
-
-// assignment reports whether t is NAME=value.
-func assignment(t string) bool {
-	name, _, ok := strings.Cut(t, "=")
-	if !ok || name == "" || (name[0] >= '0' && name[0] <= '9') {
-		return false
-	}
-	return !strings.ContainsFunc(name, func(r rune) bool {
-		return r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
-	})
+	return nil, true, uncertain, true
 }
 
 // word is a command word: its value as bash passes it, and whether it has no expansion.

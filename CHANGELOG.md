@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security
+- `permission/bashrule`: Bash deny patterns now hold against `env` and `sudo` assignments with any name (`env 0X=1 rm x`), `env -`, shell options around `-c` (`bash --norc -c`, `bash -o pipefail -c`, `bash -c -x`), clustered wrapper options (`sudo -nu root`, `timeout -vs KILL`), wrapper options missing from the lists (`sudo --chroot`, `env --argv0`) and options whose optional argument swallowed the command (`xargs --replace rm`). An unquoted expansion as an option argument now makes the verdict Unproven (ask, or deny where the mode cannot ask) unless the command still matches a deny pattern. `WritePaths` reads `sh`, `bash`, `zsh` and `dash -c` scripts (A-R67).
+
 ## v0.3.0 — 2026-12-02
 
 The M3 scope (a Claude-Code-class coding harness, BLUEPRINT §1) is complete.

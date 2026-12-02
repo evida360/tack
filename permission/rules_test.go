@@ -66,6 +66,50 @@ func TestParseRule(t *testing.T) {
 	}
 }
 
+func TestParseRule_ToolNameCharacters(t *testing.T) {
+	// MUT-1: a tool name is ASCII letters, digits, "_" and "-", bounds included, and nothing else.
+	for _, name := range []string{"a", "z", "A", "Z", "_", "-", "t0", "t9", "Tool_09-azAZ", "mcp__srv-1__tool_9"} {
+		if got, err := permission.ParseRule(name + "(x)"); err != nil || got != (permission.Rule{Tool: name, Specifier: "x"}) {
+			t.Errorf("ParseRule(%q) = %+v, %v; want tool %q", name+"(x)", got, err, name)
+		}
+	}
+	for _, name := range []string{"a/", "a:", "a@", "a[", "a`", "a{", "a.", "a ", "é"} {
+		if got, err := permission.ParseRule(name); err == nil {
+			t.Errorf("ParseRule(%q) = %+v, want an error", name, got)
+		}
+	}
+}
+
+func TestChecker_PathCaseSensitive(t *testing.T) {
+	// MUT-1: where the file system is case-sensitive (not darwin or windows), path rules keep case.
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("case-insensitive file system")
+	}
+	c := permission.NewChecker(rules(t, nil, nil, []string{"Read(./secrets/**)"}), "/work")
+	if d := decide(t, c, permission.ModeDefault, "Read", true, `{"file_path":"./SECRETS/x"}`); d.Behavior != permission.Allow {
+		t.Errorf("Read ./SECRETS/x = %+v, want allow", d)
+	}
+	if d := decide(t, c, permission.ModeDefault, "Read", true, `{"file_path":"./secrets/x"}`); d.Behavior != permission.Deny {
+		t.Errorf("Read ./secrets/x = %+v, want deny", d)
+	}
+	hide := permission.HiddenPaths(rules(t, nil, nil, []string{"Read(./secrets/**)"}), "/work")
+	if hide("/work/SECRETS/x") || !hide("/work/secrets/x") {
+		t.Error("HiddenPaths ignores case on a case-sensitive file system")
+	}
+}
+
+func TestChecker_NonLiteralOptionArgumentAsks(t *testing.T) {
+	// MUT-1-E: a wrapper option argument that is not literal makes the write targets uncertain, so AutoAllowBash asks.
+	c := autoBash(t, "/work")
+	if d := bashIn(t, c, permission.ModeDefault, `sudo -u root tee ./f`); d.Behavior != permission.Allow {
+		t.Errorf("sudo -u root tee ./f = %+v, want allow", d)
+	}
+	want := permission.Decision{Behavior: permission.Ask, Reason: "the command writes outside the workspace"}
+	if d := bashIn(t, c, permission.ModeDefault, `sudo -u $U tee ./f`); !cmp.Equal(want, d) {
+		t.Errorf("sudo -u $U tee ./f = %+v, want %+v", d, want)
+	}
+}
+
 func TestChecker_PathRules(t *testing.T) {
 	// E09-S02 AC-2
 	home := t.TempDir()
