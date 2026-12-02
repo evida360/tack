@@ -83,12 +83,18 @@ func (e *Engine) newRun(ctx context.Context, req core.RunRequest, emit core.Emit
 		cancel()
 		runCtx, cancel = context.WithTimeout(ctx, budget.MaxDuration)
 	}
-	return &run{
+	r := &run{
 		e: e, cfg: e.cfg, req: req, parent: ctx, ctx: runCtx, cancel: cancel,
 		start: e.cfg.Now(), id: id, budget: budget, provider: e.cfg.Provider,
 		perTool: map[string]int{}, submitRetries: e.cfg.OutputRetries,
 		em: newEmitter(emit, id, e.cfg.Now),
 	}
+	// The run's copy of the config carries the request's system prompt, so the request, the binding
+	// and the session's segment_start all use it, and a changed one compacts as system_changed (A-55).
+	if req.System != "" {
+		r.cfg.System = req.System
+	}
+	return r
 }
 
 // Run executes one run as specified in BLUEPRINT §12.5.1.

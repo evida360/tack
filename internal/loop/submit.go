@@ -2,6 +2,7 @@ package loop
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 
@@ -10,7 +11,8 @@ import (
 	"github.com/evida360/tack/tool"
 )
 
-// submitTool returns the structured-output tool when the request has an OutputSchema. It carries
+// submitTool returns the structured-output tool when the request has an OutputSchema. Its
+// description is Config.SubmitToolDescription, or CP-SCR10-11 when that is empty (A-55). It carries
 // the request's schema, which the tool set compiles; the loop answers its calls itself
 // (handleSubmit), so its function never runs.
 func (r *run) submitTool() (tool.Tool, bool) {
@@ -18,7 +20,7 @@ func (r *run) submitTool() (tool.Tool, bool) {
 		return nil, false
 	}
 	t, err := tool.NewRaw(tool.Spec{
-		Name: r.cfg.SubmitToolName, Description: TextSubmitDesc, InputSchema: r.req.OutputSchema,
+		Name: r.cfg.SubmitToolName, Description: cmp.Or(r.cfg.SubmitToolDescription, TextSubmitDesc), InputSchema: r.req.OutputSchema,
 	}, func(context.Context, tool.Call) (tool.Result, error) {
 		return tool.Result{}, fmt.Errorf("tool %s is handled by the loop", r.cfg.SubmitToolName)
 	})
