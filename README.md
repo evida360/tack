@@ -1,5 +1,7 @@
 # TACK
 
+<img align="right" width="180" src="docs/assets/tack-gopher.svg" alt="The tack gopher: a Go gopher holding a giant red pushpin that it has tacked into the ground">
+
 TACK is a Go library that gives a Go service a Claude-Code-class agent harness: a loop that calls a model, runs its tools in parallel, keeps a session, compacts long conversations and reports what it cost. It works with any Anthropic- or OpenAI-compatible model: direct, through OpenRouter or a gateway, or self-hosted (llama.cpp, vLLM, Ollama). It is not a wrapper around one vendor's SDK. It also ships the `tack` command-line tool.
 
 The Go module is `github.com/evida360/tack`; packages and the command are written in lowercase.
@@ -206,3 +208,6 @@ The second command spends money on a live provider; `eval-out/report.md` has the
 - docs/DECISIONS.md: why things are the way they are
 - docs/owner/README.md: the owner's guide
 - AGENTS.md and CLAUDE.md: instructions for coding agents
+
+## Artwork
+The tack gopher in docs/assets (an SVG, and a 512 × 512 PNG for avatars) is based on the Go gopher by Renée French, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
