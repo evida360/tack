@@ -1,6 +1,7 @@
 package openaichat
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -36,6 +37,44 @@ func (e wireError) classifyText() string {
 		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// maxUpstreamRunes caps the upstream reason added to a wrapped error's message (DR-28).
+const maxUpstreamRunes = 500
+
+// upstreamText returns the reason in OpenRouter's metadata.raw: raw's error.message, or its message
+// (Bedrock), when raw is, or holds as a string, JSON with one; otherwise raw's text. It is "" without
+// raw.
+func upstreamText(raw json.RawMessage) string {
+	text := string(raw)
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		text = s
+	}
+	var inner struct {
+		Message string `json:"message"`
+		Error   struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(text), &inner) == nil {
+		if m := cmp.Or(inner.Error.Message, inner.Message); m != "" {
+			return m
+		}
+	}
+	return strings.TrimSpace(text)
+}
+
+// wrapped returns msg followed by ": " and e's upstream reason, redacted and cut to
+// maxUpstreamRunes, or msg alone when e has none or msg already holds it (DR-28, EC-SEC-01). The key
+// is redacted before the cut, so no part of it survives.
+func (p *Provider) wrapped(e wireError, msg string) string {
+	reason := upstreamText(e.Metadata.Raw)
+	inner := []rune(p.redact(reason))
+	if len(inner) == 0 || strings.Contains(msg, reason) {
+		return msg
+	}
+	return msg + ": " + string(inner[:min(len(inner), maxUpstreamRunes)])
 }
 
 // numericCode returns the error's code when it is a JSON number.
@@ -113,7 +152,7 @@ func (p *Provider) newError(code llm.ErrorCode, status int, msg string, partial 
 
 // bodyError maps the error object found in a response body or stream chunk. A numeric code is
 // treated as an HTTP status; any other code is a server error, unless the error names an
-// overlong prompt.
+// overlong prompt. The message carries the upstream reason of a wrapped error (A-55).
 func (p *Provider) bodyError(e wireError, partial bool) *llm.Error {
 	msg := e.Message
 	if msg == "" {
@@ -124,12 +163,12 @@ func (p *Provider) bodyError(e wireError, partial bool) *llm.Error {
 		if p.schemaError(n, msg) {
 			code = llm.ErrInvalidRequest
 		}
-		return p.newError(code, n, msg, partial, nil)
+		return p.newError(code, n, p.wrapped(e, msg), partial, nil)
 	}
 	if contextTooLong(e.classifyText()) {
-		return p.newError(llm.ErrContextTooLong, 0, msg, partial, nil)
+		return p.newError(llm.ErrContextTooLong, 0, p.wrapped(e, msg), partial, nil)
 	}
-	return p.newError(llm.ErrServer, 0, msg, partial, nil)
+	return p.newError(llm.ErrServer, 0, p.wrapped(e, msg), partial, nil)
 }
 
 // statusError maps a non-2xx response. body is the (truncated) response body.
@@ -148,7 +187,7 @@ func (p *Provider) statusError(resp *http.Response, body []byte) *llm.Error {
 	if p.schemaError(resp.StatusCode, msg) {
 		code = llm.ErrInvalidRequest
 	}
-	e := p.newError(code, resp.StatusCode, msg, false, nil)
+	e := p.newError(code, resp.StatusCode, p.wrapped(parsed.Error, msg), false, nil)
 	e.RetryAfter = retryAfter(resp.Header, p.cfg.Now())
 	return e
 }

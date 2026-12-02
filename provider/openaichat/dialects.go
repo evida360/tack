@@ -10,10 +10,16 @@ import (
 	"github.com/evida360/tack/llm"
 )
 
-// applyDialect sets the effort, routing and other dialect fields of w (BLUEPRINT E02-S04).
+// applyDialect sets the effort, routing and other dialect fields of w (BLUEPRINT E02-S04). On
+// OpenRouter the provider field is the requested model's RoutingByModel entry, else Routing (A-55).
 func (p *Provider) applyDialect(w *wireRequest, req llm.Request, caps llm.Capabilities) {
 	p.applyEffort(w, req, caps)
-	if p.cfg.Dialect == DialectOpenRouter && len(p.cfg.Routing) > 0 {
+	if p.cfg.Dialect != DialectOpenRouter {
+		return
+	}
+	if routing, ok := p.cfg.RoutingByModel[req.Model]; ok {
+		w.Provider = routing
+	} else if len(p.cfg.Routing) > 0 {
 		w.Provider = p.cfg.Routing
 	}
 }

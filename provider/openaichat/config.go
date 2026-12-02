@@ -40,7 +40,10 @@ type Config struct {
 	Headers    map[string]string // extra headers, e.g. "HTTP-Referer" and "X-Title" for OpenRouter
 	Profiles   *models.Registry  // nil: models.Default()
 	Routing    json.RawMessage   // OpenRouter "provider" preferences object, sent unchanged
-	Now        func() time.Time  // nil: clock.Real (used for Retry-After dates)
+	// RoutingByModel holds an OpenRouter "provider" object per requested model, sent instead of
+	// Routing for that model. Each value must be a JSON object (A-55).
+	RoutingByModel map[string]json.RawMessage
+	Now            func() time.Time // nil: clock.Real (used for Retry-After dates)
 }
 
 // Provider talks to one OpenAI-compatible endpoint.
@@ -59,6 +62,12 @@ func New(cfg Config) (*Provider, error) {
 	case DialectGeneric, DialectOpenRouter, DialectVLLM, DialectLlamaCpp, DialectOllama:
 	default:
 		return nil, fmt.Errorf("%s: unknown dialect %q", kind, string(cfg.Dialect))
+	}
+	for model, routing := range cfg.RoutingByModel {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(routing, &obj) != nil || obj == nil {
+			return nil, fmt.Errorf("%s: RoutingByModel[%q] is not a JSON object", kind, model)
+		}
 	}
 	if cfg.Name == "" {
 		cfg.Name = kind

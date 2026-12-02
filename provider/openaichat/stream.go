@@ -63,6 +63,7 @@ type toolAcc struct {
 // assembler folds streamed chunks into one llm.Response and emits stream events on the way.
 type assembler struct {
 	provider, model string
+	requested       string // the request's model, which labels reasoning and provider data (A-55)
 	requestID       string
 	reasoning, text strings.Builder
 	tools           []*toolAcc       // in start order
@@ -75,7 +76,7 @@ type assembler struct {
 }
 
 func newAssembler(provider, model string) *assembler {
-	return &assembler{provider: provider, model: model, open: map[int]*toolAcc{}}
+	return &assembler{provider: provider, model: model, requested: model, open: map[int]*toolAcc{}}
 }
 
 // add decodes one chunk and emits its events. Text and reasoning deltas have Index 0; the
@@ -151,12 +152,14 @@ func (a *assembler) addToolCall(tc chunkToolCall, onEvent func(llm.StreamEvent))
 }
 
 // response returns the assembled message: reasoning first, then text, then tool uses in start order.
+// The reasoning and url_citation blocks are labelled with the requested model, which replay
+// compares, and Response.Model is the model the chunks reported.
 // Tool input is the argument text as streamed ("{}" when empty); the loop validates it (EC-INT-03).
 func (a *assembler) response() (llm.Response, error) {
 	var blocks []llm.Block
 	if opaque := a.details.opaque(); a.reasoning.Len() > 0 || opaque != nil {
 		blocks = append(blocks, llm.Block{Kind: llm.KindReasoning, Reasoning: &llm.Reasoning{
-			Provider: a.provider, Model: a.model, Binding: a.binding, Text: a.reasoning.String(), Opaque: opaque,
+			Provider: a.provider, Model: a.requested, Binding: a.binding, Text: a.reasoning.String(), Opaque: opaque,
 		}})
 	}
 	if a.text.Len() > 0 {
@@ -173,7 +176,7 @@ func (a *assembler) response() (llm.Response, error) {
 	}
 	for _, raw := range a.citations {
 		blocks = append(blocks, llm.Block{Kind: llm.KindProviderData, ProviderData: &llm.ProviderData{
-			Provider: a.provider, Model: a.model, Binding: a.binding, Type: "url_citation", Raw: raw,
+			Provider: a.provider, Model: a.requested, Binding: a.binding, Type: "url_citation", Raw: raw,
 		}})
 	}
 	resp := llm.Response{
