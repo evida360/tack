@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## v0.4.0 — 2026-12-03
+
+A minor release: host integration gaps from evida-core (A-55). Model-call hooks now see every provider call, the Retry-After wait can be capped, and the run can set its system prompt and submit description per run.
+
+### Added
+- `core.RetryPolicy.MaxRetryAfter`: a server's Retry-After above the cap takes the next `OnUnavailable` fallback, or fails at once with the provider error's code; 0 means no cap.
+- `core.Config.SubmitToolDescription` replaces the submit tool's description; "" keeps the default.
+- `core.RunRequest.System` overrides `Config.System` for one run; with a store, a changed prompt compacts the segment as `system_changed`.
+- `hook.Input.ErrorCode` (the code of a failed model call) and `hook.Output.Cause` (kept as the run failure's `Err`).
+- `openaichat.Config.RoutingByModel` and `anthropicmsg` `Routing` and `RoutingByModel`: OpenRouter provider routing per model.
+- A negative `Config.MaxToolResultChars` means no truncation.
+
+### Changed
+- The model-call hooks wrap every provider call: `pre_model_call` and `post_model_call` run for each attempt, retry, fallback, refusal redo and compaction summary call. A `post_model_call` block fails the run after the call's usage is counted.
+- The compaction summary call runs the model-call hooks and emits `model_call`. `Engine.Compact` runs them too.
+- `schema.RelaxRefCycles` relaxes every reference that reaches a loop, including the root `required` and `minItems` of arrays whose items reach a loop. Profiles with `NoSchemaRefCycles` change their binding hash, so a session stored before this release drops its reasoning blocks once on resume.
+- Validation problems name the array item (0-based) and the property path. At most 10 failing items are listed per call. Nested `$ref` properties list every problem.
+- Upstream error text from OpenRouter (`metadata.raw`) is read into `llm.Error.Message`, redacted and at most 500 runes (DR-28).
+
+### Fixed
+- `Compaction.Disabled` is honoured on `context_too_long`: the run fails `agent_context_overflow` without a resend.
+- A `PreCompact` block on `context_too_long` fails the run without a resend.
+- Usage of a refused call is counted before the fallback or `agent_refused`.
+- Hooks see the model that answered, including a fallback.
+- Reasoning and `url_citation` blocks are labelled with the requested model.
+- The `post_model_call` hook doc comment says that a block fails the run.
+
 ## v0.3.3 — 2026-12-02
 
 A fix release: the Bash permission checks read command runners, more shells, shells that read stdin and builtins that run text as code.

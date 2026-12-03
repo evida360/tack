@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **v0.4.0 in preparation (2026-12-02, coordinator draft, not committed).** Epic E30 "Host integration gaps" (A-55, stories S01–S08) and CCR-04, CCR-05 are drafted on branch `coord/e30-plan` (worktree `tack-e30-coord`). Nothing is committed or pushed. DR-27 and DR-28 are proposed. Open: V-23 and V-24. The Validate change for negative `MaxToolResultChars` is folded into CCR-04. The story bodies for S01–S08 and the Retry-After failure code are settled (A-55).
+- **v0.4.0 release (2026-12-03; release draft on branch `coord/v0.4.0`, not committed or tagged).** Epic E30 (A-55) is on `main`: the contract changes CCR-04 (da6b095) and CCR-05 (0bbe0d5), the plan 8300e27 and the eight story commits c6109dd…b479f69. V-24 is DONE; V-23 is PARTIAL. The release commit, the `v0.4.0` tag and the push wait for the owner's approval.
 - **v0.1.0, v0.2.0, v0.3.0, v0.3.1, v0.3.2 and v0.3.3 are tagged and pushed (2026-12-02); `main` holds the whole product.** v0.1.0 (5503dbd) is M1 (E00-E08), v0.2.0 (40dece5) is M2 (E09-E13), v0.3.0 (e17c7ae) is M3 (E14-E16) with its fix epics E17-E29, and v0.3.1, v0.3.2 and v0.3.3 are the fix releases for the Bash checks (A-R67, A-R68, A-R69). The merged branches `m2` and `m3` are not kept (owner, 2026-12-02): the tags v0.2.0 and v0.3.0 mark their tips. The review's amendments are A-R01...A-R69 in BLUEPRINT §18.6, mirrored in the amendments table below.
 - **M3 is complete:** every story of E14-E29 is DONE; demos e14...e18 are green (2026-11-29/30) and E19-E29 are checked by `make check` and the live reruns. Live coding benchmark, M-3.3 (2026-11-30, `testdata/eval/coding`): Claude Sonnet 5.5 8/8 = 100% ($0.3361, median 4 turns), Gemini 3.8 Flash 7/8 = 87.5% ($0.3951); the three live runs of that day cost about $2.30. Gate after E29: full race suite (`-shuffle=on`) and coverage 90.3% green on the helper VM, fmt, lint and tidy green on the Mac.
 - **The reviews of `main`, `m2` and `m3` are done:** the reports are `docs/review/main.md`, `docs/review/m2.md` and `docs/review/m3.md`. The m2 findings that `m3` rewrote (A-2, A-4, A-5, A-6, A-7, A-8, A-10, B-4, B-5, B-8, B-9, B-11) are fixed in v0.3.0.
@@ -33,6 +33,12 @@
 - Notes for E03-S02/S05: store `Opaque` as the accumulated block's `RawJSON()`; the SDK escapes `<`, `>` and `&` in JSON. Note for E03-S04: OmitBetas needs `option.WithHeaderDel` in `config.go` and server tools must be appended in `request.go`; neither file is in E03-S04's owned paths (like A-13) — extend them before it starts. `ParallelToolCalls` is not mapped; `Request.Extra` belongs in `Stream` (E03-S02).
 - Notes for later: `hook/hook.go` `Output.Decision` comment should say a PreCompact Block skips compaction (comment-only, contract file; not yet applied). FF-17 assumes one segment per run; with compaction, check append-only per segment.
 - E04-S07 DONE. Notes for E04-S08 / E06-S05: `replayRequest` applies `llm.ReplayFilter` after a fallback or compaction because `request()` does not yet (E04-S08 adds it; applying it twice is harmless); `compactNow` plugs into `call(req, compact)` unchanged; fallbacks are taken in config order without going back; the EC-TIME-02 deadline check uses `clock.Real()` because the run deadline comes from `context.WithTimeout`.
+
+### E30 notes carried forward
+- Subagents do not inherit `RunRequest.System`: `subagent/spawn.go` takes the child's system prompt from its definition only.
+- A `PreCompact` block on a `context_too_long` answer fails the run with `agent_context_overflow`; there is no resend (`internal/loop/call.go`, `compact.go`).
+- E30-S02: a failed call's `post_model_call` is skipped when the run context is cancelled; an answered call's runs even after the run has ended.
+- E30-S07 AC-3 is dropped: `updates` stays parked until V-23 passes in full.
 
 ### m2 notes carried forward
 - Path rules with `~/` call `os.UserHomeDir`, which reads HOME inside the library (E09-S02).
@@ -95,7 +101,7 @@
 | E27 | Non-UTF-8 pages in web_fetch (A-52) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
 | E28 | Parallel tool calls on the Anthropic wire (A-53) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
 | E29 | web_fetch extractor (A-54) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
-| E30 | Host integration gaps (A-55) | v0.4.0 | NOT STARTED | — (no demo owner named) | Drafted, not ready: see BLUEPRINT E30 header |
+| E30 | Host integration gaps (A-55) | v0.4.0 | DONE | — (no demo owner named) | Eight stories on `main`, c6109dd…b479f69 |
 
 ## Story status
 One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from the handoff) go under the epic heading below when a story is DONE.
@@ -203,14 +209,14 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E27-S01 | web_fetch decodes the declared charset | medium | E12-S01 | DONE | docs/handoffs/E27-S01.md |
 | E28-S01 | Anthropic maps ParallelToolCalls false to disable_parallel_tool_use | medium | E03-S02 | DONE | docs/handoffs/E28-S01.md |
 | E29-S01 | `WithExtractor` and an optional `prompt` input | medium | E12-S01 | DONE | docs/handoffs/E29-S01.md |
-| E30-S01 | Context-too-long honours Compaction.Disabled and a PreCompact block; Retry-After cap | strong | CCR-04, CCR-05 | NOT STARTED | — |
-| E30-S02 | Model-call hooks wrap every provider call; Cause and ErrorCode | strong | E30-S01, CCR-05 | NOT STARTED | — |
-| E30-S03 | RunRequest.System, SubmitToolDescription, negative MaxToolResultChars | medium | CCR-04 | NOT STARTED | — |
-| E30-S04 | Schema: RelaxRefCycles reaches loops | medium | — | NOT STARTED | — |
-| E30-S05 | Validation problems name array index and path | strong | — | NOT STARTED | — |
-| E30-S06 | openaichat: RoutingByModel, reasoning label, wrapped error text | medium | — | NOT STARTED | — |
-| E30-S07 | anthropicmsg: wrapped error text, routing, thinking display | medium | V-23, V-24 | NOT STARTED | — |
-| E30-S08 | Examples use Cause and Input.Model/ErrorCode | medium | E30-S02 | NOT STARTED | — |
+| E30-S01 | Context-too-long honours Compaction.Disabled and a PreCompact block; Retry-After cap | strong | CCR-04, CCR-05 | DONE | commit c6109dd |
+| E30-S02 | Model-call hooks wrap every provider call; Cause and ErrorCode | strong | E30-S01, CCR-05 | DONE | commit ce6e9ad |
+| E30-S03 | RunRequest.System, SubmitToolDescription, negative MaxToolResultChars | medium | CCR-04 | DONE | commit 672b533 |
+| E30-S04 | Schema: RelaxRefCycles reaches loops | medium | — | DONE | commit f68f00d |
+| E30-S05 | Validation problems name array index and path | strong | — | DONE | commit b00102b |
+| E30-S06 | openaichat: RoutingByModel, reasoning label, wrapped error text | medium | — | DONE | commit 2ae2fd8 |
+| E30-S07 | anthropicmsg: wrapped error text, routing, thinking display | medium | V-23, V-24 | DONE | commit b479f69 |
+| E30-S08 | Examples use Cause and Input.Model/ErrorCode | medium | E30-S02 | DONE | commit f6286a2 |
 
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.
@@ -682,8 +688,8 @@ Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch
 | V-20 | mvdan sh v3.13.x `syntax` API used by `bashrule` (Appendix D.7) | E09-S02 | 2026-11-29 | ✔ | mvdan.cc/sh/v3 v3.13.1, the latest v3.13 patch (v3.14 would need a DR); the D.7 symbols confirmed with `go doc` (handoff E09-S02) |
 | V-21 | `sandbox-exec` present on macOS; bubblewrap usable on the CI runner image (AppArmor user namespaces) | E15-S03 | 2026-11-29 | macOS ✔; Linux ✔ in CI (2026-12-02) | `/usr/bin/sandbox-exec` present and its probe exits 0 on macOS 15.7.7 (handoff E15-S03). Linux: a CI job runs the sandbox tests under bubblewrap since A-R66 (they found and fixed a mount-order bug). The `sandbox-bwrap` job is green on GitHub in CI runs 16, 18 and 20; it fails when a real bwrap test is skipped |
 | V-22 | The final Seatbelt profile passes E15-S03 AC-1…AC-4 on the owner's Mac | E15-S03 | 2026-11-29 | ✔ (owner's Mac, 2026-12-02) | The profile passes AC-1…AC-4 and AC-7 on the builder's macOS 15.7.7 (handoff E15-S03). On the owner's Mac (macOS 15.7.7, 2026-12-02) TestSandbox_WriteInside, TestSandbox_WriteOutsideDenied, TestSandbox_NetworkOff, TestSandbox_NetworkOn and TestSandbox_SecretsUnreadable pass, none skipped |
-| V-23 | `thinking.display: "updates"` accepted on OpenRouter `/api/v1/messages` and on Anthropic without the beta header | E30-S07 | — | not run | — |
-| V-24 | Upstream 400 error shape of OpenRouter's Messages API (text in `metadata.raw`); record a cassette | E30-S07 | — | not run | — |
+| V-23 | `thinking.display: "updates"` accepted on OpenRouter `/api/v1/messages` without the beta header, and on Anthropic without it | E30-S07 | 2026-12-03 | PARTIAL | OpenRouter accepts `updates` (the request is answered); the thinking content was not observed. The Anthropic-direct half was not run. `updates` stays parked (E30-S07 AC-3 dropped) |
+| V-24 | Upstream 400 error shape of OpenRouter's Messages API (text in `metadata.raw`); record a cassette | E30-S07 | 2026-12-03 | DONE | Two shapes recorded as fixtures: (a) the Messages envelope, text in `error.message`; (b) chat-style `Provider returned error` with the reason in `metadata.raw`. Fixtures: `provider/anthropicmsg/testdata/upstream/messages_upstream_400_tool_name.json`, `chat_upstream_400_tool_name.json` |
 
 ## Contract Change Requests (BLUEPRINT §18.5)
 | CCR | Date | Requested by | Change | Decision | Applied in |
@@ -995,3 +1001,5 @@ One list of everything that waits for the owner. Sources: docs/review/main.md ("
 | 2026-12-02 | coordinator, tack-core, tack-verifier | WRAP-1, WRAP-2 | Command runners, more shells, stdin shells, ssh -o, builtins that run text as code, and the runners' own files read by the Bash checks (A-R69); DR-26 records what a per-command check cannot see | 7951b6e |
 | 2026-12-02 | coordinator | v0.3.3 | CHANGELOG, README and PROGRESS for the v0.3.3 fix release; `v0.3.3` tagged and pushed | — |
 | 2026-12-02 | coordinator | v0.3.2 | CHANGELOG, README and PROGRESS for the v0.3.2 fix release; `v0.3.2` tagged and pushed | — |
+| 2026-12-03 | coordinator | E30 | Host integration gaps on `main`: CCR-04 (da6b095), CCR-05 (0bbe0d5), plan 8300e27, stories c6109dd (S01), ce6e9ad (S02), 672b533 (S03), f68f00d (S04), b00102b (S05), 2ae2fd8 (S06), b479f69 (S07), f6286a2 (S08) | — |
+| 2026-12-03 | coordinator | v0.4.0 | CHANGELOG, README and PROGRESS for the v0.4.0 release drafted on `coord/v0.4.0`; not committed, not tagged | — |

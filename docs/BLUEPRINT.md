@@ -1549,6 +1549,8 @@ Request validation:
 
 **Partial output.** A stream that fails after events were emitted is not retried. The run fails with `agent_unavailable` (or `agent_timeout` for the idle watchdog).
 
+**Validation problem text (amended A-55).** A problem inside an array item is reported as `property "<p>": item <i>: <problem>`, where `<i>` is the 0-based index. A problem inside a property of that item is `property "<p>": item <i>: property "<q>": <problem>`. Nested `$ref` properties list every problem. At most 10 failing items are listed per `Validate` call (`maxListedItems`). This is library text, not a CP string.
+
 ### 12.6 Auth and authorization model
 - **Provider credentials** are passed by the host or the CLI configuration.
   - They are never logged and never put in events.
@@ -3376,7 +3378,7 @@ Context pack: DR-08, Appendix D.3, S-47, S-66.
 - AC-2 (validation) `Compile([]byte("{"))` and `Compile([]byte(`{"type":12}`))` return errors matching `errors.Is(err, schema.ErrInvalidSchema)`.
 - AC-3 (validation) `Validate([]byte("{"))` returns Problems starting with `input is not valid JSON:`.
 - AC-4 (happy) Given `type In struct { City string `json:"city" jsonschema:"the city name"`; Days int `json:"days,omitempty"` }`, Then `Infer[In]()` equals `testdata/in.golden.json`: city required with that description, days optional, `additionalProperties: false`.
-- AC-5 (state) Given `testdata/tree.json` (a `Node` with required `children` → array of `$ref Node`, and a non-cyclic `$ref Leaf` that stays required), Then `RelaxRefCycles` output equals `testdata/tree.relaxed.golden.json`: `children` removed from `required`, `leaf` kept, nothing else changed.
+- AC-5 (state) Given `testdata/tree.json` (a `Node` with required `children` → array of `$ref Node`, and a non-cyclic `$ref Leaf` that stays required), Then `RelaxRefCycles` output equals `testdata/tree.relaxed.golden.json`: `children` removed from `required`, `leaf` kept, nothing else changed. (amended A-55: `root` is also removed from the root `required`, because its `$ref` reaches the loop, as E30-S04 AC-1 requires.)
 - AC-6 (state) Given the same tree schema compiled unrelaxed, Then an instance missing `children` fails validation. Relaxation does not weaken validation.
 **Edge cases** — EC-INPUT-04 (escaped JSON validates the same).
 **Tests**
@@ -5994,7 +5996,7 @@ Scope out: model-call hooks (E30-S02).
 - `PostModelCall` runs after every provider call that returns: answered (`Model = cmp.Or(resp.Model, requested)`), refused (the refused call's usage), failed (`ErrorCode` set, zero usage, `Model = requested`, including a partial stream), and the summary call.
 - A `PostModelCall` block fails the run whatever the outcome, and `Output.Cause` becomes the failure's `Err`.
 Depends on: E30-S01, CCR-05. Builder: strong.
-Owned paths: `internal/loop/turn.go`, `internal/loop/call.go`, `internal/loop/compact.go`, `internal/loop/hooks.go`, `internal/loop/budget.go`, `internal/loop/turn_test.go`, `internal/loop/hooks_test.go`, `internal/loop/budget_test.go`, new `internal/loop/modelhooks_test.go`.
+Owned paths: `internal/loop/turn.go`, `internal/loop/call.go`, `internal/loop/compact.go`, `internal/loop/hooks.go`, `internal/loop/budget.go`, `internal/loop/turn_test.go`, `internal/loop/hooks_test.go`, `internal/loop/budget_test.go`, new `internal/loop/modelhooks_test.go` (amended A-55: also `internal/loop/compact_test.go`, new `internal/loop/session_systemchange_test.go`, and `internal/loop/run.go` for one pending field).
 Context pack: §12.2.4, §12.5.1 step 11, §12.5.3, E04-S06, Appendix C.4, DR-27, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
 Scope out: the Retry-After cap (E30-S01); the summary call's error mapping (unchanged).
 **Acceptance Criteria**
@@ -6004,12 +6006,12 @@ Scope out: the Retry-After cap (E30-S01); the summary call's error mapping (unch
   - refused: the refused call's usage, before the fallback or `agent_refused`;
   - failed, including a partial stream: `ErrorCode` set, usage zero, `Model = requested`;
   - summary call: runs;
-  - not when the run context is cancelled.
+  - a failed call: not when the run context is cancelled. An answered call's `post_model_call` runs even if the run context has already ended (amended A-55).
 - AC-3 A `post_model_call` block fails the run whatever the outcome.
 - AC-4 `Output.Cause` becomes the failure's `Err` (`errors.Is` holds); `Message` is unchanged.
 - AC-5 The summary call emits `model_call` with its usage; the run total is unchanged.
 - AC-6 Every attempt in one turn reports the same `Input.Turn`.
-**Edge cases** — A cancelled run context emits no `post_model_call`.
+**Edge cases** — A cancelled run context emits no `post_model_call` for a failed call. An answered (billed) call's `post_model_call` runs even if the run context has ended (amended A-55).
 **Tests** — `modelhooks_test.go::TestModelHooks_EveryAttempt`, `TestModelHooks_RefusedCall`, `TestModelHooks_FailedCall`, `TestModelHooks_AnsweringModel`, `TestModelHooks_SummaryCall`, `TestBlock_Cause`.
 **Story DoD** — Default DoD.
 
@@ -6040,7 +6042,7 @@ Scope out: any other `Validate` rule; the CCR-04 field declarations and the `Val
 - It drops `minItems` from an array whose items reach a looping definition.
 - Non-looping references keep `required` and `minItems`; a schema without `$defs` is unchanged byte for byte.
 Depends on: none. Builder: medium. Runs in parallel with S05.
-Owned paths: `schema/relax.go`, new `schema/relax_test.go`, `schema/testdata/tree.relaxed.golden.json` (existing; updated only if its output changes), new `schema/testdata/objectset.json` (synthetic). The drafting brief named `tests/testdata`; the repository keeps schema fixtures in `schema/testdata`, so the coordinator confirms the path.
+Owned paths: `schema/relax.go`, new `schema/relax_test.go`, `schema/testdata/tree.relaxed.golden.json` (existing; updated only if its output changes), new `schema/testdata/objectset.json` (synthetic) and its golden `schema/testdata/objectset.relaxed.golden.json` (amended A-55: the path is `schema/testdata`, as the coordinator confirmed).
 Context pack: E05-S01 (AC-5, AC-6), E05-S03, A-R27, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
 Scope out: validation messages (E30-S05).
 **Acceptance Criteria**
@@ -6077,6 +6079,7 @@ Scope out: relaxation of schemas (E30-S04).
 **Context** — E02-S03, E02-S04, A-R10; DR-27, DR-28; EC-SEC-01. `Config.Routing` (json.RawMessage) already exists in `provider/openaichat/config.go`.
 - `Config.RoutingByModel map[string]json.RawMessage`: a model in the map sends that object as the provider field; otherwise `Routing` is sent; with neither, no provider field. OpenRouter dialect only. `New` refuses a non-object value.
 - Reasoning is labelled with the requested model; `Response.Model` stays the reported model.
+- `url_citation` provider-data blocks are labelled with the requested model too, as reasoning is (owner-approved addition, amended A-55).
 - An OpenRouter wrapped error (`{"error":{"message":"Provider returned error","metadata":{"raw":...}}}`) gives `Message` = `Provider returned error: <inner>`. The inner text is `raw`'s `error.message` when it is JSON, otherwise `raw` itself. It is redacted and at most 500 runes; `Err` stays nil.
 Depends on: none. Builder: medium.
 Owned paths: `provider/openaichat/config.go`, `provider/openaichat/dialects.go`, `provider/openaichat/stream.go`, `provider/openaichat/errors.go`, new `provider/openaichat/routing_test.go`, new `provider/openaichat/upstream_test.go`.
@@ -6092,18 +6095,19 @@ Scope out: the per-model wire choice (parked, gap 7b).
 ### E30-S07 — anthropicmsg: wrapped error text, routing, thinking display
 **Story** — As **P2 (host developer)**, I want the same error reason and per-model routing on the Anthropic-compatible wire, so that a Claude model on OpenRouter behaves like the OpenAI-compatible one.
 **Context** — E03-S02, E03-S03; DR-28; V-23 and V-24; the SDK's `option.WithJSONSet` (Appendix D.2, verified with `go doc` at build).
-- The wrapped-error reading of E30-S06 AC-3, with classification on the combined text: "The block is bound to a different conversation" and a wrapped "prompt is too long" → `ErrContextTooLong`.
+- The wrapped-error reading of E30-S06 AC-3, with classification on the combined text. "The block is bound to a different conversation" → `ErrInvalidRequest` with the hint `history was edited; strip reasoning with llm.StripReasoning` appended (not `ErrContextTooLong`, amended A-55). A wrapped "prompt is too long" → `ErrContextTooLong`.
+- The two V-24 error shapes, recorded as fixtures (amended A-55): (a) the Messages envelope `{"type":"error","error":{"type":"invalid_request_error","message":…}}`, with the upstream text in `error.message`; (b) the chat-style `{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":…}}}`, with the reason in `metadata.raw`. Fixtures: `provider/anthropicmsg/testdata/upstream/messages_upstream_400_tool_name.json` and `chat_upstream_400_tool_name.json`.
 - `Routing` and `RoutingByModel` are sent as top-level provider fields, set before `Request.Extra`, so keys in `Extra` win.
-- `ThinkingDisplay` `updates` is accepted and sent only if V-23 confirms it and the owner lifts it from the parking lot; otherwise it is dropped.
+- `ThinkingDisplay` `updates` is not sent by this story (amended A-55): it stays parked until V-23 passes in full (V-23 is PARTIAL, §18.9).
 Depends on: V-23, V-24 (V-24 recorded as a cassette before its tests are written). Builder: medium. Runs in parallel with S06.
-Owned paths: `provider/anthropicmsg/errors.go`, `provider/anthropicmsg/config.go`, `provider/anthropicmsg/request.go`, `provider/anthropicmsg/stream.go`, new `provider/anthropicmsg/upstream_test.go`, new `provider/anthropicmsg/routing_test.go`.
+Owned paths: `provider/anthropicmsg/errors.go`, `provider/anthropicmsg/config.go`, `provider/anthropicmsg/request.go`, `provider/anthropicmsg/stream.go`, new `provider/anthropicmsg/upstream_test.go`, new `provider/anthropicmsg/routing_test.go`, and the upstream fixtures in `provider/anthropicmsg/testdata/upstream/` (amended A-55).
 Context pack: E03-S02, E03-S03, Appendix D.2, DR-28, V-23, V-24, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
 Scope out: the `updates` display if V-23 fails (parked).
 **Acceptance Criteria**
 - AC-1 Wrapped errors read and classified as in E30-S06 AC-3, on the combined text, as above.
 - AC-2 `Routing` and `RoutingByModel` go out as top-level provider fields, set before `Request.Extra`, so `Extra` keys win.
-- AC-3 `updates` is sent only if V-23 passes and the owner lifts it; otherwise dropped.
-**Tests** — `upstream_test.go::TestUpstreamErrorText`; `routing_test.go::TestRoutingTopLevel`; `routing_test.go::TestThinkingDisplayUpdates`.
+- AC-3 (dropped, amended A-55): `updates` stays parked; this story does not send it.
+**Tests** — `upstream_test.go::TestUpstreamErrorText`; `routing_test.go::TestRoutingTopLevel`. (`TestThinkingDisplayUpdates` is not written: AC-3 is dropped, amended A-55.)
 **Story DoD** — Default DoD.
 
 ### E30-S08 — Examples use Cause and Input.Model / ErrorCode
@@ -8810,11 +8814,11 @@ type Config struct {
 	Model    string
 	Effort   llm.Effort
 	// System is the system prompt. It is frozen per session segment; per-run instructions go in RunRequest.Reminder.
+	// RunRequest.System overrides it for one run; with Store, a changed prompt compacts as system_changed.
 	System   string
 	Tools    []tool.Tool
 	Profiles *models.Registry // nil: models.Default()
 
-	// RunRequest.System overrides it for one run; with Store, a changed prompt compacts as system_changed.
 	MaxTurns           int
 	Budget             Budget
 	Retry              RetryPolicy

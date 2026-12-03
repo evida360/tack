@@ -265,7 +265,7 @@
 **Reversibility** Cheap. More forms can be read later behind the same verdicts.
 
 ## DR-27 — Model-call hooks wrap every provider call
-**Status** Proposed — 2026-12-02 (coordinator draft; owner approval pending) · **Drivers** evida-core CORE-24 gaps (A-55)
+**Status** Accepted — 2026-12-03 · **Drivers** evida-core CORE-24 gaps (A-55)
 **Context** The hooks `pre_model_call` and `post_model_call` ran once per turn around the answered call. Retries, fallbacks, refusal redos and compaction summary calls were not guarded, and a refused call got no `post_model_call`. A spend ledger that reads these hooks therefore missed calls.
 **Decision**
 - `PreModelCall` runs before every provider call: each attempt, retry, fallback, refusal redo and summary call. All calls of one turn carry the same `Input.Turn`.
@@ -277,7 +277,7 @@
 **Reversibility** Additive fields; the behaviour change is documented in CHANGELOG.
 
 ## DR-28 — Upstream error text in llm.Error.Message
-**Status** Proposed — 2026-12-02 (coordinator draft; owner approval pending) · **Drivers** evida-core CORE-24 gaps (A-55); EC-SEC-01
+**Status** Accepted — 2026-12-03 · **Drivers** evida-core CORE-24 gaps (A-55); EC-SEC-01
 **Context** OpenRouter wraps an upstream 400 as "Provider returned error", and the reason is only in `metadata.raw`. Hosts cannot see the reason, so they cannot tell a context or binding error from others.
 **Decision** `openaichat` (E30-S06) and `anthropicmsg` (E30-S07) read the inner message of a wrapped error into `llm.Error.Message`. Only the inner message is read, it is redacted as EC-SEC-01 requires, and it is at most 500 runes.
 **Alternatives considered** Keep the raw response body (rejected: EC-SEC-01 leakage). Drop the inner text (rejected: hides actionable errors).
