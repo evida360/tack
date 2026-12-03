@@ -4,7 +4,7 @@
 > What to build: `docs/BLUEPRINT.md`. Why: `docs/DECISIONS.md`. Status values: NOT STARTED · READY · IN PROGRESS · BLOCKED · DONE (merged into `main`).
 
 ## Current position
-- **v0.4.0 release (2026-12-03; release draft on branch `coord/v0.4.0`, not committed or tagged).** Epic E30 (A-55) is on `main`: the contract changes CCR-04 (da6b095) and CCR-05 (0bbe0d5), the plan 8300e27 and the eight story commits c6109dd…b479f69. V-24 is DONE; V-23 is PARTIAL. The release commit, the `v0.4.0` tag and the push wait for the owner's approval.
+- **v0.5.0 release (2026-12-03; release commit and tag wait for the owner's approval).** Story E30-S09 (A-56, for evida-desk T142) is on `main`: plan 239dd83 and story 1ce085f. V-25 and V-26 are DONE. v0.4.0 (fd92848, epic E30 S01–S08, CCR-04, CCR-05) is tagged and pushed; V-23 stays PARTIAL.
 - **v0.1.0, v0.2.0, v0.3.0, v0.3.1, v0.3.2 and v0.3.3 are tagged and pushed (2026-12-02); `main` holds the whole product.** v0.1.0 (5503dbd) is M1 (E00-E08), v0.2.0 (40dece5) is M2 (E09-E13), v0.3.0 (e17c7ae) is M3 (E14-E16) with its fix epics E17-E29, and v0.3.1, v0.3.2 and v0.3.3 are the fix releases for the Bash checks (A-R67, A-R68, A-R69). The merged branches `m2` and `m3` are not kept (owner, 2026-12-02): the tags v0.2.0 and v0.3.0 mark their tips. The review's amendments are A-R01...A-R69 in BLUEPRINT §18.6, mirrored in the amendments table below.
 - **M3 is complete:** every story of E14-E29 is DONE; demos e14...e18 are green (2026-11-29/30) and E19-E29 are checked by `make check` and the live reruns. Live coding benchmark, M-3.3 (2026-11-30, `testdata/eval/coding`): Claude Sonnet 5.5 8/8 = 100% ($0.3361, median 4 turns), Gemini 3.8 Flash 7/8 = 87.5% ($0.3951); the three live runs of that day cost about $2.30. Gate after E29: full race suite (`-shuffle=on`) and coverage 90.3% green on the helper VM, fmt, lint and tidy green on the Mac.
 - **The reviews of `main`, `m2` and `m3` are done:** the reports are `docs/review/main.md`, `docs/review/m2.md` and `docs/review/m3.md`. The m2 findings that `m3` rewrote (A-2, A-4, A-5, A-6, A-7, A-8, A-10, B-4, B-5, B-8, B-9, B-11) are fixed in v0.3.0.
@@ -101,7 +101,7 @@
 | E27 | Non-UTF-8 pages in web_fetch (A-52) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
 | E28 | Parallel tool calls on the Anthropic wire (A-53) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
 | E29 | web_fetch extractor (A-54) | M3 | DONE | — (tests on the helper VM, light gate on the Mac) | |
-| E30 | Host integration gaps (A-55) | v0.4.0 | DONE | — (no demo owner named) | Eight stories on `main`, c6109dd…b479f69 |
+| E30 | Host integration gaps (A-55, A-56) | v0.4.0, v0.5.0 | DONE | — (no demo owner named) | S01–S08 on `main`, c6109dd…b479f69 (v0.4.0); S09 1ce085f (v0.5.0) |
 
 ## Story status
 One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from the handoff) go under the epic heading below when a story is DONE.
@@ -217,7 +217,7 @@ One row per story, in BLUEPRINT order. Evidence lines (one per AC, copied from t
 | E30-S06 | openaichat: RoutingByModel, reasoning label, wrapped error text | medium | — | DONE | commit 2ae2fd8 |
 | E30-S07 | anthropicmsg: wrapped error text, routing, thinking display | medium | V-23, V-24 | DONE | commit b479f69 |
 | E30-S08 | Examples use Cause and Input.Model/ErrorCode | medium | E30-S02 | DONE | commit f6286a2 |
-| E30-S09 | anthropicmsg: OpenRouter web search server tool (evida-desk T142) | medium | V-25 | DONE | branch story/E30-S09-openrouter-search; reviewed (tack-verifier), findings fixed; V-26 DONE |
+| E30-S09 | anthropicmsg: OpenRouter web search server tool (evida-desk T142) | medium | V-25 | DONE | commit 1ce085f; docs/handoffs/E30-S09.md |
 
 ## AC evidence (DONE stories)
 Format: `- E04-S03 AC-2 ✔ internal/loop/tools_test.go::TestTools_ParallelBatch`, or `- E08-S03 AC-6 ✔ manual 2026-12-02 — doctor run on the owner's OpenRouter key`.

@@ -19,7 +19,7 @@ TACK is built for services that run many agent sessions at once, on networks tha
 - **More:** hooks and permissions, subagents, MCP, web tools, interaction tools, and the `tack code` coding agent with file and shell tools, a sandbox and checkpoints (see Status).
 
 ## Status
-`main` holds the whole product (v0.4.0). Each minor release adds one milestone, and its tag marks where that milestone ends; a patch release only fixes.
+`main` holds the whole product (v0.5.0). Each minor release adds one milestone, and its tag marks where that milestone ends; a patch release only fixes.
 
 | Release | Milestone | What it added |
 |---|---|---|
@@ -30,6 +30,7 @@ TACK is built for services that run many agent sessions at once, on networks tha
 | v0.3.2 | — | A security fix: the Bash checks read `eval`, `find` and `xargs`, so their writes and deny rules are no longer missed. |
 | v0.3.3 | — | A security fix: the Bash checks see through command runners (`strace`, `flock`, `watch`, `su -c`, `ssh`, `parallel` and others), more shells, shells that read stdin, and builtins that run text as code. |
 | v0.4.0 | — | Host integration fixes: model-call hooks on every provider call, a Retry-After cap, a per-run system prompt, submit description and upstream error text. |
+| v0.5.0 | — | Web search for Claude on OpenRouter's Messages API (`openrouter:web_search`); options on the Anthropic wire now select OpenRouter's form (breaking). |
 
 docs/PROGRESS.md has the current state, and CHANGELOG.md the details.
 
@@ -37,13 +38,13 @@ docs/PROGRESS.md has the current state, and CHANGELOG.md the details.
 As a library:
 
 ```sh
-go get github.com/evida360/tack@v0.4.0
+go get github.com/evida360/tack@v0.5.0
 ```
 
 The command line tool (Go 1.26 or newer):
 
 ```sh
-go install github.com/evida360/tack/cmd/tack@v0.4.0   # or @latest
+go install github.com/evida360/tack/cmd/tack@v0.5.0   # or @latest
 # or, from a checkout:
 go build -o tack ./cmd/tack
 ```

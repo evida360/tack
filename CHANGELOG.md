@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v0.5.0 — 2026-12-03
+
+A minor release: web search for Claude models on OpenRouter's Messages API (E30-S09, A-56), for hosts that move Claude from Chat Completions to the Messages wire and keep OpenRouter's search engine.
+
+### Added
+- `anthropicmsg`: a web search server tool with non-empty `Options` is sent as OpenRouter's `{"type":"openrouter:web_search","parameters":<Options>}`, as `openaichat` sends it.
+- `anthropicmsg`: OpenRouter's search results (an empty text block with `citations`, streamed as `citations_delta`) are kept as provider data of type `text` and replayed as received; OpenRouter accepts the replay (V-26).
+
+### Changed
+- **Breaking (`anthropicmsg`):** non-empty `Options` on a web search server tool now select OpenRouter's form whatever the endpoint, and `MaxUses` is not sent in that form. A host on the direct Anthropic API must pass `nil` options (for example `web.NativeSearch(n, nil)`) to keep Anthropic's native `web_search_20260209`.
+- The embedded profile `anthropicmsg/openrouter-claude-5` lists `web_search`. A host that configures a web search server tool for these models now really sends it, and OpenRouter bills each search; before, the profile check dropped it silently.
+- `anthropicmsg` no longer sends empty text blocks, which the API rejects.
+
+### Fixed
+- A `citations_delta` without a citation no longer leaves invalid JSON in the stored block.
+
 ## v0.4.0 — 2026-12-03
 
 A minor release: host integration gaps from evida-core (A-55). Model-call hooks now see every provider call, the Retry-After wait can be capped, and the run can set its system prompt and submit description per run.
