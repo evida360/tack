@@ -60,11 +60,13 @@ func serverToolEvents(c *tacktest.Collector) (names []string) {
 	return names
 }
 
-func newAgent(t *testing.T, p llm.Provider, model string, store *memstore.Store) *tack.Agent {
+// newAgent builds an agent offering native web search; options is NativeSearch's provider-specific
+// JSON (OpenRouter's {"engine":"exa"}), nil for the direct Anthropic API (A-56).
+func newAgent(t *testing.T, p llm.Provider, model string, store *memstore.Store, options json.RawMessage) *tack.Agent {
 	t.Helper()
 	agent, err := tack.New(tack.Config{
 		Provider: p, Model: model, Store: store,
-		ServerTools: []llm.ServerTool{web.NativeSearch(2, json.RawMessage(`{"engine":"exa"}`))},
+		ServerTools: []llm.ServerTool{web.NativeSearch(2, options)},
 	})
 	if err != nil {
 		t.Fatalf("tack.New: %v", err)
@@ -92,7 +94,7 @@ func TestNative_OpenRouter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, events := ask(t, newAgent(t, p, "google/gemini-3.8-flash", memstore.New()), "", "Weather in Tabriz?")
+	out, events := ask(t, newAgent(t, p, "google/gemini-3.8-flash", memstore.New(), json.RawMessage(`{"engine":"exa"}`)), "", "Weather in Tabriz?")
 	if names := serverToolEvents(events); len(names) == 0 || names[0] != "web_search" {
 		t.Errorf("server_tool events = %v, want at least one named web_search", names)
 	}
@@ -118,7 +120,7 @@ func TestNative_Anthropic(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := memstore.New()
-	out, events := ask(t, newAgent(t, p, "claude-opus-5-5", store), "", "Weather in Tabriz?")
+	out, events := ask(t, newAgent(t, p, "claude-opus-5-5", store, nil), "", "Weather in Tabriz?")
 	if names := serverToolEvents(events); len(names) == 0 || names[0] != "web_search" {
 		t.Errorf("server_tool events = %v, want at least one named web_search", names)
 	}
@@ -130,12 +132,12 @@ func TestNative_Anthropic(t *testing.T) {
 	}
 
 	// The next turn to the same model replays the server tool blocks.
-	ask(t, newAgent(t, p, "claude-opus-5-5", store), out.SessionID, "And tomorrow?")
+	ask(t, newAgent(t, p, "claude-opus-5-5", store, nil), out.SessionID, "And tomorrow?")
 	if body := tr.bodies[1]; !strings.Contains(body, `"server_tool_use"`) || !strings.Contains(body, `"web_search_tool_result"`) {
 		t.Errorf("second request %s does not replay the server tool blocks", body)
 	}
 	// Another model gets none of them (EC-DATA-03).
-	ask(t, newAgent(t, p, "claude-sonnet-5-5", store), out.SessionID, "And the day after?")
+	ask(t, newAgent(t, p, "claude-sonnet-5-5", store, nil), out.SessionID, "And the day after?")
 	if body := tr.bodies[2]; strings.Contains(body, `"server_tool_use"`) || strings.Contains(body, `"web_search_tool_result"`) {
 		t.Errorf("third request %s replays server tool blocks to another model", body)
 	}

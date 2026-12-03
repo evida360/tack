@@ -38,7 +38,11 @@ func (p *Provider) buildParams(req llm.Request, caps llm.Capabilities) (anthropi
 		}
 		params.Tools = append(params.Tools, tool)
 	}
-	params.Tools = append(params.Tools, serverTools(req, caps)...)
+	st, err := serverTools(req, caps)
+	if err != nil {
+		return anthropic.MessageNewParams{}, err
+	}
+	params.Tools = append(params.Tools, st...)
 	if req.ParallelToolCalls != nil && !*req.ParallelToolCalls && len(params.Tools) > 0 {
 		params.ToolChoice = anthropic.ToolChoiceUnionParam{OfAuto: &anthropic.ToolChoiceAutoParam{DisableParallelToolUse: param.NewOpt(true)}}
 	}
@@ -155,10 +159,14 @@ func (t turn) param() anthropic.MessageParam {
 }
 
 // block maps one block; ok is false when it has nothing to send. Reasoning and provider data are
-// replayed as stored, byte for byte; a block without stored JSON is skipped.
+// replayed as stored, byte for byte; a block without stored JSON is skipped. Empty text is
+// skipped too: the API rejects an empty text block, and a text block that carried citations is
+// replayed from its provider data (E30-S09).
 func (mp mapper) block(b llm.Block) (c anthropic.ContentBlockParamUnion, ok bool, err error) {
 	cc := mp.cacheControl(b.CacheBreakpoint)
 	switch {
+	case b.Kind == llm.KindText && b.Text == "":
+		return c, false, nil
 	case b.Kind == llm.KindText:
 		c = anthropic.ContentBlockParamUnion{OfText: &anthropic.TextBlockParam{Text: b.Text, CacheControl: cc}}
 	case b.Kind == llm.KindImage && b.Image != nil:

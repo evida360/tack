@@ -93,10 +93,11 @@ type assembly struct {
 	emitted, stopped         bool
 }
 
-// blockAcc is one content block: its start event and the deltas streamed into it.
+// blockAcc is one content block: its start event and the deltas streamed into it. citations
+// holds each streamed citation's JSON as received, comma-separated.
 type blockAcc struct {
-	start                            anthropic.ContentBlockStartEventContentBlockUnion
-	text, thinking, signature, input strings.Builder
+	start                                       anthropic.ContentBlockStartEventContentBlockUnion
+	text, thinking, signature, input, citations strings.Builder
 }
 
 // add accumulates one event and emits what it carries.
@@ -183,6 +184,16 @@ func (a *assembly) delta(index int, b *blockAcc, d anthropic.MessageStreamEventU
 	case "signature_delta":
 		b.signature.WriteString(d.Signature)
 		return
+	case "citations_delta":
+		c := d.Citation.RawJSON()
+		if c == "" {
+			return // no citation to keep; an empty member would break the stored array
+		}
+		if b.citations.Len() > 0 {
+			b.citations.WriteByte(',')
+		}
+		b.citations.WriteString(c)
+		return
 	default:
 		return
 	}
@@ -199,12 +210,19 @@ func (a *assembly) emit(ev llm.StreamEvent) {
 }
 
 // response returns the accumulated message in block order. Reasoning and provider data are bound
-// to the provider, the requested model and the binding.
+// to the provider, the requested model and the binding. An empty text block that carries
+// citations, which is where OpenRouter's web search puts its results (V-25), is provider data of
+// type text: replayed as received, it keeps the citations, and it is never sent as an empty plain
+// text block (E30-S09).
 func (a *assembly) response(pricing *models.Pricing) llm.Response {
 	blocks := make([]llm.Block, 0, len(a.blocks))
 	for _, b := range a.blocks {
 		typ := b.start.Type
 		switch {
+		case typ == "text" && b.start.Text == "" && b.text.Len() == 0 && b.cited():
+			blocks = append(blocks, llm.Block{Kind: llm.KindProviderData, ProviderData: &llm.ProviderData{
+				Provider: a.provider, Model: a.model, Binding: a.binding, Type: typ, Raw: b.raw(),
+			}})
 		case typ == "text":
 			blocks = append(blocks, llm.TextBlock(b.start.Text+b.text.String()))
 		case typ == "tool_use":
@@ -244,11 +262,34 @@ func (b *blockAcc) toolInput() json.RawMessage {
 	return json.RawMessage(`{}`)
 }
 
+// cited reports whether the block received citations, in its start event or as deltas.
+func (b *blockAcc) cited() bool {
+	return b.citations.Len() > 0 || startCitations(b.start.JSON.Citations.Raw()) != ""
+}
+
+// startCitations returns the members of the start event's citations array, comma-separated, or ""
+// when it has none.
+func startCitations(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if len(raw) < 2 || raw[0] != '[' {
+		return ""
+	}
+	return strings.TrimSpace(raw[1 : len(raw)-1])
+}
+
 // raw returns the block's JSON as received: the start event's JSON, with each field that received
-// deltas (text, thinking, signature, and input when it is valid JSON) set to its streamed value.
+// deltas (text, thinking, signature, citations, and input when it is valid JSON) set to its
+// streamed value. Streamed citations follow those of the start event.
 func (b *blockAcc) raw() json.RawMessage {
 	start := b.start.RawJSON()
 	var set []field
+	if b.citations.Len() > 0 {
+		all := b.citations.String()
+		if prior := startCitations(b.start.JSON.Citations.Raw()); prior != "" {
+			all = prior + "," + all
+		}
+		set = append(set, field{"citations", "[" + all + "]"})
+	}
 	if b.text.Len() > 0 {
 		set = append(set, field{"text", jsonString(b.start.Text + b.text.String())})
 	}
@@ -271,8 +312,8 @@ func (b *blockAcc) raw() json.RawMessage {
 		return json.RawMessage(start)
 	}
 	out, err := overlay(start, set)
-	if err != nil {
-		return json.RawMessage(start)
+	if err != nil || !json.Valid(out) {
+		return json.RawMessage(start) // a block that would not replay keeps its start JSON
 	}
 	return out
 }

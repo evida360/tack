@@ -1,0 +1,372 @@
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_LiUdBuPxisPrLD5qPXO5","type":"message","role":"assistant","container":null,"content":[],"model":"anthropic/claude-sonnet-5.5","stop_reason":null,"stop_details":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0,"output_tokens_details":null,"cache_creation_input_tokens":null,"cache_read_input_tokens":null,"cache_creation":null,"inference_geo":null,"server_tool_use":null,"service_tier":null,"speed":"standard"},"provider":"Anthropic"}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"toolu_015acU4NEAoYwnfV7TSo3U45","name":"openrouter:web_search","input":{}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\": \"قیمت دلار ب"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"ازار آزاد ت"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"هران امروز"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"}"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"","citations":[]}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://www.xn--mgbtl4c.com/rates/dollar","title":"قیمت دلار امروز | صراف","cited_text":"# قیمت دلار امروز\n\nقیمت لحظه‌ای دلار در بازار تهران به تومان، با به‌روزرسانی مداوم در طول روز در صراف.\n\nدلار: 295,480 تومان (+0.34%) به‌روزرسانی: 2026-12-03 11:32 به وقت تهران\n\nقیمت دلار امروز، ۱۲ آذر ۱۴۰۵، ۲۹۵٬۴۸۰ تومان است و نسبت به روز قبل ۰٫۳۴٪ افزایش داشته است.\n\nقیمت تتر (USDT): 295,598 تومان؛ فاصله با دلار آزاد: 118 تومان (+0.04%). تتر چیست؟ راهنمای کامل USDT برای کاربران ایرانی\n\n...\n\nبه‌روزرسانی: 2026-12-03 11:54 به وقت تهران","encrypted_index":"https://www.xn--mgbtl4c.com/rates/dollar"}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://mkinvesting.ir/%D9%82%DB%8C%D9%85%D8%AA-%D8%AF%D9%84%D8%A7%D8%B1","title":"قیمت دلار امروز — پنجشنبه ۱۲ آذر ۱۴۰۵ | mkinvesting.ir","cited_text":"# قیمت دلار امروز\n\nپنجشنبه ۱۲ آذر ۱۴۰۵ — به‌روز ۱۱:۳۲\n\nدلار آمریکا (بازار آزاد)ارز\n\n۲۹۴٬۰۱۰تومان\n\n۲۹۷٬۸۰۰تومان\n\nدلار مرکز مبادلهارز\n\n۱۹۷٬۱۴۶تومان\n\n+۰٫۲٪\n\nدلار آمریکا امروز پنجشنبه ۱۲ آذر ۱۴۰۵ با قیمت ۲۹۴٬۰۱۰ تومان معامله می‌شود؛ ۰٫۳۴ درصد بالاتر از بسته‌شدن روز قبل.\n\nکمترین قیمت امروز ۲۹۴٬۰۰۰ و بیشترین ۲۹۴٬۰۱۰ تومان بوده است.\n\nتغییر قیمت در دوره‌های اخیر: ۱ هفته +۰٫۳۸٪، ۱ ماه +۷٫۸۹٪، از ابتدای سال میلادی +۱۱۶٫۸۸٪، ۱ سال +۱۴۴٫۰۸٪.\n\nبازه‌ی قیمت ۵۲ هفته‌ی اخیر از ۱۱۹٬۵۱۵ تا ۳۰۴٬۷۰۰ تومان بوده است.\n\n## آمار کلیدی\n\nبسته‌شدن قبلی\n\n۲۹۵٬۰۰۰\n\nباز\n\n۲۹۴٬۰۰۰\n\nبازه‌ی روز\n\n۲۹۴٬۰۰۰ – ۲۹۴٬۰۱۰\n\n...\n\n۱۱۹٬۵۱۵ – ۳۰۴٬۷۰۰\n\nتاریخچه‌ی روزانه از TGJU (tgju.org)\n\n...\n\n| نماد↕ | آخرین | تغییر | تغییر٪↕ | روند | واحد |\n| --- | --- | --- | --- | --- | --- |\n| دلار فردایی تهران USD_FARDAEI | ۳۰۱٬۵۰۰ | — | +۰٫۳۸٪ | | تومان |\n\n...\n\nقیمت دلار آمریکا از کجا می‌آید و چقدر به‌روز است؟\n\nنرخ دلار آمریکا در بازار آزاد تهران؛ مرجع بیشتر معاملات نقدی ارز و مبنای قیمت بسیاری از کالاهای وارداتی. قیمت به‌صورت لحظه‌ای از TGJU (tgju.org) گرفته می‌شود و برای معامله باید به مرجع رسمی هر بازار مراجعه کنید.","encrypted_index":"https://mkinvesting.ir/%D9%82%DB%8C%D9%85%D8%AA-%D8%AF%D9%84%D8%A7%D8%B1"}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://farazcrypto.ir/fa/price/dollar","title":"قیمت دلار امروز ۱۲ آذر — نرخ لحظه‌ای دلار آزاد به تومان | فراز","cited_text":"# قیمت دلار امروز — نرخ لحظه‌ای دلار آزاد\n\nقیمت دلار آمریکا امروز پنجشنبه ۱۲ آذر ۱۴۰۵ در بازار آزاد تهران ۲۹۴٬۰۱۰ تومان است که نسبت به دیروز ‪-۹۹۰‬ تومان (‪+۰٫۳۴٪‬) کاهش یافته است.\n\nدلار آمریکا — بازار آزاد تهران\n\n۲۹۴٬۰۱۰ تومان▲ ‪+۰٫۳۴٪‬ نسبت به دیروز\n\nسقف امروز: ۲۹۴٬۰۱۰کف امروز: ۲۹۴٬۰۰۰پایانی دیروز: ۲۹۵٬۰۰۰آخرین به‌روزرسانی: ۱۱:۳۲\n\n### ماشین‌حساب دلار آمریکا ⇆ تومان\n\nنرخ مبنا: لحظه‌ای بازار آزاد (۲۹۴٬۰۱۰ تومان).اعداد را تایپ کنید؛ محاسبه همان لحظه انجام می‌شود.\n\n...\n\n## قیمت ۱۴ روز اخیر — قیمت دلار\n\n| تاریخ | قیمت پایانی (تومان) | سقف | کف | تغییر |\n| --- | --- | --- | --- | --- |\n| ۱۲ آذر | ۲۹۴٬۰۱۰ | ۲۹۵٬۰۰۰ | ۲۹۴٬۰۰۰ | -۰٫۳۴٪ |\n\n...\n\nاز چند مرجع معتبر و مستقل بازار ایران به‌صورت موازی؛ در هر به‌روزرسانی (تقریباً هر ۴۵ ثانیه) سریع‌ترین منبع سالم ملاک است و اگر همه مراجع قطع شوند، دلار معامله‌شده در صرافی‌های ایرانی جایگزین می‌شود تا صفحه هرگز بدون نرخ نماند.\n\n...\n\nتفاوت دلار آزاد با دلار بانکی (نیما) چیست؟\n\nدلار آزاد نرخ واقعی تبادل در بازار تهران است — همان که صراف‌ها خرید و فروش می‌کنند. دلار نیما/بانکی نرخ رسمی برای واردات اساسی است و برای عموم مردم قابل استفاده نیست؛ به همین دلیل مرجع «قیمت دلار» در جستجو و رسانه‌ها همیشه نرخ آزاد است.\n\nآیا این نرخ برای معامله واقعی دلار قابل استفاده است؟\n\nاین نرخ، نرخ لحظه‌ای بازار برای رصد و تحلیل است. در معامله واقعی، صرافی یا صراف شما کمی کارمزد و فاصله خرید و فروش (اسپرد) اضافه می‌کند؛ معمولاً در حد چند صد تا چند هزار تومان بسته به مبلغ و محل معامله.","encrypted_index":"https://farazcrypto.ir/fa/price/dollar"}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://artesh.com/fa/dollar/","title":"قیمت دلار امروز ۱۲ آذر ۱۴۰۵: ۲۹۵,۰۳۰ تومان — نرخ دلار آزاد لحظه‌ای","cited_text":"قیمت دلار امروز ۱۲ آذر ۱۴۰۵: ۲۹۵,۰۳۰ تومان — نرخ دلار آزاد لحظه‌ای\n\n# قیمت دلار امروز، ۱۲ آذر ۱۴۰۵ (بازار آزاد) \n\n ۲۹۵,۰۳۰ تومان ▲ +۰.۰% نسبت به دیروز \n\n = ۲,۹۵۰,۳۰۰ ریال · بازه ۲۴ ساعت: ۲۹۵,۰۰۰–۲۹۵,۰۳۰ · به‌روزرسانی 4 minutes پیش \n\n این نرخ را هر روز در تلگرام بگیرید: کانال فارسی · English\n\n...\n\n## سؤال‌های رایج درباره قیمت دلار\n\nقیمت دلار امروز چنده؟\n\nقیمت دلار آزاد امروز ۱۲ آذر ۱۴۰۵ حدود ۲۹۵,۰۳۰ تومان (۲,۹۵۰,۳۰۰ ریال) است. این نرخ بازار آزاد تهران است که هر نیم ساعت از صرافی‌ها و سایت‌های نرخ مثل بن‌بست و tgju به‌روز می‌شود. نرخ دولتی و مرکز مبادله جداست.\n\nدلار آزاد یعنی چی و با دلار دولتی چه فرقی داره؟\n\nدلار آزاد نرخی است که مردم واقعاً در صرافی‌ها و بازار می‌خرند و می‌فروشند. دلار دولتی و نرخ مرکز مبادله را دولت تعیین می‌کند و فقط برای واردات خاص و ارز مسافرتی در دسترس است. فاصله این دو نرخ یکی از نشانه‌های فشار روی ریال است.\n\nتفاوت ریال و تومان چیه؟\n\nهر تومان ده ریال است. قیمت‌ها در ایران تقریباً همیشه به تومان گفته می‌شود، اما واحد پول رسمی ریال است. برای همین «۲۹۵,۰۳۰ تومان» و «۲,۹۵۰,۳۰۰ ریال» یک قیمت است.\n\n...\n\nاین نرخ از کجا می‌آید؟\n\nاز صرافی‌ها و سایت‌های نرخ بازار تهران (بن‌بست، tgju و نوبیتکس به‌عنوان پشتیبان)، هر سی دقیقه. اعداد پرت نسبت به میانه روز حذف می‌شوند.\n\n نرخ بازار آزاد (غیررسمی) هر دلار به ریال، هر ۳۰ دقیقه از تابلوهای نرخ تهران (بن‌بست، tgju، نوبیتکس). هر تومان ده ریال. صرفاً اطلاع‌رسانی.","encrypted_index":"https://artesh.com/fa/dollar/"}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://mediat.ir/dollar-price/","title":"قیمت دلار امروز پنج‌شنبه ۱۲ آذر ۱۴۰۵ | دلار آزاد ۲۹۵,۰۰۰ تومان","cited_text":"# قیمت دلار امروز پنج‌شنبه ۱۲ آذر ۱۴۰۵\n\nنبض بازار ارز\n\nقیمت دلار امروز پنج‌شنبه ۱۲ آذر ۱۴۰۵؛ دلار آزاد ۲۹۵,۰۰۰ تومان\n\n آخرین به‌روزرسانی: پنج‌شنبه ۱۲ آذر ۱۴۰۵ — ساعت ۰۷:۰۰ \n\nقیمت دلار امروز در بازار آزاد تهران به ۲۹۵,۰۰۰ تومان رسید. در معاملات امروز، دلار آزاد بین ۲۹۵,۰۰۰ و ۲۹۸,۸۰۰ تومان نوسان کرد و دامنهٔ نوسان روزانه ۱.۲۹ درصد بود. این صفحه نرخ لحظه‌ای دلار، یورو، درهم، پوند و دیگر ارزهای پرمعامله را مستقیماً از سامانه استعلام بازار ارز دریافت و بدون واسطه منتشر می‌کند.\n\n## جدول قیمت ارز امروز (تومان)\n\n| نام ارز | قیمت (تومان) | تغییر روزانه |\n| --- | --- | --- |\n| دلار آمریکا (بازار آزاد) | ۲۹۵,۰۰۰ تومان | ثابت |\n\n...\n\n## دلار امروز چنده؟ نرخ لحظه‌ای بازار آزاد و سبزه‌میدان\n\nدلار امروز چنده؟ هر دلار آمریکا در بازار آزاد تهران ۲۹۵,۰۰۰ تومان معامله می‌شود در معاملات امروز، دلار آزاد بین ۲۹۵,۰۰۰ و ۲۹۸,۸۰۰ تومان نوسان کرد و دامنهٔ نوسان روزانه ۱.۲۹ درصد بود. نرخ سبزه‌میدان و صرافی‌های میدان فردوسی معمولاً چند تومان با میانگین بازار اختلاف دارد؛ عدد جدول بالا میانگین معاملات است، نه نرخ تابلو یک صرافی خاص.\n\n## قیمت دلار امروز چطور تعیین می‌شود؟\n\n- نرخ دلار آزاد بر پایه میانگین معاملات صرافی‌های تهران و سبزه‌میدان به‌روزرسانی می‌شود و هر نوسان سیاسی یا ارزی سریع در آن بازتاب پیدا می‌کند.\n- اختلاف نرخ خرید و فروش (اسپرد) در بازار آزاد معمولاً بین ۰.۵ تا ۲ درصد است؛ نرخی که در این جدول می‌بینید نرخ معامله است، نه نرخ تابلو صرافی.\n\n...\n\nمنبع داده: سامانه استعلام بازار ارز (tgju) — بازخوانی خودکار هر ۳۰ دقیقه.","encrypted_index":"https://mediat.ir/dollar-price/"}}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1}
+
+event: content_block_start
+data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":"","citations":[]}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ب"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ر اساس ن"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"تایج ج"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ستجو، قیمت"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" دلار آزاد در"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" ت"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"هران در"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" پ"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"نجشنبه "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۱۲ آذر "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۱۴۰۵"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" حدود **"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۲۹۴"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" ت"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ا ۲۹۵"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" هزار تومان**"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" است. ت"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ق"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ریباً "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۲۹۵"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"٬۰۰۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" تومان."}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"\n\nمنب"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ع‌ها به"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" این"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" صورت ع"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"د"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"د دا"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ده‌اند:"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"\n- m"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"kinvesting.ir"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"،"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" با"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" دا"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ده از TGJU: "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۲۹۴"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"٬۰۱۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" تومان. مح"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"دوده ام"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"روز ۲۹"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۴٬۰۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۰ تا ۲"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۹۴٬۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۱"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۰ و"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" پایانی د"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"یروز ۲۹"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۵٬۰۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۰ بو"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ده است.\n- far"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"azcrypto.ir"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"/"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"fa/price/dollar"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":": ۲۹۴"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"٬۰۱۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" تومان"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"\n- art"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"esh.com/fa/"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"dollar: ۲"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۹۵٬۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۳۰ تومان"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"\n- mediat.ir/"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"dollar-price: "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۲۹۵٬"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۰۰۰ توم"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ان\n- صراف ("}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"xn--"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"mgbtl4c."}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"com/rates/dollar"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"): ۲۹۵"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"٬۴۸۰"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" تومان"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"\n- تتر ("}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"USDT) ط"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"بق س"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ایت صراف: ح"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"دود ۲۹"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۵٬۵"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"۹۸ تومان"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"\n\nاین اع"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"داد ل"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"حظه‌ای ه"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ستند و با ساعت"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" به‌روزرسان"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ی ه"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ر سایت ک"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"می ف"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"رق می‌کنند"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":". هر ص"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ر"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"افی ه"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"م مع"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"مولاً م"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"قدا"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ری اس"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"پرد ی"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"ا کارمزد اض"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"افه می‌کند."}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" برای مع"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"امله واقعی،"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" نرخ را"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":" از صرافی یا t"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"gju."}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"org ب"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"گ"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"یرید."}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":2}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"container":null,"stop_details":null,"stop_reason":"end_turn","stop_sequence":null},"usage":{"input_tokens":6,"output_tokens":636,"output_tokens_details":null,"cache_creation_input_tokens":5361,"cache_read_input_tokens":1904,"cache_creation":null,"server_tool_use":{"web_search_requests":1,"web_fetch_requests":0,"tool_calls_requested":1,"tool_calls_executed":1},"service_tier":null,"speed":"standard","cost":0.0269649,"cost_details":{"upstream_inference_cost":0.0199649,"upstream_inference_prompt_cost":0.0136049,"upstream_inference_completions_cost":0.006359999999999999}},"context_management":null}
+
+event: message_stop
+data: {"type":"message_stop"}
+

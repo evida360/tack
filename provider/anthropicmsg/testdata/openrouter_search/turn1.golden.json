@@ -1,0 +1,41 @@
+{
+  "max_tokens": 2048,
+  "messages": [
+    {
+      "content": [
+        {
+          "text": "امروز قیمت دلار در بازار آزاد تهران چند است؟ منبع بده",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "model": "anthropic/claude-sonnet-5.5",
+  "output_config": {
+    "effort": "low"
+  },
+  "system": [
+    {
+      "text": "You are tack.",
+      "type": "text"
+    }
+  ],
+  "tools": [
+    {
+      "type": "openrouter:web_search",
+      "parameters": {
+        "engine": "exa",
+        "max_results": 5
+      }
+    }
+  ],
+  "provider": {
+    "order": [
+      "anthropic"
+    ],
+    "allow_fallbacks": false,
+    "require_parameters": true
+  },
+  "stream": true
+}
