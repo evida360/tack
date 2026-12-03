@@ -6125,6 +6125,24 @@ Scope out: the examples' other behaviour.
 **Tests** — `TestRunnerSeam_BlockCause`, `TestCallbackSeam_LedgerModel`.
 **Story DoD** — Default DoD.
 
+### E30-S09 — anthropicmsg: OpenRouter web search server tool
+**Story** — As **P2 (host developer)**, I want a Claude model on OpenRouter's Messages API to search the web with OpenRouter's own search tool and engine, so that a host keeps the same search (engine Exa) when it moves Claude from Chat Completions to the Messages wire (evida-desk T142, DESK DR-26).
+**Context** — E03-S02, S-54 (`servertools.go`), the openaichat mapping in `provider/openaichat/openrouter.go`; V-25 (recorded responses in `provider/anthropicmsg/testdata/openrouter_search/`).
+- A `llm.ServerWebSearch` whose `Options` is non-empty is sent as `{"type":"openrouter:web_search","parameters":<Options>}`, exactly as openaichat sends it. Without `Options` the native Anthropic web search tool is sent, as today. The profile still gates the kind (`Capabilities.ServerTools`).
+- OpenRouter answers with a `server_tool_use` block named `openrouter:web_search` and a `text` block whose `citations` hold the results (`web_search_result_location`: `url`, `title`, `cited_text`), streamed as `citations_delta`; there is no `*_tool_result` block (V-25).
+- The `server_tool_use` block is kept as provider data, as today. A text block that carries citations is kept so that replaying it in the next request is accepted by OpenRouter; an empty text block must never be replayed as plain text.
+- `usage.server_tool_use.web_search_requests` is read into the usage where `llm.Usage` has a field for it; no new exported identifier.
+Depends on: V-25 (DONE), V-26 (two-turn replay of a searched turn on OpenRouter, verified live after the build). Builder: medium.
+Owned paths: `provider/anthropicmsg/servertools.go`, `provider/anthropicmsg/stream.go`, `provider/anthropicmsg/request.go`, new `provider/anthropicmsg/openrouter_search_test.go`, new `provider/anthropicmsg/testdata/openrouter_search/`; also (amended A-56) `models/profiles.json` (`anthropicmsg/openrouter-claude-5` lists `"serverTools":["web_search"]`) the `NativeSearch` doc comment in `tools/web/native.go`, and E12-S03's `tools/web/native_test.go` (its direct-Anthropic case calls `web.NativeSearch(2, nil)`: `NativeSearch` options are for OpenRouter, and with options the tool now goes out in OpenRouter's form).
+Context pack: E03-S02, S-54, Appendix D.2, V-25, V-26, AGENTS.md, PROGRESS.md, REVIEW-CHECKLIST.md.
+Scope out: a new exported identifier; a stream event for citations (a host reads them from its transport); web fetch on OpenRouter.
+**Acceptance Criteria**
+- AC-1 A web search server tool with `Options` `{"engine":"exa"}` goes out as `{"type":"openrouter:web_search","parameters":{"engine":"exa"}}`; one without `Options` goes out as the native tool; a profile that does not list the kind sends neither.
+- AC-2 The recorded V-25 stream is assembled into a response that keeps the `server_tool_use` block and the cited text, with the answer text intact and the cost and search count read.
+- AC-3 The assembled searched turn, replayed as history, produces a request body with no empty plain text block and with the search blocks in order.
+**Tests** — `openrouter_search_test.go::TestOpenRouterSearch_RequestShape`, `TestOpenRouterSearch_StreamAssembly`, `TestOpenRouterSearch_Replay`.
+**Story DoD** — Default DoD.
+
 ---
 
 ## 18. Session Protocol
