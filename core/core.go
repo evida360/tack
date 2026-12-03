@@ -116,8 +116,8 @@ type RetryPolicy struct {
 	MaxAttempts int           `json:"maxAttempts"` // including the first attempt
 	BaseDelay   time.Duration `json:"baseDelay"`
 	MaxDelay    time.Duration `json:"maxDelay"`
-	// MaxRetryAfter caps a server's Retry-After wait (CCR-04). 0 means no cap. Not enforced until
-	// E30-S01 (A-55).
+	// MaxRetryAfter caps a server's Retry-After wait. 0 means no cap. A wait above a non-zero cap
+	// takes the next OnUnavailable fallback, or fails at once with the provider error's code (A-55).
 	MaxRetryAfter time.Duration `json:"maxRetryAfter,omitempty"`
 }
 
@@ -165,6 +165,7 @@ type Config struct {
 	Model    string
 	Effort   llm.Effort
 	// System is the system prompt. It is frozen per session segment; per-run instructions go in RunRequest.Reminder.
+	// RunRequest.System overrides it for one run; with Store, a changed prompt compacts as system_changed.
 	System   string
 	Tools    []tool.Tool
 	Profiles *models.Registry // nil: models.Default()
@@ -177,9 +178,9 @@ type Config struct {
 	ModelIdleTimeout   time.Duration // no stream event for this long fails the call with a timeout
 	ModelCallTimeout   time.Duration
 	MaxParallelTools   int
-	MaxToolResultChars int // 0: default; negative: no truncation (CCR-04; negative values enforced by E30-S03)
+	MaxToolResultChars int // 0: default; negative: no truncation
 	SubmitToolName     string
-	// SubmitToolDescription is the submit tool's description. "" keeps CP-SCR10-11 (CCR-04; used from E30-S03).
+	// SubmitToolDescription is the submit tool's description. "" keeps CP-SCR10-11.
 	SubmitToolDescription string
 	OutputRetries         int
 	Compaction            CompactionConfig
@@ -291,8 +292,8 @@ type RunRequest struct {
 	History   []llm.Message // without Store only: the prior conversation, oldest first
 	Input     []llm.Block   // the new user turn; at least one text or image block
 	Model     string        // overrides Config.Model for this run
-	// System overrides Config.System for this run (CCR-04; used from E30-S03). With Store, a changed
-	// system prompt follows the usual system_changed rule of §12.5.1 step 5.
+	// System overrides Config.System for this run. With Store, a changed prompt follows the
+	// system_changed rule of §12.5.1 step 5. Subagents do not inherit it.
 	System string
 	Effort llm.Effort  // overrides Config.Effort for this run
 	Tools  []tool.Tool // added after Config.Tools; names must not collide

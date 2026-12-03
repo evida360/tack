@@ -8230,7 +8230,7 @@ type Input struct {
 	ResultError bool            // PostToolUse, PostToolUseFailure
 
 	Model     string        // PreModelCall, PostModelCall
-	ErrorCode llm.ErrorCode // PostModelCall: the code of a failed call (CCR-05; set from E30-S02); "" otherwise
+	ErrorCode llm.ErrorCode // PostModelCall: the code of a failed call; "" for an answered call
 	Usage     llm.Usage     // PostModelCall: this call; Stop and SessionEnd: the run so far
 
 	FinalText string // Stop: the assistant's final text
@@ -8256,7 +8256,7 @@ type Output struct {
 	Decision Decision
 	Reason   string
 	Code     string // failure code for blocked runs, e.g. "agent_budget_exhausted"
-	// Cause, with Block, is kept as the run failure's Err (CCR-05; used from E30-S02). Nil means no cause.
+	// Cause, with Block, is kept as the run failure's Err (errors.Is holds). Nil means no cause.
 	Cause error
 	// UpdatedInput replaces the tool input (PreToolUse only); it must still match the tool's schema.
 	UpdatedInput json.RawMessage
@@ -8766,8 +8766,8 @@ type RetryPolicy struct {
 	MaxAttempts int           `json:"maxAttempts"` // including the first attempt
 	BaseDelay   time.Duration `json:"baseDelay"`
 	MaxDelay    time.Duration `json:"maxDelay"`
-	// MaxRetryAfter caps a server's Retry-After wait (CCR-04). 0 means no cap. Not enforced until
-	// E30-S01 (A-55).
+	// MaxRetryAfter caps a server's Retry-After wait. 0 means no cap. A wait above a non-zero cap
+	// takes the next OnUnavailable fallback, or fails at once with the provider error's code (A-55).
 	MaxRetryAfter time.Duration `json:"maxRetryAfter,omitempty"`
 }
 
@@ -8814,6 +8814,7 @@ type Config struct {
 	Tools    []tool.Tool
 	Profiles *models.Registry // nil: models.Default()
 
+	// RunRequest.System overrides it for one run; with Store, a changed prompt compacts as system_changed.
 	MaxTurns           int
 	Budget             Budget
 	Retry              RetryPolicy
@@ -8822,9 +8823,9 @@ type Config struct {
 	ModelIdleTimeout   time.Duration // no stream event for this long fails the call with a timeout
 	ModelCallTimeout   time.Duration
 	MaxParallelTools   int
-	MaxToolResultChars int // 0: default; negative: no truncation (CCR-04; negative values enforced by E30-S03)
+	MaxToolResultChars int // 0: default; negative: no truncation
 	SubmitToolName     string
-	// SubmitToolDescription is the submit tool's description. "" keeps CP-SCR10-11 (CCR-04; used from E30-S03).
+	// SubmitToolDescription is the submit tool's description. "" keeps CP-SCR10-11.
 	SubmitToolDescription string
 	OutputRetries         int
 	Compaction            CompactionConfig
@@ -8933,8 +8934,8 @@ type RunRequest struct {
 	History   []llm.Message // without Store only: the prior conversation, oldest first
 	Input     []llm.Block   // the new user turn; at least one text or image block
 	Model     string        // overrides Config.Model for this run
-	// System overrides Config.System for this run (CCR-04; used from E30-S03). With Store, a changed
-	// system prompt follows the usual system_changed rule of §12.5.1 step 5.
+	// System overrides Config.System for this run. With Store, a changed prompt follows the
+	// system_changed rule of §12.5.1 step 5. Subagents do not inherit it.
 	System string
 	Effort llm.Effort  // overrides Config.Effort for this run
 	Tools  []tool.Tool // added after Config.Tools; names must not collide

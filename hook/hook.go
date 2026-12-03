@@ -46,7 +46,7 @@ type Input struct {
 	ResultError bool            // PostToolUse, PostToolUseFailure
 
 	Model     string        // PreModelCall, PostModelCall
-	ErrorCode llm.ErrorCode // PostModelCall: the code of a failed call (CCR-05; set from E30-S02); "" otherwise
+	ErrorCode llm.ErrorCode // PostModelCall: the code of a failed call; "" for an answered call
 	Usage     llm.Usage     // PostModelCall: this call; Stop and SessionEnd: the run so far
 
 	FinalText string // Stop: the assistant's final text
@@ -72,7 +72,7 @@ type Output struct {
 	Decision Decision
 	Reason   string
 	Code     string // failure code for blocked runs, e.g. "agent_budget_exhausted"
-	// Cause, with Block, is kept as the run failure's Err (CCR-05; used from E30-S02). Nil means no cause.
+	// Cause, with Block, is kept as the run failure's Err (errors.Is holds). Nil means no cause.
 	Cause error
 	// UpdatedInput replaces the tool input (PreToolUse only); it must still match the tool's schema.
 	UpdatedInput json.RawMessage
