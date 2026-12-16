@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/chat/completions",
+        "bodySha256": "8881f3ca32bcf9e8ed6d7ccd31b926614f9f3808f98d6a000fdf24ba74d57506",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream; charset=utf-8"
+          ]
+        },
+        "body": ": OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"1, 2, 3, \"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"4, 5, 6, 7\"},\"finish_reason\":null,\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\",\"index\":0}],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1764417600,\"id\":\"gen-1764417600-Qk3dT9aZ\",\"model\":\"google/gemini-3.8-flash\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":8,\"cost\":0.0000214,\"prompt_tokens\":13,\"prompt_tokens_details\":{\"cached_tokens\":0},\"total_tokens\":21}}\n\ndata: [DONE]\n\n"
+      }
+    }
+  ],
+  "synthetic": true
+}

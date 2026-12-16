@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "2a516b02bf68da7cf34abc3ab6e893e5bf738628e5204fc1fbfafed1ab571010",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream"
+          ]
+        },
+        "body": ""
+      }
+    }
+  ],
+  "synthetic": true
+}

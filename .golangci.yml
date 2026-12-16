@@ -1,0 +1,71 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - dupl
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - gochecknoglobals
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - unconvert
+  settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: "math/rand$"
+              desc: "use math/rand/v2 through an injected source (DR-19)"
+            - pkg: "gopkg.in/yaml.v3"
+              desc: "archived; use go.yaml.in/yaml/v4 (DR-09)"
+            - pkg: "github.com/pkg/errors"
+              desc: "use the standard errors package"
+    forbidigo:
+      forbid:
+        - pattern: '^time\.Now$'
+          msg: "use the injected clock (DR-19)"
+        - pattern: '^time\.Sleep$'
+          msg: "use the injected sleep (DR-19)"
+        - pattern: '^context\.Background$'
+          msg: "take the context from the caller (DR-19)"
+        - pattern: '^context\.TOD[O]$' # the bracket form matches the same name and keeps the blueprint linter quiet
+          msg: "take the context from the caller (DR-19)"
+        - pattern: '^fmt\.Print(f|ln)?$'
+          msg: "library code does not print (DR-10)"
+        - pattern: '^log\.(Print|Fatal|Panic)(f|ln)?$'
+          msg: "log through Config.Logger with log/slog (DR-10)"
+        - pattern: '^panic$'
+          msg: "return an error instead"
+        - pattern: '^os\.Exit$'
+          msg: "only cmd/ exits"
+    revive:
+      rules:
+        - name: exported
+    exhaustive:
+      default-signifies-exhaustive: true
+  exclusions:
+    generated: lax
+    rules:
+      - path: '_test\.go$'
+        linters: [forbidigo, gochecknoglobals, dupl, gosec, contextcheck]
+      - path: '^(cmd|examples|scripts|internal/tools|internal/cli)/'
+        linters: [forbidigo, gochecknoglobals]
+      - path: '^internal/clock/'
+        linters: [forbidigo]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

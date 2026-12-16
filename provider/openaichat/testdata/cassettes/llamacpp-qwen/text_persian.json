@@ -1,0 +1,41 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "f018029c7b52541c25071a7c423db82dd1119245948fecf82f4ded03e1460941",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream"
+          ],
+          "Date": [
+            "Sun, 29 Nov 2026 07:40:36 GMT"
+          ],
+          "Server": [
+            "Caddy",
+            "uvicorn"
+          ],
+          "X-Request-Id": [
+            "66991e9cacfaac6d13b2a8d9ca3a1e4e"
+          ]
+        },
+        "body": "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"created\":1795938038,\"id\":\"chatcmpl-sEAU50MHtZH2YpylLP0fohgqBIaFhRP0\",\"model\":\"qwen3.8-27b\",\"system_fingerprint\":\"b12276-7592b61d3\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"سلام\"}}],\"created\":1795938038,\"id\":\"chatcmpl-sEAU50MHtZH2YpylLP0fohgqBIaFhRP0\",\"model\":\"qwen3.8-27b\",\"system_fingerprint\":\"b12276-7592b61d3\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"delta\":{}}],\"created\":1795938038,\"id\":\"chatcmpl-sEAU50MHtZH2YpylLP0fohgqBIaFhRP0\",\"model\":\"qwen3.8-27b\",\"system_fingerprint\":\"b12276-7592b61d3\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1795938038,\"id\":\"chatcmpl-sEAU50MHtZH2YpylLP0fohgqBIaFhRP0\",\"model\":\"qwen3.8-27b\",\"system_fingerprint\":\"b12276-7592b61d3\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":2,\"prompt_tokens\":25,\"total_tokens\":27,\"prompt_tokens_details\":{\"cached_tokens\":0}},\"timings\":{\"cache_n\":0,\"prompt_n\":25,\"prompt_ms\":487.355,\"prompt_per_token_ms\":19.4942,\"prompt_per_second\":51.29730894317284,\"predicted_n\":2,\"predicted_ms\":47.162,\"predicted_per_token_ms\":47.162,\"predicted_per_second\":21.203511301471526,\"draft_n\":3,\"draft_n_accepted\":0}}\n\ndata: [DONE]\n\n"
+      }
+    }
+  ]
+}

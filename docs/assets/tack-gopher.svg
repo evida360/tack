@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img">
+  <title>The tack gopher</title>
+  <desc>A Go gopher holding a giant red pushpin that it has tacked into the ground.</desc>
+  <!--
+    The tack gopher, based on the Go gopher designed by Renée French and
+    licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+    Layout: a round night-teal badge; the gopher stands on the ground on the
+    left and holds the pin it has tacked in on the right. Everything stays
+    inside the circle, so a round avatar crop loses nothing.
+  -->
+  <defs>
+    <radialGradient id="sky" cx="256" cy="210" r="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#18424F"/>
+      <stop offset="1" stop-color="#0F2D38"/>
+    </radialGradient>
+    <clipPath id="badge">
+      <circle cx="256" cy="256" r="240"/>
+    </clipPath>
+    <clipPath id="cap">
+      <rect x="352" y="158" width="104" height="50" rx="18"/>
+    </clipPath>
+  </defs>
+  <style>
+    .ink { stroke: #0A1A20; stroke-linejoin: round; stroke-linecap: round; }
+    .ink-fill { fill: #0A1A20; }
+    .white { fill: #FFFFFF; }
+    .fur { fill: #7AD3E7; }
+    .fur-shade { fill: #58B9D0; }
+    .tan { fill: #F2D3AB; }
+    .pin { fill: #E9474E; }
+    .pin-dark { fill: #B5313A; }
+    .pin-light { fill: #FF8E8E; }
+    .pin-shine { fill: none; stroke: #FF8E8E; stroke-linecap: round; }
+    .steel { fill: #D7DFE3; }
+    .steel-shine { fill: none; stroke: #FFFFFF; stroke-linecap: round; }
+    .ground { fill: #1A4757; stroke: #24596B; }
+    .soil { fill: #0C2630; }
+    .crumb { fill: #2A6476; }
+  </style>
+
+  <!-- Badge -->
+  <circle cx="256" cy="256" r="240" fill="url(#sky)"/>
+
+  <!-- The pin, drawn before the ground so that its needle goes into it -->
+  <g transform="translate(19.3 5.5) scale(0.9)">
+    <path class="steel ink" stroke-width="5" d="M397 368 L411 368 L406.5 480 L401.5 480 Z"/>
+    <path class="steel-shine" stroke-width="2.5" opacity="0.8" d="M401 374 L402.5 424"/>
+    <path class="pin" d="M384 206 C390 250 390 300 376 354 L432 354 C418 300 418 250 424 206 Z"/>
+    <path class="pin-dark" d="M412 206 C414 250 414 300 416 354 L432 354 C418 300 418 250 424 206 Z"/>
+    <path class="pin-shine" stroke-width="6" d="M394 222 C397 256 396 296 388 338"/>
+    <path class="ink" fill="none" stroke-width="6" d="M384 206 C390 250 390 300 376 354 L432 354 C418 300 418 250 424 206 Z"/>
+    <rect class="pin ink" stroke-width="6" x="358" y="350" width="92" height="22" rx="11"/>
+    <rect class="pin" x="352" y="158" width="104" height="50" rx="18"/>
+    <g clip-path="url(#cap)">
+      <rect class="pin-dark" x="428" y="158" width="28" height="50"/>
+      <ellipse class="pin-light" cx="404" cy="167" rx="46" ry="7.5" opacity="0.8"/>
+    </g>
+    <rect class="ink" fill="none" stroke-width="6" x="352" y="158" width="104" height="50" rx="18"/>
+  </g>
+
+  <!-- Ground, with the hole the needle went into -->
+  <g clip-path="url(#badge)">
+    <ellipse class="ground" stroke-width="3" cx="260" cy="576" rx="600" ry="160"/>
+  </g>
+  <ellipse class="soil" cx="383" cy="420" rx="13" ry="4"/>
+  <circle class="crumb" cx="364" cy="416" r="2.5"/>
+  <circle class="crumb" cx="401" cy="417" r="2"/>
+
+  <!-- The gopher -->
+  <g transform="translate(19.3 5.5) scale(0.9)">
+    <ellipse class="soil" cx="212" cy="458" rx="120" ry="11" opacity="0.5"/>
+
+    <circle class="fur ink" stroke-width="7" cx="118" cy="134" r="26"/>
+    <circle class="fur-shade" cx="113" cy="129" r="12"/>
+    <circle class="fur ink" stroke-width="7" cx="306" cy="134" r="26"/>
+    <circle class="fur-shade" cx="311" cy="129" r="12"/>
+
+    <path class="fur ink" stroke-width="7" d="M212 110 C286 110 336 150 338 222 C340 280 342 330 342 380 C342 428 300 446 212 446 C124 446 82 428 82 380 C82 330 84 280 86 222 C88 150 138 110 212 110 Z"/>
+    <ellipse class="white" cx="150" cy="146" rx="30" ry="13" opacity="0.22" transform="rotate(-32 150 146)"/>
+
+    <circle class="white ink" stroke-width="6" cx="164" cy="192" r="46"/>
+    <circle class="white ink" stroke-width="6" cx="260" cy="192" r="46"/>
+    <circle class="ink-fill" cx="182" cy="184" r="17"/>
+    <circle class="ink-fill" cx="278" cy="184" r="17"/>
+    <circle class="white" cx="176" cy="178" r="6"/>
+    <circle class="white" cx="272" cy="178" r="6"/>
+
+    <rect class="white ink" stroke-width="5" x="199" y="282" width="26" height="26" rx="5"/>
+    <path class="ink" stroke-width="4" d="M212 292 L212 306"/>
+    <ellipse class="tan ink" stroke-width="6" cx="212" cy="262" rx="48" ry="30"/>
+    <path class="ink-fill" d="M195 240 Q212 230 229 240 Q224 256 212 257 Q200 256 195 240 Z"/>
+    <ellipse class="white" cx="206" cy="241" rx="4" ry="2.5" opacity="0.5"/>
+
+    <ellipse class="tan ink" stroke-width="6" cx="86" cy="304" rx="15" ry="27" transform="rotate(20 86 304)"/>
+    <ellipse class="tan ink" stroke-width="6" cx="368" cy="286" rx="38" ry="15" transform="rotate(-18 368 286)"/>
+
+    <ellipse class="tan ink" stroke-width="6" cx="160" cy="446" rx="32" ry="13" transform="rotate(-6 160 446)"/>
+    <ellipse class="tan ink" stroke-width="6" cx="264" cy="446" rx="32" ry="13" transform="rotate(6 264 446)"/>
+  </g>
+</svg>

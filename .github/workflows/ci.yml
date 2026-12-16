@@ -1,0 +1,87 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # gitleaks scans the history
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install bubblewrap (the Linux sandbox, E15-S03)
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - run: make tools
+      - run: make check
+      - name: Show whether the sandbox tests ran or were skipped
+        shell: bash
+        run: |
+          out=$(go test -count=1 -v -run 'TestSandbox_|TestBash_RealSandbox' ./sandbox/ ./tools/coding/)
+          printf '%s\n' "$out" | grep -E 'sandbox tests (ran|skipped)'
+
+  test-go127:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+      - run: go test -race -count=1 ./...
+
+  owned-paths:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'story/')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Story ID from the branch name
+        id: story
+        run: echo "id=$(echo "$GITHUB_HEAD_REF" | sed -E 's#^story/(E[0-9]{2}-S[0-9]{2}).*#\1#')" >> "$GITHUB_OUTPUT"
+      - env:
+          STORY_ID: ${{ steps.story.outputs.id }}
+        run: go run ./internal/tools/ownedpaths -base "origin/$GITHUB_BASE_REF" "$STORY_ID"
+
+  # Runs the Linux sandbox for real under bubblewrap: the tests assert what a sandboxed command can
+  # and cannot do. TACK_TEST_BWRAP=1 makes them fail instead of skip when bwrap cannot run.
+  sandbox-bwrap:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - name: Allow unprivileged user namespaces (Ubuntu 24.04 restricts them through AppArmor)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version
+      - name: Real bwrap sandbox tests
+        shell: bash
+        env:
+          TACK_TEST_BWRAP: "1"
+          TACK_TEST_BWRAP_NET: "1"
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v -run 'Bwrap|Sandbox|Secrets|TempDir' ./sandbox/... ./tools/coding/... | tee bwrap-test.out
+          if grep -E -- '--- SKIP: (TestBwrap_|TestBash_DirectoryCarriesInBwrap)' bwrap-test.out; then
+            echo "a real bwrap test was skipped" >&2
+            exit 1
+          fi

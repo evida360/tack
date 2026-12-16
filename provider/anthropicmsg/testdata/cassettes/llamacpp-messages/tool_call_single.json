@@ -1,0 +1,68 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/messages",
+        "bodySha256": "211b477820804937b1be48f89e909bd2cb9389206aa9119a4f10b6d9c6336cdf",
+        "headers": {
+          "Accept": [
+            "application/json"
+          ],
+          "Anthropic-Version": [
+            "2026-10-21"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ],
+          "User-Agent": [
+            "Anthropic/Go 2.0.0"
+          ],
+          "X-Stainless-Arch": [
+            "x64"
+          ],
+          "X-Stainless-Lang": [
+            "go"
+          ],
+          "X-Stainless-Os": [
+            "Linux"
+          ],
+          "X-Stainless-Package-Version": [
+            "2.0.0"
+          ],
+          "X-Stainless-Retry-Count": [
+            "0"
+          ],
+          "X-Stainless-Runtime": [
+            "go"
+          ],
+          "X-Stainless-Runtime-Version": [
+            "go1.26.11"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "text/event-stream"
+          ],
+          "Date": [
+            "Sun, 29 Nov 2026 07:46:15 GMT"
+          ],
+          "Server": [
+            "Caddy",
+            "uvicorn"
+          ],
+          "X-Request-Id": [
+            "d33ed612812383d8e61ac51d91603f44"
+          ]
+        },
+        "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"chatcmpl-EbnSNEjXCxczjJwajpNuNdhh5pbUfP50\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"qwen3.8-27b\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"cache_read_input_tokens\":270,\"input_tokens\":4,\"output_tokens\":0}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"4GZFDJq06rsI0dShNkkWTmceBKDwijEY\",\"name\":\"get_weather\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"city\\\":\\\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"T\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"ok\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"yo\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":28}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      }
+    }
+  ]
+}

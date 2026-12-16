@@ -1,0 +1,10 @@
+data: {"id":"gen-2","model":"m","choices":[{"index":0,"delta":{"role":"assistant","reasoning_details":[{"index":0,"type":"reasoning.text","text":"a"}]},"finish_reason":null}]}
+
+data: {"id":"gen-2","model":"m","choices":[{"index":0,"delta":{"reasoning_details":[{"index":0,"text":"b"}]},"finish_reason":null}]}
+
+data: {"id":"gen-2","model":"m","choices":[{"index":0,"delta":{"reasoning_details":[{"index":1,"type":"reasoning.encrypted","data":"Zm9v"}]},"finish_reason":null}]}
+
+data: {"id":"gen-2","model":"m","choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}
+
+data: [DONE]
+

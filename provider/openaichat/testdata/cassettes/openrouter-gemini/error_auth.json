@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/chat/completions",
+        "bodySha256": "444f50ebee8b49e1305e4a2843deaf4a1c5fa23ce4db5391e42a52bc9ffd722e",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "body": "{\"error\":{\"code\":401,\"message\":\"No auth credentials found\"}}"
+      }
+    }
+  ],
+  "synthetic": true
+}

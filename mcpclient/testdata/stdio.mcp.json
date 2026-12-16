@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "${PROJECT_DIR}"]
+    },
+    "github": {
+      "command": "${TOOLS_DIR}/github-mcp",
+      "args": ["stdio"],
+      "env": {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}",
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
+}

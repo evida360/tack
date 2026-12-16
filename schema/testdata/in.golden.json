@@ -1,0 +1,1 @@
+{"type":"object","properties":{"city":{"type":"string","description":"the city name"},"days":{"type":"integer"}},"required":["city"],"additionalProperties":false}

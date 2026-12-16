@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("data: {\"a\":1}\r\n\r\n: c\r\ndata:x\ndata: y\n\ndata: [DONE]\n\n")

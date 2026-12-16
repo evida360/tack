@@ -1,0 +1,9 @@
+/bin/
+/cover.out
+/eval-out/
+/dist/
+*.test
+.env
+.env.*
+!.env.example
+.DS_Store

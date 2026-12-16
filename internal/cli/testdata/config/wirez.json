@@ -1,0 +1,9 @@
+{
+  "providers": {
+    "openrouter":        {"wirez": "openai-chat",        "baseURL": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY", "dialect": "openrouter"},
+    "openrouter-claude": {"wire": "anthropic-messages", "baseURL": "https://openrouter.ai/api",    "authTokenEnv": "OPENROUTER_API_KEY"},
+    "anthropic":         {"wire": "anthropic-messages", "apiKeyEnv": "ANTHROPIC_API_KEY"},
+    "local":             {"wire": "openai-chat",        "baseURL": "http://127.0.0.1:8000/v1", "dialect": "vllm", "idleTimeout": "180s"}
+  },
+  "default": {"provider": "openrouter", "model": "google/gemini-3.8-flash", "effort": "low"}
+}

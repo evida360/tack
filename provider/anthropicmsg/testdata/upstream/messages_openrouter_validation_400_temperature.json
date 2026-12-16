@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/messages",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "anthropic/claude-sonnet-5.5",
+      "max_tokens": 50,
+      "temperature": 5,
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "type": "error",
+      "error": {
+        "type": "invalid_request_error",
+        "message": "Expected temperature to be at most 2, received 5",
+        "error_type": "invalid_request"
+      },
+      "request_id": "gen-REDACTED",
+      "metadata": {
+        "provider_name": null
+      }
+    }
+  }
+}

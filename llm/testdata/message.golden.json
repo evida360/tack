@@ -1,0 +1,64 @@
+{
+  "role": "assistant",
+  "blocks": [
+    {
+      "kind": "text",
+      "text": "سلام دنیا",
+      "cacheBreakpoint": true
+    },
+    {
+      "kind": "image",
+      "image": {
+        "mediaType": "image/png",
+        "data": "AQID"
+      }
+    },
+    {
+      "kind": "tool_use",
+      "toolUse": {
+        "id": "tu_1",
+        "name": "read",
+        "input": {
+          "path": "a.txt"
+        }
+      }
+    },
+    {
+      "kind": "tool_result",
+      "toolResult": {
+        "toolUseId": "tu_1",
+        "content": [
+          {
+            "kind": "text",
+            "text": "file body"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "kind": "reasoning",
+      "reasoning": {
+        "provider": "p",
+        "model": "m",
+        "binding": "b",
+        "text": "thinking",
+        "opaque": {
+          "sig": "x"
+        }
+      }
+    },
+    {
+      "kind": "provider_data",
+      "providerData": {
+        "provider": "p",
+        "model": "m",
+        "binding": "b",
+        "type": "web_search_result",
+        "raw": {
+          "hits": 1
+        }
+      }
+    }
+  ]
+}

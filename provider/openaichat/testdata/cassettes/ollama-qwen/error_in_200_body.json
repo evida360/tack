@@ -1,0 +1,32 @@
+{
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "bodySha256": "10c57d730a8e14ed6cd277cd318e17592bb4ab2e74e98d95ee517900d43baee4",
+        "headers": {
+          "Accept": [
+            "text/event-stream"
+          ],
+          "Authorization": [
+            "[redacted]"
+          ],
+          "Content-Type": [
+            "application/json"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "body": "{\"error\":{\"code\":429,\"message\":\"Rate limit exceeded: too many requests\",\"type\":\"rate_limit\"}}"
+      }
+    }
+  ],
+  "synthetic": true
+}

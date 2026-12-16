@@ -1,0 +1,108 @@
+{
+  "max_tokens": 2048,
+  "messages": [
+    {
+      "content": [
+        {
+          "text": "What is the weather in Tokyo today? Cite sources.",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "content": [
+        {
+          "type": "server_tool_use",
+          "id": "toolu_015acU4NEAoYwnfV7TSo3U45",
+          "name": "openrouter:web_search",
+          "input": {
+            "query": "weather in Tokyo today"
+          }
+        },
+        {
+          "type": "text",
+          "text": "",
+          "citations": [
+            {
+              "type": "web_search_result_location",
+              "url": "https://example.com/weather/tokyo-1",
+              "title": "Tokyo weather report 1",
+              "cited_text": "Tokyo weather update 1: sunny with a high of 21 degrees Celsius.",
+              "encrypted_index": "https://example.com/weather/tokyo-1"
+            },
+            {
+              "type": "web_search_result_location",
+              "url": "https://example.com/weather/tokyo-2",
+              "title": "Tokyo weather report 2",
+              "cited_text": "Tokyo weather update 2: sunny with a high of 21 degrees Celsius.",
+              "encrypted_index": "https://example.com/weather/tokyo-2"
+            },
+            {
+              "type": "web_search_result_location",
+              "url": "https://example.com/weather/tokyo-3",
+              "title": "Tokyo weather report 3",
+              "cited_text": "Tokyo weather update 3: sunny with a high of 21 degrees Celsius.",
+              "encrypted_index": "https://example.com/weather/tokyo-3"
+            },
+            {
+              "type": "web_search_result_location",
+              "url": "https://example.com/weather/tokyo-4",
+              "title": "Tokyo weather report 4",
+              "cited_text": "Tokyo weather update 4: sunny with a high of 21 degrees Celsius.",
+              "encrypted_index": "https://example.com/weather/tokyo-4"
+            },
+            {
+              "type": "web_search_result_location",
+              "url": "https://example.com/weather/tokyo-5",
+              "title": "Tokyo weather report 5",
+              "cited_text": "Tokyo weather update 5: sunny with a high of 21 degrees Celsius.",
+              "encrypted_index": "https://example.com/weather/tokyo-5"
+            }
+          ]
+        },
+        {
+          "text": "Based on the search results, Tokyo is sunny today with a high of about 21 degrees Celsius and light winds.",
+          "type": "text"
+        }
+      ],
+      "role": "assistant"
+    },
+    {
+      "content": [
+        {
+          "text": "And tomorrow?",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "model": "anthropic/claude-sonnet-5.5",
+  "output_config": {
+    "effort": "low"
+  },
+  "system": [
+    {
+      "text": "You are tack.",
+      "type": "text"
+    }
+  ],
+  "tools": [
+    {
+      "type": "openrouter:web_search",
+      "parameters": {
+        "engine": "exa",
+        "max_results": 5
+      }
+    }
+  ],
+  "provider": {
+    "order": [
+      "anthropic"
+    ],
+    "allow_fallbacks": false,
+    "require_parameters": true
+  },
+  "stream": true
+}

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "docs": {
+      "type": "http",
+      "url": "https://mcp.example.test/docs"
+    },
+    "tracker": {
+      "type": "http",
+      "url": "${TRACKER_URL}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${TRACKER_TOKEN}",
+        "X-Team": "platform"
+      }
+    }
+  }
+}
